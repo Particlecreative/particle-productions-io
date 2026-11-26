@@ -165,19 +165,22 @@ export function useMondayWrites({ readOnly = false } = {}) {
     const bad = new Set(failed.map(f => f.j));
     const ok = jobs.filter(j => !bad.has(j));
     if (!ok.length) { setToast({ error: true, text: `Nothing changed — ${failed[0]?.error || 'Monday refused'}` }); return false; }
+    const undo = async () => {
+      setToast({ head: 'Undoing', text: `${ok.length} task${ok.length === 1 ? '' : 's'}…` });
+      for (const j of ok) put(j.it.id, display(j.prev));
+      const u = await run(ok, 'prev');
+      lastWrite = Date.now();
+      setToast(u.failed.length ? { error: true, text: `${u.failed.length} couldn’t be undone — ${u.failed[0].error}` } : { head: 'Undone on Monday', text: `${ok.length} task${ok.length === 1 ? '' : 's'} back as they were` });
+      return { failed: u.failed.length };
+    };
     setToast({
       head: asUser ? 'Updated on Monday as you' : 'Updated on Monday',
       text: `${ok.length} task${ok.length === 1 ? '' : 's'} · ${label}${failed.length ? ` · ${failed.length} not saved (${failed[0].error})` : ''}`,
       error: false,
-      undo: async () => {
-        setToast({ head: 'Undoing', text: `${ok.length} task${ok.length === 1 ? '' : 's'}…` });
-        for (const j of ok) put(j.it.id, display(j.prev));
-        const u = await run(ok, 'prev');
-        lastWrite = Date.now();
-        setToast(u.failed.length ? { error: true, text: `${u.failed.length} couldn’t be undone — ${u.failed[0].error}` } : { head: 'Undone on Monday', text: `${ok.length} task${ok.length === 1 ? '' : 's'} back as they were` });
-      },
+      undo,
     });
-    return true;
+    // Truthy for callers that only check success; the Studio assistant shows the result and its own Undo
+    return { ok: ok.map(j => j.it.id), failed: failed.map(f => ({ id: f.j.it.id, error: f.error })), undo };
   }, [readOnly]);
 
   useEffect(() => {

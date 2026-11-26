@@ -93,6 +93,8 @@ export const studioApi = {
   removeHot: async (id) => (LIVE ? call(`/hot-projects/${id}`, { method: 'DELETE' }) : (await hfx()).fixtureHotRemove(id)),
   inspiration: async () => (LIVE ? call('/inspiration') : (await fx()).fixtureInspiration),
   patchItem: async (itemId, body) => (LIVE ? call(`/items/${itemId}`, { method: 'PATCH', body }) : { ok: true }),
+  // The Studio assistant (26 Nov 2026): free text → which tasks change and how (the browser then saves them like a drag)
+  assistant: async (body) => (LIVE ? call('/assistant', { method: 'POST', body }) : (await fx()).fixtureAssistant(body)),
   archiveItem: async (itemId) => (LIVE ? call(`/items/${itemId}/archive`, { method: 'POST', body: { confirm: true } }) : { ok: true }),
   // A task's conversation (25 Nov 2026): page by page; the first page also lists the task's files
   updates: async (itemId, page = 1) => (LIVE ? call(`/items/${itemId}/updates${page > 1 ? `?page=${page}` : ''}`) : (await fx()).fixtureUpdates(itemId, page)),

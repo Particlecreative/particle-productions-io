@@ -273,3 +273,28 @@ export function fixtureAutoplan() {
     ],
   };
 }
+
+/**
+ * Local demo of the Studio assistant (the real one asks Claude on the server). Understands one shape only:
+ * "<first name> … next week … week after [… deadline]" → that person's tasks starting next week, +7 days.
+ */
+export function fixtureAssistant({ message = '', people = [], tasks = [] }) {
+  const text = message.toLowerCase();
+  const who = people.find(p => text.includes(String(p.name || '').split(' ')[0].toLowerCase()));
+  const sun = (() => { const t = new Date(); t.setUTCHours(12, 0, 0, 0); return add(t.toISOString().slice(0, 10), -t.getUTCDay()); })();
+  const thisWeek = /this week|השבוע/.test(text);   // the sample data mostly sits in the current week
+  const [from, to] = thisWeek ? [sun, add(sun, 6)] : [add(sun, 7), add(sun, 13)];
+  if (!who) return { reply: '', question: '(Local demo) Whose tasks? Name someone on the team, e.g. “Move Noa’s tasks from next week to the week after and change the deadlines accordingly”.', summaries: [], changes: [] };
+  const deadlines = /deadline|דדליין/.test(text);
+  const mine = tasks.filter(t => t.open !== false && (t.people || []).includes(who.id) && t.timeline?.from >= from && t.timeline?.from <= to);
+  const changes = mine.map(t => ({
+    id: t.id, board: t.board, title: t.title,
+    next: { timeline: { from: add(t.timeline.from, 7), to: add(t.timeline.to || t.timeline.from, 7) }, ...(deadlines && t.deadline ? { deadline: add(t.deadline, 7) } : {}) },
+    before: { timeline: t.timeline, ...(deadlines && t.deadline ? { deadline: t.deadline } : {}) },
+  }));
+  const first = who.name.split(' ')[0];
+  return {
+    reply: changes.length ? `(Local demo) Moved ${first}’s ${changes.length} task${changes.length === 1 ? '' : 's'} from ${thisWeek ? 'this week to next week' : 'next week to the week after'}${deadlines ? ' and pushed the deadlines a week' : ''}.` : `(Local demo) ${first} has nothing starting ${thisWeek ? 'this' : 'next'} week.`,
+    question: null, summaries: changes.length ? [`${first}: ${thisWeek ? 'this week → next week' : 'next week → the week after'}`] : [], changes,
+  };
+}

@@ -424,6 +424,20 @@ router.post('/autoplan/:id/undo', async (req, res) => {
   try { res.json(await require('../lib/studio/autoplan').undo(Number(req.params.id), { actor: req.user?.name || req.user?.email, brandId: req.brandId })); } catch (err) { errorJson(res, err); }
 });
 
+// The Studio assistant (26 Nov 2026): free text → which tasks to move / reassign / restatus. Editors and admins only —
+// the browser writes the changes to Monday through PATCH /items/:id like any drag in the Workload.
+const assistantLimiter = require('express-rate-limit')({
+  windowMs: 10 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `assistant:${req.user?.id || 'anon'}`,
+  message: { error: 'That’s a lot of requests — wait a few minutes' },
+});
+router.post('/assistant', (req, res, next) => {
+  if ((RANK[req.user?.role] ?? -1) < RANK.Editor) return res.status(403).json({ error: 'The Studio assistant is for editors and admins' });
+  next();
+}, assistantLimiter, async (req, res) => {
+  try { res.json(await require('../lib/studio/assistant').ask(req.body || {})); } catch (err) { errorJson(res, err); }
+});
+
 // Who fits each ticket on "To schedule" — learned from 6 months of finished tickets (lib/studio/fit.js)
 router.post('/fit', async (req, res) => {
   try {

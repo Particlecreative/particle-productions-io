@@ -14,6 +14,7 @@ import TicketCreator from '../../components/studio/TicketCreator';
 import Campaigns from '../../components/studio/Campaigns';
 import HotProjects from '../../components/studio/HotProjects';
 import TaskPanel from '../../components/studio/TaskPanel';
+import StudioAssistant from '../../components/studio/StudioAssistant';
 import { StudioCtx, useMondayWrites } from '../../components/studio/writes';
 import { MondayChip } from '../../components/studio/mondayMe';
 
@@ -174,6 +175,8 @@ export default function StudioPage() {
         </div>
       )}
       {panel && <TaskPanel it={panelIt} data={panel.data?.generated_at === data?.generated_at ? data : panel.data} onClose={() => setPanel(null)} />}
+      {/* Free text → moves on Monday (26 Nov 2026) — floats on the right on every Studio tab */}
+      <StudioAssistant data={data} />
       {writes.toastEl}
     </div>
     </StudioCtx.Provider>
