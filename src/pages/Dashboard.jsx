@@ -15,6 +15,7 @@ import {
   lockProduction,
 } from '../lib/dataService';
 import { getGanttEvents } from '../lib/ganttService';
+import { financeApi } from '../lib/financeService';
 import { useLists } from '../context/ListsContext';
 import { getListItemColor } from '../lib/listService';
 import UpdatesPanel from '../components/updates/UpdatesPanel';
@@ -70,7 +71,7 @@ const DASHBOARD_TOGGLE_COLS = [
 export default function Dashboard() {
   const { brandId } = useBrand();
   const { user, isEditor, isAdmin } = useAuth();
-  const { fmt, currency } = useCurrency();
+  const { fmt, currency, rate } = useCurrency();
   const { addNotification } = useNotifications();
   const { lists } = useLists();
   const navigate = useNavigate();
@@ -81,6 +82,16 @@ export default function Dashboard() {
 
   const [productions, setProductions] = useState([]);
   const [loading, setLoading] = useState(true);
+  // The year's budget — the shared one saved in CP (same as the Financial page), not just this browser's
+  const [sharedYearBudget, setSharedYearBudget] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setSharedYearBudget(null);
+    financeApi.yearBudgets(selectedYear)
+      .then(list => { if (live) setSharedYearBudget(Number((list || []).find(b => b.brand_id === brandId)?.amount_usd) || null); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [brandId, selectedYear]);
 
   // Load filters from localStorage on mount
   const [hideCompleted, setHideCompleted] = useState(() => {
@@ -425,15 +436,21 @@ export default function Dashboard() {
     setDragOverColKey(null);
   }
 
-  const totalBudget = productions.reduce((s, p) => s + (parseFloat(p.planned_budget_2026) || 0), 0);
+  // Allocated = the Planned Budgets of this year's productions — a cancelled one doesn't use the budget any more
+  // (what was actually spent on it still counts under Spent)
+  const isCancelled = (p) => /^cancel/i.test(String(p.stage || '').trim());
+  const allocatedProds = productions.filter(p => !isCancelled(p));
+  const cancelledWithBudget = productions.filter(p => isCancelled(p) && (parseFloat(p.planned_budget_2026) || 0) > 0).length;
+  const totalBudget = allocatedProds.reduce((s, p) => s + (parseFloat(p.planned_budget_2026) || 0), 0);
   const totalSpent = productions.reduce((s, p) => s + (parseFloat(p.actual_spent) || 0), 0);
-  // Read yearly budget — same key as Financial page, same default
-  const yearlyBudget = Number(localStorage.getItem(`cp_yearly_budget_${brandId}_${selectedYear}`)) || 600000;
+  // The year's budget: the shared one (set on the Financial page), else what this browser had, else the default
+  const yearlyBudget = sharedYearBudget || Number(localStorage.getItem(`cp_yearly_budget_${brandId}_${selectedYear}`)) || 600000;
   const canSaveForAll = isAdmin || isEditor;
 
   // Compact number formatter: $50,000 → $50K, $1,200,000 → $1.2M
   function fmtShort(amount) {
-    const n = parseFloat(amount) || 0;
+    // amounts are USD — in ₪ mode convert them, like fmt does (it used to just swap the sign)
+    const n = (parseFloat(amount) || 0) * (currency === 'ILS' ? (rate || 3.7) : 1);
     const prefix = currency === 'ILS' ? '₪' : '$';
     if (Math.abs(n) >= 1000000) return `${prefix}${(n / 1000000).toFixed(1)}M`;
     if (Math.abs(n) >= 1000) return `${prefix}${(n / 1000).toFixed(0)}K`;
@@ -445,6 +462,10 @@ export default function Dashboard() {
   const pctAllocated = budgetBase > 0 ? Math.round((totalBudget / budgetBase) * 100) : 0;
   const pctSpent = budgetBase > 0 ? Math.round((totalSpent / budgetBase) * 100) : 0;
   const remaining = budgetBase - totalSpent;
+  const overAllocated = totalBudget - budgetBase; // > 0 → more is planned than the year's budget
+  const allocatedTip = `Sum of the Planned Budgets of ${allocatedProds.length} production${allocatedProds.length === 1 ? '' : 's'} in ${selectedYear}`
+    + (cancelledWithBudget ? ` · ${cancelledWithBudget} cancelled not counted` : ' · cancelled not counted')
+    + ` · compared with the ${selectedYear} Total Budget (${fmtShort(budgetBase)})`;
   const stageBreakdown = productions.reduce((m, p) => {
     const s = p.stage || 'Pending';
     m[s] = (m[s] || 0) + 1;
@@ -492,17 +513,22 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* Allocated — sum of production planned budgets */}
-                  <div className="kpi-card flex flex-col justify-center min-w-0 p-3">
-                    <div className="text-[9px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Allocated</div>
-                    <div className="text-base sm:text-lg font-black tracking-tight kpi-value" style={{ color: 'var(--brand-primary)', letterSpacing: '-0.03em' }}>
+                  {/* Allocated — sum of the planned budgets (cancelled not counted); red once it's over the year's budget */}
+                  <div className="kpi-card flex flex-col justify-center min-w-0 p-3 cursor-help" title={allocatedTip}>
+                    <div className="text-[9px] font-semibold text-gray-400 uppercase tracking-widest mb-1 flex items-center gap-1">
+                      Allocated <HelpCircle size={9} className="opacity-60" />
+                    </div>
+                    <div className="text-base sm:text-lg font-black tracking-tight kpi-value" style={{ color: overAllocated > 0.5 ? '#dc2626' : 'var(--brand-primary)', letterSpacing: '-0.03em' }}>
                       {fmtShort(totalBudget)}
                     </div>
                     <div className="mt-1.5 flex items-center gap-1.5">
                       <div className="flex-1 h-1 rounded-full bg-gray-200 overflow-hidden">
-                        <div className="h-full rounded-full" style={{ width: `${Math.min(pctAllocated, 100)}%`, background: 'var(--brand-accent)' }} />
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(pctAllocated, 100)}%`, background: overAllocated > 0.5 ? '#dc2626' : 'var(--brand-accent)' }} />
                       </div>
-                      <span className="text-[9px] text-gray-400">{pctAllocated}% of budget</span>
+                      <span className={clsx('text-[9px]', overAllocated > 0.5 ? 'text-red-600 font-semibold' : 'text-gray-400')}>{pctAllocated}% of budget</span>
+                    </div>
+                    <div className={clsx('mt-1 text-[9px]', overAllocated > 0.5 ? 'text-red-600' : 'text-gray-400')}>
+                      {overAllocated > 0.5 ? `${fmtShort(overAllocated)} over the ${selectedYear} budget` : `${allocatedProds.length} production${allocatedProds.length === 1 ? '' : 's'} · cancelled not counted`}
                     </div>
                   </div>
 
