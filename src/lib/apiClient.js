@@ -40,8 +40,9 @@ export async function api(path, options = {}) {
 
   if (res.status === 401) {
     localStorage.removeItem('cp_auth_token');
-    // Don't redirect on public pages (signing, supplier form, CC payment form)
-    const publicPaths = ['/login', '/sign/', '/supplier-form/', '/cc-payment/', '/script/', '/weekly/', '/creative-report/', '/finance-view', '/request/'];
+    // Don't redirect on public pages (signing, supplier form, CC payment form, an invite link — 29 Nov 2026: the brand
+    // settings call on every page load is refused without a session, and that bounced invite links to /login)
+    const publicPaths = ['/login', '/sign/', '/supplier-form/', '/cc-payment/', '/script/', '/weekly/', '/creative-report/', '/finance-view', '/request/', '/join/'];
     const isPublicPage = publicPaths.some(p => window.location.pathname.startsWith(p));
     if (!isPublicPage) {
       window.location.href = '/login?redirect=' + encodeURIComponent(window.location.pathname + window.location.search);
