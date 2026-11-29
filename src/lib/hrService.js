@@ -47,7 +47,15 @@ export const colorFor = (s) => PALETTE[[...String(s || '')].reduce((n, ch) => (n
 export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 
 // ── dev stand-ins ────────────────────────────────────────────────────────────────────────────────────────────────────
-const DEV_KEY = 'cp_dev_hr';
+// v2 (29 Nov 2026): the demo starts with BambooHR already connected, under the signed-in demo person's name, so a
+// walkthrough of the creative team's CP shows the clock, hours and time off (Disconnect on My HR shows the other state).
+const DEV_KEY = 'cp_dev_hr_v2';
+const devPerson = () => {
+  let u = null;
+  try { u = JSON.parse(sessionStorage.getItem('cp_user') || 'null'); } catch { /* ignore */ }
+  const name = String(u?.name || '').trim() || 'Dana Demo';
+  return { name, first: name.split(/\s+/)[0], title: u?.role === 'Creative' ? 'Video Editor (demo)' : u?.role ? `${u.role} (demo)` : 'Video Editor (demo)' };
+};
 const devLoad = () => { try { return JSON.parse(sessionStorage.getItem(DEV_KEY) || 'null'); } catch { return null; } };
 const devSave = (s) => { try { sessionStorage.setItem(DEV_KEY, JSON.stringify(s)); } catch { /* ignore */ } };
 const wait = (ms = 350) => new Promise(r => setTimeout(r, ms));
@@ -58,7 +66,7 @@ function devState() {
   if (!s) {
     const today = ilToday();
     s = {
-      connected: false, open: false, since: null, todayClosed: 0,
+      connected: true, open: false, since: null, todayClosed: 0,
       requests: [
         { id: '9001', start: addDays(sundayOf(today), 18), end: addDays(sundayOf(today), 20), status: 'requested', type: { id: '1', name: 'Vacation' }, amount: 3, unit: 'days', note: 'Family trip (demo)' },
         { id: '9000', start: addDays(sundayOf(today), -12), end: addDays(sundayOf(today), -12), status: 'approved', type: { id: '3', name: 'Personal hours' }, amount: 4.5, unit: 'hours', note: null },
@@ -106,12 +114,13 @@ function devMe() {
   });
   const weekClosed = days.reduce((n, d) => n + d.closed_hours, 0);
   const pastWork = days.filter(d => d.workday).length;
+  const who = devPerson();
   return {
-    connected: true, name: 'Dana Demo', subdomain: 'demo-company', connected_at: new Date(now - 86400000 * 3).toISOString(), needs_reconnect: false,
+    connected: true, name: who.name, subdomain: 'demo-company', connected_at: new Date(now - 86400000 * 3).toISOString(), needs_reconnect: false,
     expected_day_hours: EXPECTED_DAY_HOURS, today, week_start: ws, generated_at: new Date(now).toISOString(),
     profile: {
-      id: '901', name: 'Dana Demo', first_name: 'Dana', job_title: 'Video Editor (demo)', department: 'Creative', division: null, location: 'Tel Aviv office',
-      email: 'dana.demo@example.com', mobile: '+972 50-000-0000', hire_date: '2022-03-14', manager: 'Avery Example', photo_url: null,
+      id: '901', name: who.name, first_name: who.first, job_title: who.title, department: 'Creative', division: null, location: 'Tel Aviv office',
+      email: `${who.first.toLowerCase().replace(/[^a-z0-9]/g, '') || 'dana'}.demo@example.com`, mobile: '+972 50-000-0000', hire_date: '2022-03-14', manager: 'Avery Example', photo_url: null,
       anniversary: (() => { const y = Number(today.slice(0, 4)); let next = `${y}-03-14`; if (next < today) next = `${y + 1}-03-14`; return { next_date: next, days_until: daysBetween(today, next), years_at_next: Number(next.slice(0, 4)) - 2022, years_so_far: Number(next.slice(0, 4)) - 2023, is_today: false }; })(),
     },
     clock: {
@@ -218,7 +227,7 @@ const dev = {
     await wait(700);
     if (!/^[a-f0-9]{20,80}$/i.test(String(key || '').trim())) throw devErr('That doesn’t look like a BambooHR API key — it’s a long mix of numbers and the letters a–f. Copy the whole key, nothing else.');
     devSave({ ...devState(), connected: true });
-    return { connected: true, name: 'Dana Demo' };
+    return { connected: true, name: devPerson().name };
   },
   async disconnect() { await wait(); devSave({ ...devState(), connected: false, open: false, since: null }); return { ok: true }; },
   async clockIn() {
