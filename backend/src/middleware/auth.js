@@ -95,6 +95,8 @@ const CREATIVE_ALLOW = [
   [/^GET$/, /^\/api\/timetrack\/me$/],                                   // My month on Home
   [/^GET$/, /^\/api\/studio\/(my-checklists|my-frame|now-working)$/],    // the bench: checklists, Frame.io versions, now working
   [/^(GET|PUT)$/, /^\/api\/studio\/items\/\d+\/checklist$/],          // their own task's delivery checklist (studio.js)
+  [/^GET$/, /^\/api\/studio\/(thumbs|my-reel|brand-kit)$/],               // their tasks' pictures, their reel, the brand kit (29 Nov 2026)
+  [/^GET$/, /^\/api\/studio\/items\/\d+\/versions$/],                       // their own task's Frame.io versions (studio.js)
   // Studio passwords — the Access Passwords boards: read, reveal / copy (logged), edit, add (passwords.js)
   [/^GET$/, /^\/api\/passwords\/?$/],
   [/^POST$/, /^\/api\/passwords\/(particle|blurr)\/\d+\/reveal$/],

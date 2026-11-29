@@ -8,15 +8,17 @@ import { CSS } from '@dnd-kit/utilities';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus, Sparkles, KanbanSquare, ArrowUp, ArrowDown, EyeOff, Eye, SlidersHorizontal, Check, Bell, Radio, CalendarDays, Presentation, Gauge,
-  Link2, AlertTriangle, Clock, ArrowRight, Loader2, Film, PieChart, Trophy, Timer, GripVertical, RotateCcw,
+  Link2, AlertTriangle, Clock, ArrowRight, Loader2, Film, PieChart, Trophy, Timer, GripVertical, RotateCcw, PenTool, ExternalLink, Clapperboard,
 } from 'lucide-react';
 import Inspiration from '../../components/studio/Inspiration';
+import { TaskThumb, MediaLightbox } from '../../components/studio/TaskThumb';
+import { studioApi } from '../../lib/studioService';
 import WeekWheel from '../../components/creative-team/WeekWheel';
 import MyMonth from '../../components/creative-team/MyMonth';
 import ClockCard from '../../components/creative-team/ClockCard';
 import CreativeShell, { MyTasksProvider, useMyTasks, FreshBadge } from '../../components/creative-team/CreativeShell';
 import { useStudio, fmtDay, firstName } from '../../components/studio/writes';
-import { smartSort, urgency, dueWords, nextStatus } from '../../components/studio/kanban';
+import { smartSort, urgency, dueWords, nextStatus, lateness, LATE_TONE } from '../../components/studio/kanban';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationsContext';
 import { getViewOrder, saveViewOrder } from '../../lib/dataService';
@@ -27,7 +29,10 @@ import { routeOf, NOTIFY_LOOK } from '../../lib/notifyRoute';
 
 // size = how wide on a big screen (of 6 columns): third 2 · half 3 · twothirds 4 · full 6
 const WIDGETS = {
+  // "Now" (29 Nov 2026): the task you're on, its latest picture and one-click actions — the quote is one line in it
+  now: { label: 'Now', icon: Clapperboard, size: 'full', bare: true },
   line: { label: 'Line of the day', icon: Film, size: 'full', bare: true },
+  reel: { label: 'My reel', icon: Film, size: 'third' },
   focus: { label: 'Today', icon: AlertTriangle, size: 'twothirds' },
   clock: { label: 'My clock', icon: Timer, size: 'third' },
   wheel: { label: 'My week', icon: PieChart, size: 'twothirds' },
@@ -42,7 +47,7 @@ const WIDGETS = {
 const SIZES = [['third', '⅓', 2], ['half', '½', 3], ['twothirds', '⅔', 4], ['full', 'Full', 6]];
 const SPAN = { third: 'md:col-span-1 lg:col-span-2', half: 'md:col-span-1 lg:col-span-3', twothirds: 'md:col-span-2 lg:col-span-4', full: 'md:col-span-2 lg:col-span-6' };
 const ROW = 8, GAP = 16;   // the grid packs cards like a dashboard: 8px rows, each card spans as many as its height needs
-const DEFAULT_LAYOUT = { order: ['line', 'focus', 'clock', 'links', 'wheel', 'month', 'news', 'week', 'onair', 'weekly', 'afterlife'], hidden: [], sizes: {} };
+const DEFAULT_LAYOUT = { order: ['now', 'focus', 'clock', 'links', 'wheel', 'month', 'reel', 'news', 'week', 'onair', 'weekly', 'afterlife', 'line'], hidden: ['line'], sizes: {} };
 const sizeOf = (layout, k) => layout.sizes?.[k] || WIDGETS[k].size;
 /** A saved layout + cards added since: each new card goes where it sits in the default order (not at the end). */
 function mergeOrder(saved) {
@@ -114,13 +119,15 @@ function Card({ id, size, edit, onSize, onHide, children, action }) {
             <div className="absolute left-3 top-3 z-[2] rounded-xl bg-white/90 shadow px-1 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity">{controls}</div>
           </div>
         ) : (
-          <section className={`rounded-3xl bg-white border border-gray-200 shadow-[0_1px_3px_rgba(3,11,46,.05)] p-5 flex flex-col min-w-0 ${edit ? 'ring-2 ring-[#0808f8]/15' : ''} ${isDragging ? 'shadow-2xl' : ''}`}>
+          <section className={`relative rounded-3xl bg-white border border-gray-200 shadow-[0_1px_3px_rgba(3,11,46,.05)] p-5 flex flex-col min-w-0 ${edit ? 'ring-2 ring-[#0808f8]/15' : ''} ${isDragging ? 'shadow-2xl' : ''}`}>
             <header className="flex items-center gap-2 mb-3 min-w-0">
               <W.icon size={15} className="text-[#0808f8] flex-none" />
               <h2 className="font-bold text-[14.5px] text-[#030b2e] truncate">{W.label}</h2>
-              <span className="ml-auto flex items-center gap-1.5 flex-none">{!edit && action}{controls}</span>
+              <span className="ml-auto flex items-center gap-1.5 flex-none">{!edit && action}{edit && controls}</span>
             </header>
-            {edit && W.bare ? <div className="text-[13px] text-gray-500">Today’s movie line — the same one the studio sees.</div> : children}
+            {/* Outside Arrange the controls float over the corner on hover, so they never squeeze the title (29 Nov 2026) */}
+            {!edit && <div className="absolute right-3 top-3 z-[2] rounded-xl bg-white/95 shadow-sm px-1 py-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">{controls}</div>}
+            {edit && W.bare ? <div className="text-[13px] text-gray-500">{id === 'now' ? 'What you’re working on — its latest picture and the next step.' : 'Today’s movie line — the same one the studio sees.'}</div> : children}
           </section>
         )}
       </div>
@@ -135,14 +142,103 @@ const Empty = ({ children }) => <div className="text-[13px] text-gray-400 py-4 t
 function TaskRow({ it, today, onOpen, extra }) {
   const u = urgency(it, today);
   return (
-    <button type="button" onClick={() => onOpen(it)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#0808f8]/[0.04] text-left">
-      <span className="w-1 self-stretch rounded-full" style={{ background: it.product?.color || '#c4c4c4' }} />
+    <button type="button" onClick={() => onOpen(it)} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-[#0808f8]/[0.04] text-left">
+      <TaskThumb it={it} compact className="w-11 h-11 flex-none" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 min-w-0"><span className="text-[13.5px] font-semibold text-[#030b2e] truncate">{it.title || it.name}</span><FreshBadge id={it.id} /></span>
         <span className="block text-[11.5px] text-gray-400 truncate">{[it.product?.label, it.status?.label].filter(Boolean).join(' · ')}</span>
       </span>
       {extra}
-      {dueWords(it, today) && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md flex-none ${u === 'overdue' ? 'bg-red-50 text-red-700' : u === 'today' ? 'bg-orange-50 text-orange-700' : 'bg-gray-50 text-gray-500'}`}>{dueWords(it, today)}</span>}
+      {(() => { const l = lateness(it, today); return l ? <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md flex-none ${LATE_TONE[l.tone]}`}>{l.words}</span> : null; })()}
+    </button>
+  );
+}
+
+/** The quote of the day as one quiet line (the full card is still in Arrange → "Line of the day"). */
+function QuoteLine() {
+  const [q, setQ] = useState(null);
+  useEffect(() => { studioApi.inspiration().then(setQ).catch(() => setQ(null)); }, []);
+  if (!q?.line) return null;
+  return <div className="text-[12px] text-white/55 truncate" title={`${q.line} — ${q.title || ''}`}>“{q.line}” <span className="text-white/35">— {q.title}{q.year ? `, ${q.year}` : ''}</span></div>;
+}
+
+/**
+ * Now (Tomer, 29 Nov 2026): what you're working on, at a glance — its latest frame / cut, the deadline, Open in Figma /
+ * Frame.io and the next step. The task in Working first, then fixes, then whatever's most urgent.
+ */
+function NowHero({ items, today, boards, onOpen, onMove }) {
+  const pick = useMemo(() => {
+    const open = items.filter(it => it.open);
+    const by = (cat) => smartSort(open.filter(it => it.status?.category === cat), today);
+    return by('in_progress')[0] || by('fixes')[0] || smartSort(open, today)[0] || null;
+  }, [items, today]);
+  const [view, setView] = useState(null);
+  if (!pick) {
+    return (
+      <div className="rounded-3xl px-6 py-6 text-white" style={{ background: 'linear-gradient(135deg,#030b2e 0%,#0a1a7a 100%)' }}>
+        <div className="text-[11px] font-bold tracking-[.16em] uppercase text-[#8c93ff]">Now</div>
+        <div className="mt-1 text-[28px] font-black uppercase leading-none" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>Nothing on your plate</div>
+        <div className="mt-2"><QuoteLine /></div>
+      </div>
+    );
+  }
+  const nxt = nextStatus(pick, boards?.[pick.board]?.statuses);
+  const main = pick.board === 'video' ? ['frame', 'Frame.io', Film] : ['figma', 'Figma', PenTool];
+  const mainHref = pick.links?.[main[0]];
+  const MainIcon = main[2];
+  const late = lateness(pick, today);
+  return (
+    <div className="rounded-3xl overflow-hidden text-white flex flex-col sm:flex-row" style={{ background: 'linear-gradient(135deg,#030b2e 0%,#0a1a7a 100%)' }}>
+      <div className="sm:w-[240px] flex-none p-3 sm:p-4">
+        <TaskThumb it={pick} fit="contain" className="w-full h-[200px] sm:h-full sm:min-h-[220px] bg-white/5" rounded="rounded-2xl" onOpen={(m) => setView(m)} />
+      </div>
+      <div className="flex-1 min-w-0 px-5 sm:px-3 pb-5 sm:py-5 sm:pr-6 flex flex-col">
+        <div className="flex items-center gap-2 text-[11px] font-bold tracking-[.16em] uppercase text-[#8c93ff]">
+          Now <span className="text-white/30">·</span> <span className="normal-case tracking-normal font-semibold" style={{ color: pick.status?.color || '#8c93ff' }}>{pick.status?.label}</span>
+          {pick.product?.label && <span className="normal-case tracking-normal font-semibold text-white/50">· {pick.product.label}</span>}
+        </div>
+        <button type="button" onClick={() => onOpen(pick)} className="mt-1.5 text-left text-[30px] sm:text-[36px] font-black uppercase leading-[.95] hover:text-[#c9ceff] line-clamp-2" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>
+          {pick.title || pick.name}
+        </button>
+        {late && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
+            <span className={`font-semibold px-2 py-0.5 rounded-md ${late.tone === 'red' ? 'bg-red-500/25 text-red-100' : late.tone === 'orange' ? 'bg-orange-400/25 text-orange-100' : late.tone === 'amber' ? 'bg-amber-400/20 text-amber-100' : 'bg-white/10 text-white/75'}`}>{late.words}</span>
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {mainHref && (
+            <a href={mainHref} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-[13.5px] font-bold px-4 py-2.5 rounded-xl bg-white text-[#030b2e] hover:bg-[#e8ecff]">
+              <MainIcon size={15} /> Open in {main[1]} <ExternalLink size={12} className="opacity-60" />
+            </a>
+          )}
+          {nxt && (
+            <button type="button" onClick={() => onMove(pick, nxt)} className="flex items-center gap-2 text-[13.5px] font-semibold px-4 py-2.5 rounded-xl border border-white/25 hover:bg-white/10">
+              <ArrowRight size={15} /> Move to {nxt.label}
+            </button>
+          )}
+          <button type="button" onClick={() => onOpen(pick)} className="flex items-center gap-2 text-[13.5px] font-semibold px-4 py-2.5 rounded-xl text-white/80 hover:text-white hover:bg-white/10">Open the task</button>
+        </div>
+        <div className="mt-auto pt-4"><QuoteLine /></div>
+      </div>
+      {view && <span data-lightbox><MediaLightbox media={view} title={pick.title || pick.name} links={mainHref ? [{ href: mainHref, label: `Open in ${main[1]}` }] : []} onClose={() => setView(null)} /></span>}
+    </div>
+  );
+}
+
+/** My reel on Home: the last six things you delivered → the full reel. */
+function ReelCard() {
+  const nav = useNavigate();
+  const [r, setR] = useState(null);
+  useEffect(() => { studioApi.myReel().then(setR).catch(() => setR({ items: [] })); }, []);
+  if (!r) return <div className="py-6 text-center text-gray-400"><Loader2 className="inline animate-spin" size={16} /></div>;
+  const pics = (r.items || []).filter(x => x.thumb?.thumb).slice(0, 6);
+  if (!pics.length) return <Empty>What you deliver shows up here, as a reel.</Empty>;
+  return (
+    <button type="button" onClick={() => nav('/my-reel')} className="w-full text-left">
+      <div className="grid grid-cols-3 gap-1.5">
+        {pics.map(x => <span key={x.id} className="relative aspect-[4/5] rounded-lg overflow-hidden bg-gray-100"><img src={x.thumb.thumb} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" /></span>)}
+      </div>
+      <div className="mt-2 text-[12.5px] text-gray-500"><b className="text-[#030b2e]">{(r.items || []).length}</b> delivered lately · open your reel →</div>
     </button>
   );
 }
@@ -161,7 +257,8 @@ function HomeBody() {
   useEffect(() => {
     if (!user?.id) return;
     Promise.resolve(getViewOrder(KEY, user.id)).then(p => {
-      if (p && Array.isArray(p.order)) setLayout({ order: mergeOrder(p.order), hidden: (p.hidden || []).filter(k => WIDGETS[k]), sizes: Object.fromEntries(Object.entries(p.sizes || {}).filter(([k, v]) => WIDGETS[k] && SPAN[v])) });
+      // A layout saved before "Now" (29 Nov 2026) hides the big quote card once — the line lives in Now
+      if (p && Array.isArray(p.order)) setLayout({ order: mergeOrder(p.order), hidden: [...new Set([...(p.hidden || []), ...(p.order.includes('now') ? [] : ['line'])])].filter(k => WIDGETS[k]), sizes: Object.fromEntries(Object.entries(p.sizes || {}).filter(([k, v]) => WIDGETS[k] && SPAN[v])) });
     }).catch(() => null);
     onairApi.media().then(setMedia).catch(() => setMedia({ creatives: [] }));
     creativeApi.list().then(r => setWeekly((r.reports || []).filter(x => x.deck === 'team').sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0] || null)).catch(() => setWeekly(null));
@@ -191,6 +288,8 @@ function HomeBody() {
   const go = (n) => { if (!n.read) markRead?.(n.id); const r = routeOf(n, user?.role); if (r?.to) nav(r.to); else if (r?.href) window.open(r.href, '_blank', 'noopener'); };
 
   const body = {
+    now: <NowHero items={items} today={today} boards={data?.boards} onOpen={open} onMove={(it, nxt) => { if (writes.save(it, { status: nxt }, panelData)) setTimeout(() => reload(true), 2500); }} />,
+    reel: <ReelCard />,
     line: <Inspiration />,
     wheel: <WeekWheel items={items} people={data?.people || {}} today={today} onOpen={open} Row={TaskRow} />,
     month: <MyMonth ads={myAds} />,

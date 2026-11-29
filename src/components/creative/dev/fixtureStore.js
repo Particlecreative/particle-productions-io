@@ -233,7 +233,9 @@ export function teamFixture(snapshot) {
 }
 
 export async function list() {
-  return { reports: read().map(r => ({ id: r.id, week_start: r.week_start, deck: r.deck || 'founders', title: r.title, status: r.status, revision: r.revision, week_label: r.snapshot.week.label, week_number: r.snapshot.week.number, totals: r.snapshot.metrics.totals, shared: !!r.share_token, generated_at: r.generated_at, updated_at: r.updated_at })), current_week: sundayOf(), review_week: sundayOf() };
+  // cover (29 Nov 2026): the live API sends delivered ids + a media token; the fixture sends the pictures themselves
+  return { reports: read().map(r => ({ id: r.id, week_start: r.week_start, deck: r.deck || 'founders', title: r.title, status: r.status, revision: r.revision, week_label: r.snapshot.week.label, week_number: r.snapshot.week.number, totals: r.snapshot.metrics.totals, shared: !!r.share_token, generated_at: r.generated_at, updated_at: r.updated_at,
+    cover: { fixture: (r.snapshot.sections?.delivered || []).map(id => r.snapshot.items?.[id]?.fixture_thumb).filter(Boolean).slice(0, 12) } })), current_week: sundayOf(), review_week: sundayOf() };
 }
 export async function get(id) {
   const r = read().find(x => x.id === id);

@@ -298,3 +298,95 @@ export function fixtureAssistant({ message = '', people = [], tasks = [] }) {
     question: null, summaries: changes.length ? [`${first}: ${thisWeek ? 'this week → next week' : 'next week → the week after'}`] : [], changes,
   };
 }
+
+// ── Task pictures + My reel (29 Nov 2026) — made-up creatives for the local preview ──────────────────────────────────
+const esc = (s) => String(s || '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+function fxCreative(id, title, product, video) {
+  const n = [...String(id)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const hue = n % 360;
+  const w = video ? 540 : 640, h = video ? 960 : 800;
+  const words = String(title || 'New creative').toUpperCase().split(/\s+/).slice(0, 4);
+  const lines = [words.slice(0, 2).join(' '), words.slice(2).join(' ')].filter(Boolean);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,78%)"/><stop offset="1" stop-color="hsl(${(hue + 30) % 360},45%,32%)"/></linearGradient>
+<linearGradient id="b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0b1b5c"/><stop offset="1" stop-color="#22389a"/></linearGradient></defs>
+<rect width="${w}" height="${h}" fill="url(#g)"/>
+<circle cx="${w * 0.72}" cy="${h * 0.18}" r="${w * 0.32}" fill="white" opacity="0.18"/>
+<text x="${w * 0.08}" y="${h * 0.14}" font-family="Arial Narrow, Arial" font-weight="800" font-size="${w * 0.1}" fill="white">${esc(lines[0])}</text>
+${lines[1] ? `<text x="${w * 0.08}" y="${h * 0.14 + w * 0.11}" font-family="Arial Narrow, Arial" font-weight="800" font-size="${w * 0.1}" fill="white">${esc(lines[1])}</text>` : ''}
+<rect x="${w * 0.36}" y="${h * 0.42}" width="${w * 0.28}" height="${h * 0.42}" rx="${w * 0.05}" fill="url(#b)"/>
+<rect x="${w * 0.43}" y="${h * 0.36}" width="${w * 0.14}" height="${h * 0.07}" rx="${w * 0.02}" fill="#d9dbe8"/>
+<text x="${w * 0.5}" y="${h * 0.66}" font-family="Arial" font-weight="700" font-size="${w * 0.035}" fill="white" text-anchor="middle" letter-spacing="3">PARTICLE</text>
+<text x="${w * 0.5}" y="${h * 0.71}" font-family="Arial" font-size="${w * 0.028}" fill="#c9d0ff" text-anchor="middle">${esc(product || '')}</text>
+<text x="${w * 0.08}" y="${h * 0.95}" font-family="Arial" font-size="${w * 0.03}" fill="white" opacity="0.8">Sample picture · local preview</text>
+</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+const WIP_CATS = ['in_progress', 'review', 'fixes', 'stuck', 'paused', 'queued'];
+export function fixtureThumbs(ids = []) {
+  const d = fixtureCampaigns();
+  const byId = new Map(d.items.map(it => [String(it.id), it]));
+  const thumbs = {};
+  for (const id of ids) {
+    const it = byId.get(String(id));
+    if (!it) { thumbs[id] = null; continue; }
+    const n = [...String(id)].reduce((a, ch) => (a + ch.charCodeAt(0)), 0);
+    if (n % 7 === 3) { thumbs[id] = null; continue; }   // some tasks have nothing to show yet
+    const video = it.board === 'video';
+    const pic = fxCreative(id, it.title || it.name, it.product?.label, video);
+    thumbs[id] = { thumb: pic, full: pic, play: null, kind: 'image', source: video ? 'frameio' : 'figma', wip: WIP_CATS.includes(it.status?.category) };
+  }
+  return { thumbs };
+}
+export function fixtureReel() {
+  const d = fixtureCampaigns();
+  const me = d.items.find(it => it.people?.length)?.people?.[0] || null;
+  const titles = ['Before / after 9x16', 'Barber chair hook', 'Holiday gift set static', 'Founder story cut', 'Mirror test UGC', '3 reasons static', 'Black Friday banner', 'Packshot carousel', 'Dad joke hook', 'Gym bag teaser', 'Skeptic video v2', 'Amazon A+ module'];
+  const products = ['Face Cream', 'Anti Gray Serum', 'NeoRoot', 'Gravité', 'Hand Cream', 'Shampoo'];
+  const today = new Date();
+  const items = titles.map((title, i) => {
+    const day = new Date(today.getTime() - (i * 6 + 2) * 86400000).toISOString().slice(0, 10);
+    const board = i % 3 === 1 ? 'design' : 'video';
+    const id = String(990100 + i);
+    const pic = fxCreative(id, title, products[i % products.length], board === 'video');
+    return { id, board, title, name: title, product: { label: products[i % products.length], color: ['#e2445c', '#a25ddc', '#00c875', '#579bfc', '#ff7a00', '#0808f8'][i % 6] }, type: null,
+      status: { label: 'Completed', category: 'delivered', color: '#00c875' }, date: day, thumb: i === 5 ? null : { thumb: pic, full: pic, play: null, kind: 'image', source: board === 'video' ? 'frameio' : 'dropbox', wip: false } };
+  });
+  return { me: me ? { id: me } : null, items, warnings: [], generated_at: new Date().toISOString() };
+}
+export function fixtureVersions(itemId) {
+  const d = fixtureCampaigns();
+  const it = d.items.find(x => String(x.id) === String(itemId));
+  if (!it || it.board !== 'video') return { versions: [] };
+  const n = 1 + ([...String(itemId)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 3);
+  return { versions: Array.from({ length: n }, (_, i) => {
+    const v = n - i;
+    const pic = fxCreative(`${itemId}-v${v}`, `${it.title || it.name} v${v}`, it.product?.label, true);
+    return { name: `Cut_v${v}.mp4`, version: v, modified: new Date(Date.now() - i * 2 * 86400000).toISOString(), kind: 'video', thumb: pic, play: null };
+  }) };
+}
+// Brand kit (29 Nov 2026) — made-up links for the local preview; saves stay in this tab
+export function fixtureBrandKit() {
+  let kit = null;
+  try { kit = JSON.parse(sessionStorage.getItem('cp_dev_brandkit') || 'null'); } catch { kit = null; }
+  kit = kit || {
+    general: { links: { logos: 'https://www.dropbox.com/scl/fo/demo/Logos', fonts_link: 'https://www.dropbox.com/scl/fo/demo/Fonts', guide: 'https://www.figma.com/design/DEMOdemo1234/Brand-guide' }, fonts: 'Sofia Sans Extra Condensed (titles) · Sofia Sans (text)', colors: [{ name: 'Navy', hex: '#030b2e' }, { name: 'Electric', hex: '#0808f8' }, { name: 'Ice', hex: '#e8ecff' }], notes: 'Logo always on navy or white. Never stretch it.' },
+    products: {
+      'Face Cream': { links: { packshots: 'https://www.dropbox.com/scl/fo/demo/FaceCream', figma: 'https://www.figma.com/design/DEMOdemo1234/Face-Cream' }, fonts: '', colors: [{ name: 'Jar blue', hex: '#1f3a93' }], notes: 'Use the 2026 jar (silver lid).' },
+      NeoRoot: { links: { packshots: 'https://www.dropbox.com/scl/fo/demo/NeoRoot' }, fonts: '', colors: [{ name: 'NeoRoot green', hex: '#1e7a4c' }], notes: '' },
+    },
+  };
+  return {
+    kit, updated_by: 'Demo Admin', updated_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+    products: [['Face Cream', '#e2445c'], ['Anti Gray Serum', '#a25ddc'], ['NeoRoot', '#00c875'], ['Gravité', '#579bfc'], ['Hand Cream', '#ff7a00'], ['Shampoo', '#0808f8']].map(([name, color]) => ({ name, color })),
+    copy: {
+      terms: [{ text: 'Gravité', brand: 'Particle' }, { text: 'NeoRoot', brand: 'Particle' }, { text: 'Clearstep', brand: 'Clearstep' }, { text: 'particleformen.com', brand: 'Particle' }],
+      rules: [{ text: 'Prices end in .99 on Meta, never round numbers.', brand: null }, { text: 'Say “men 45+”, never “old men”.', brand: 'Particle' }, { text: 'One CTA per frame.', brand: null }],
+      brands: [{ name: 'Particle', about: "the men's skincare brand Particle (sample)", site: 'particleformen.com', products: [] }, { name: 'Clearstep', about: 'written as one word, only the C capitalised (sample)', site: null, products: ['Antifungal Foot Treatment'] }],
+    },
+  };
+}
+export function fixtureSaveBrandKit(kit) {
+  try { sessionStorage.setItem('cp_dev_brandkit', JSON.stringify(kit)); } catch { /* ignore */ }
+  return fixtureBrandKit();
+}

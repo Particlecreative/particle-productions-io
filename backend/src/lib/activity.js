@@ -22,6 +22,7 @@ const RULES = [
   ['POST', /^\/api\/studio\/ticket\/submit$/, 'ticket_create', 'Created a Monday ticket'],
   ['POST', /^\/api\/studio\/ticket\/draft$/, 'ticket_draft', 'Drafted a ticket'],
   ['POST', /^\/api\/studio\/assistant$/, 'studio_assistant', 'Asked the Studio assistant'],   // the moves it makes get their own lines
+  ['PUT', /^\/api\/studio\/brand-kit$/, 'brand_kit', 'Updated the brand kit'],
   ['GET', /^\/api\/growth\/afterlife-pass$/, 'ads_library', 'Opened the Ads Library'],
   ['GET', /^\/api\/library\/?$/, 'tv_library', 'Opened the TV Library'],
   ['GET', /^\/api\/productions\/?$/, 'productions', 'Looked at productions'],

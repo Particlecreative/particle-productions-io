@@ -42,7 +42,8 @@ async function listReports(brandId) {
   const { rows } = await db.query(
     `SELECT id, week_start, deck, title, status, revision, generated_at, updated_at, share_token, share_expires_at,
             snapshot->'metrics'->'totals' AS totals, snapshot->'week'->>'label' AS week_label,
-            (snapshot->'week'->>'number')::int AS week_number
+            (snapshot->'week'->>'number')::int AS week_number,
+            snapshot->'sections'->'delivered' AS delivered_ids
        FROM creative_reports WHERE brand_id = $1 ORDER BY week_start DESC`, [brandId]);
   return rows;
 }

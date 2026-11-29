@@ -69,7 +69,7 @@ router.get('/media', async (req, res) => {
   if (req.user?.role === 'Growth') return res.status(403).json({ error: 'Not part of the Growth Studio', code: 'growth_only' });
   try {
     const m = await Media.getMedia({ force: req.query.force === '1' && req.user?.role !== 'Creative' });
-    res.set('Cache-Control', 'no-store').json(req.user?.role === 'Creative' ? require('../lib/team/noMoney').mediaForCreative(m) : m);
+    res.set('Cache-Control', 'no-store').json(req.user?.role === 'Creative' ? require('../lib/team/noMoney').mediaForCreative(m, { me: req.user?.name }) : m);
   } catch (err) { fail(res, err, 'media'); }
 });
 

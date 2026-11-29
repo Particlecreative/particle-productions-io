@@ -2,7 +2,7 @@
 const NAMES = [
   [/^\/$/, 'Productions'], [/^\/production\//, 'a production'], [/^\/home$/, 'Home'], [/^\/my-studio$/, 'My Studio'], [/^\/new-ticket$/, 'New ticket'],
   [/^\/medium/, 'Briefs Creator'], [/^\/productions-view$/, 'Productions'], [/^\/tv-library$/, 'TV Library'], [/^\/ads-library$/, 'Ads Library'],
-  [/^\/on-air$/, 'On Air'], [/^\/my-afterlife$/, 'My AfterLife'], [/^\/team-weekly$/, 'Team Weekly'], [/^\/passwords$/, 'Studio passwords'],
+  [/^\/on-air$/, 'On Air'], [/^\/my-afterlife$/, 'My AfterLife'], [/^\/team-weekly$/, 'Team Weekly'], [/^\/my-reel$/, 'My reel'], [/^\/brand-kit$/, 'Brand kit'], [/^\/passwords$/, 'Studio passwords'],
   [/^\/my-hr$/, 'My HR'], [/^\/hr$/, 'HR panel'], [/^\/time-tracking$/, 'Time tracking'], [/^\/studio/, 'Studio'], [/^\/creative-reports/, 'Creative Weekly'],
   [/^\/captain/, 'Captain Caption'], [/^\/tracker/, 'Tracker'], [/^\/tasks/, 'Tasks'], [/^\/library/, 'Library'], [/^\/contracts/, 'Contracts'],
   [/^\/suppliers/, 'Suppliers'], [/^\/gantts/, 'Gantts'], [/^\/call-sheets/, 'Call Sheets'], [/^\/financial/, 'Budget Overview'], [/^\/accounting/, 'Payments'],

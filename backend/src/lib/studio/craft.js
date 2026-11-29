@@ -41,6 +41,30 @@ async function saveChecklist(itemId, done, user) {
   return { done: list };
 }
 
+/**
+ * Sizes / versions found in file names (Tomer, 29 Nov 2026: "auto-tick the checklist when a 9x16 or 1x1 file lands in
+ * the ticket's Dropbox"). Pure. "Face_9x16_V2.mp4", "banner 4:5 v1.png", "16×9 final.mov" → [{ size: '9x16', v: 2 }, …].
+ * Only images and videos count (a 9x16 PDF spec is not a delivery).
+ */
+const DELIVERABLE = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'tif', 'tiff', 'psd', 'mp4', 'mov', 'm4v', 'webm', 'avi', 'mxf']);
+function sizesInFiles(files = []) {
+  const out = [];
+  const seen = new Set();
+  for (const f of files) {
+    const name = String(f?.name || '');
+    const ext = (f?.ext || name.split('.').pop() || '').toLowerCase();
+    if (!DELIVERABLE.has(ext)) continue;
+    const m = name.match(/(?:^|[^0-9])(\d{1,2})\s*[x×:]\s*(\d{1,2})(?![0-9])/i);
+    if (!m) continue;
+    const size = `${Number(m[1])}x${Number(m[2])}`;
+    const vm = name.match(/(?:^|[^a-z0-9])v(?:ersion)?\s*0*(\d{1,2})(?![0-9])/i);
+    const v = vm ? Number(vm[1]) : null;
+    const key = `${size}|${v}`;
+    if (!seen.has(key)) { seen.add(key); out.push({ size, v }); }
+  }
+  return out;
+}
+
 /** Many tasks' ticks at once (for the board cards). */
 async function checklists(itemIds) {
   const ids = [...new Set((itemIds || []).map(String))].slice(0, 500);
@@ -110,4 +134,4 @@ async function nowWorking(items, config, { now = Date.now() } = {}) {
   return out.sort((a, z) => (z.since_ms || 0) - (a.since_ms || 0));
 }
 
-module.exports = { boxesOf, getChecklist, saveChecklist, checklists, frameStatus, frameStatuses, nowWorking };
+module.exports = { boxesOf, sizesInFiles, getChecklist, saveChecklist, checklists, frameStatus, frameStatuses, nowWorking };

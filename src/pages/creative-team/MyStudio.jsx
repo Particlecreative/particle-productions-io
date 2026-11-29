@@ -10,6 +10,7 @@ import TeamOut, { OutDots, outOn, holidayOn } from '../../components/creative-te
 import { hrApi } from '../../lib/hrService';
 import { studioApi as benchApi } from '../../lib/studioService';
 import { useLive } from '../../lib/useLive';
+import { TaskThumb } from '../../components/studio/TaskThumb';
 
 import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -20,7 +21,7 @@ import {
 import CreativeShell, { MyTasksProvider, useMyTasks, FreshBadge } from '../../components/creative-team/CreativeShell';
 import { useStudio, fmtDay, firstName } from '../../components/studio/writes';
 import { Avatar } from '../../components/studio/Bits';
-import { statusColumns, dueColumns, smartSort, urgency, dueWords, nextStatus, priorityRank, matchTask } from '../../components/studio/kanban';
+import { statusColumns, dueColumns, smartSort, urgency, dueWords, nextStatus, priorityRank, matchTask, lateness, LATE_TONE } from '../../components/studio/kanban';
 import { useAuth } from '../../context/AuthContext';
 import { getViewOrder, saveViewOrder } from '../../lib/dataService';
 import { meApi } from '../../lib/meService';
@@ -63,10 +64,9 @@ function usePrefs() {
 }
 
 function DueChip({ it, today }) {
-  const u = urgency(it, today);
-  const w = dueWords(it, today);
-  if (!w) return null;
-  return <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-md border ${URG_STYLE[u]}`}>{u === 'overdue' ? <AlertTriangle size={11} /> : <Clock size={11} />}{w}</span>;
+  const l = lateness(it, today);
+  if (!l) return null;
+  return <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-md border ${LATE_TONE[l.tone]}`}>{l.tone === 'red' ? <AlertTriangle size={11} /> : <Clock size={11} />}{l.words}</span>;
 }
 
 function PriorityFlag({ p }) {
@@ -100,9 +100,12 @@ function TaskCard({ it, today, people, statuses, prefs, onOpen, onMove, onLink, 
   return (
     <div draggable={draggable} onDragStart={(e) => { e.dataTransfer.setData('text/task', it.id); e.dataTransfer.effectAllowed = 'move'; }}
       onClick={() => onOpen(it)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(it); }}
-      className={`group relative rounded-xl bg-white border border-gray-200 hover:border-[#0808f8]/30 hover:shadow-md shadow-[0_1px_2px_rgba(3,11,46,.05)] transition-all cursor-pointer ${prefs.compact ? 'p-2.5' : 'p-3'} ${draggable ? 'active:cursor-grabbing' : ''}`}>
-      <span className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full" style={{ background: it.product?.color || '#c4c4c4' }} />
+      className={`group relative rounded-xl bg-white border border-gray-200 hover:border-[#0808f8]/30 hover:shadow-md shadow-[0_1px_2px_rgba(3,11,46,.05)] transition-all cursor-pointer overflow-hidden ${prefs.compact ? 'p-2.5' : 'p-3'} ${draggable ? 'active:cursor-grabbing' : ''}`}>
+      {/* The latest frame / cut (29 Nov 2026) — designers and editors find their work by how it looks */}
+      {!prefs.compact && <TaskThumb it={it} fit="contain" className="-mx-3 -mt-3 mb-2.5 h-[150px]" rounded="rounded-none" />}
+      <span className={`absolute left-0 w-[3px] rounded-r-full ${prefs.compact ? 'top-2.5 bottom-2.5' : 'top-[163px] bottom-2.5'}`} style={{ background: it.product?.color || '#c4c4c4' }} />
       <div className="flex items-center gap-1.5 flex-wrap pl-1">
+        {prefs.compact && <TaskThumb it={it} compact className="w-9 h-9 flex-none" />}
         {it.product?.label && <span className="text-[10.5px] font-bold uppercase tracking-wide" style={{ color: it.product.color || '#676879' }}>{it.product.label}</span>}
         {it.type?.label && <span className="text-[10.5px] text-gray-400">· {it.type.label}</span>}
         <span className="ml-auto flex items-center gap-1"><FreshBadge id={it.id} />{f.priority && <PriorityFlag p={it.priority} />}</span>
@@ -153,6 +156,17 @@ function Board({ items, data, prefs, onOpen, onMove, onLink }) {
     <div className="flex gap-3 overflow-x-auto pb-3 -mx-1 px-1 snap-x" style={{ scrollbarWidth: 'thin' }}>
       {cols.map(col => {
         const list = sortItems(col.items, prefs.sort, { today, boards: data.boards });
+        // An empty column is a slim strip (29 Nov 2026) — your work leads, and you can still drop a card on it
+        if (!list.length && prefs.group === 'status') {
+          return (
+            <section key={col.key} title={`${col.label} — empty · drop a task here`} aria-label={`${col.label}, empty`}
+              className={`flex-none w-[46px] rounded-2xl flex flex-col items-center max-h-[calc(100vh-250px)] min-h-[220px] transition-colors ${over === col.key ? 'bg-[#0808f8]/[0.08] ring-2 ring-[#0808f8]/30' : 'bg-[#f4f5f8]'}`}
+              onDragOver={(e) => { e.preventDefault(); setOver(col.key); }} onDragLeave={() => setOver(o => (o === col.key ? null : o))} onDrop={(e) => drop(col, e)}>
+              <span className="w-full h-2 rounded-t-2xl" style={{ background: col.color || '#c4c4c4' }} />
+              <span className="mt-3 text-[12px] font-bold text-gray-500 whitespace-nowrap" style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>{col.label} · 0</span>
+            </section>
+          );
+        }
         return (
           <section key={col.key} className={`flex-none w-[284px] snap-start rounded-2xl flex flex-col max-h-[calc(100vh-250px)] transition-colors ${over === col.key ? 'bg-[#0808f8]/[0.06]' : 'bg-[#f4f5f8]'}`}
             onDragOver={(e) => { if (prefs.group === 'status') { e.preventDefault(); setOver(col.key); } }} onDragLeave={() => setOver(o => (o === col.key ? null : o))} onDrop={(e) => drop(col, e)}>

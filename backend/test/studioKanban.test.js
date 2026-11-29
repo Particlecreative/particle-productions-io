@@ -25,15 +25,15 @@ test('smart order: overdue and today first, then priority, then the nearest dead
   assert.equal(urgency(it('x', { open: false, deadline: '2026-11-20' }), T), 'done');
 });
 
-test('status columns run the way work moves (waiting → working → review → done), merge boards by label, keep the main flow even when empty', async () => {
+test('status columns lead with what’s on you (working → review → waiting → done, 29 Nov 2026), merge boards by label, keep the main flow even when empty', async () => {
   const { statusColumns } = await load();
   const boards = {
     video: { statuses: [{ label: 'Pending', color: '#e2445c', category: 'queued' }, { label: 'Working', color: '#579bfc', category: 'in_progress' }, { label: 'Review', color: '#9cd326', category: 'review' }, { label: 'Done', color: '#00c875', category: 'delivered' }] },
     design: { statuses: [{ label: 'Working', color: '#579bfc', category: 'in_progress' }, { label: 'Paused', color: '#9d99b9', category: 'paused' }] },
   };
   const cols = statusColumns([it('a'), it('b', { status: { label: 'Done', category: 'delivered' } }), it('c', { status: { label: 'Odd', category: 'queued', color: '#111' } })], boards);
-  assert.deepEqual(cols.map(c => [c.label, c.items.length]), [['Pending', 0], ['Odd', 1], ['Working', 1], ['Review', 0], ['Done', 1]]);   // the way work moves
-  assert.deepEqual(statusColumns([it('a')], boards, { hideDone: true }).map(c => c.label), ['Pending', 'Working', 'Review']);
+  assert.deepEqual(cols.map(c => [c.label, c.items.length]), [['Working', 1], ['Review', 0], ['Pending', 0], ['Odd', 1], ['Done', 1]]);   // what's on you first
+  assert.deepEqual(statusColumns([it('a')], boards, { hideDone: true }).map(c => c.label), ['Working', 'Review', 'Pending']);
 });
 
 test('by deadline, next step, card words, search', async () => {
@@ -50,4 +50,13 @@ test('by deadline, next step, card words, search', async () => {
   assert.ok(matchTask(it('a', { product: { label: 'Gravité' }, requested_by: ['9'] }), 'grav'));
   assert.ok(matchTask(it('a', { requested_by: ['9'] }), 'lilian', { 9: 'Lilian Krumholz' }));
   assert.ok(!matchTask(it('a'), 'neck'));
+});
+
+test('lateness: red only for what truly needs action (29 Nov 2026)', async () => {
+  const { lateness } = await load();
+  assert.deepEqual(lateness(it('a', { deadline: '2026-11-22' }), T), { words: 'Overdue 3d', tone: 'red' });              // working, 3 days late
+  assert.deepEqual(lateness(it('a', { deadline: '2026-10-06' }), T), { words: 'Late · since Oct 6', tone: 'amber' });    // long late
+  assert.deepEqual(lateness(it('a', { deadline: '2026-11-20', status: { category: 'review' } }), T), { words: 'Was due Nov 20', tone: 'muted' });   // waiting on others
+  assert.equal(lateness(it('a', { deadline: T }), T).tone, 'orange');
+  assert.equal(lateness(it('a'), T), null);
 });

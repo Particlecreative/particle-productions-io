@@ -82,8 +82,8 @@ export default function Header({ onMenuToggle }) {
           <kbd className="ml-auto text-xs bg-gray-100 px-1.5 py-0.5 rounded text-gray-400">⌘K</kbd>
         </button>}
 
-        {/* Currency Toggle */}
-        <div className="currency-toggle" title="Switch currency (USD / ILS)">
+        {/* Currency Toggle — not for the creative team: their CP never shows money (29 Nov 2026) */}
+        {!isCreative && <div className="currency-toggle" title="Switch currency (USD / ILS)">
           <button
             className={clsx(currency === 'USD' && 'active')}
             onClick={() => currency !== 'USD' && toggleCurrency()}
@@ -94,13 +94,14 @@ export default function Header({ onMenuToggle }) {
             onClick={() => currency !== 'ILS' && toggleCurrency()}
             aria-label="Switch to Israeli Shekels"
           >₪</button>
-        </div>
+        </div>}
 
         {/* Now working on — the creative's task in Working, with a timer (25 Nov 2026) */}
         {user?.role === 'Creative' && <NowWorking className="hidden lg:flex" />}
 
         {/* My HR — clocked in? (renders nothing until the person connects BambooHR) */}
-        <ClockPill className="hidden sm:flex" showConnect />
+        {/* On a phone the creative team clocks in from here — it's what they open the CP for on the go (29 Nov 2026) */}
+        <ClockPill className={isCreative ? 'flex' : 'hidden sm:flex'} showConnect />
 
         {/* Notifications */}
         <div className="relative">

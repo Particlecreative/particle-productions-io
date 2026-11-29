@@ -45,6 +45,51 @@ router.get('/dropbox/callback', async (req, res) => {
 });
 function appBase(req) { return (process.env.APP_URL || `https://${req.get('host')}`).replace(/\/$/, ''); }
 
+// ── Task pictures (29 Nov 2026) — public by signature: <img> can't send the login header (lib/studio/thumbs.js) ──
+router.get('/t/:itemId/:variant', async (req, res) => {
+  const T = require('../lib/studio/thumbs');
+  const { itemId, variant } = req.params;
+  if (!T.verify(itemId, variant, req.query.e, req.query.s)) return res.status(403).end();
+  try {
+    const out = await T.serve(itemId, variant);
+    if (!out) return res.status(404).end();
+    if (out.bytes) return res.set('Content-Type', out.type).set('Cache-Control', 'private, max-age=1800').send(out.bytes);
+    res.set('Cache-Control', 'no-store');
+    if (typeof out.redirect === 'string') return res.redirect(302, out.redirect);
+    // A Dropbox shared-link file: stream it through (the link carries a credential), Range passes through for seeking
+    const { Readable } = require('stream');
+    const ac = new AbortController();
+    res.on('close', () => ac.abort());
+    const up = await fetch(out.redirect.proxy, { headers: req.headers.range ? { Range: req.headers.range } : {}, signal: ac.signal });
+    if (!up.ok && up.status !== 206) return res.status(502).end();
+    res.status(up.status).set('Content-Type', out.redirect.contentType || up.headers.get('content-type') || 'application/octet-stream');
+    for (const h of ['content-length', 'content-range', 'accept-ranges']) { const v = up.headers.get(h); if (v) res.set(h, v); }
+    if (!up.body) return res.end();
+    Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
+  } catch (e) {
+    console.warn('[studio thumbs]', e.message);
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+
+// One version of a task's cut (the task panel's version row) — public by signature, like /t above
+router.get('/v/:itemId/:fileId/:variant', async (req, res) => {
+  const T = require('../lib/studio/thumbs');
+  const { itemId, fileId, variant } = req.params;
+  if (!T.verifyFile(itemId, fileId, variant, req.query.e, req.query.s)) return res.status(403).end();
+  try {
+    const out = await T.serveFile(itemId, fileId, variant);
+    if (!out) return res.status(404).end();
+    if (out.bytes) return res.set('Content-Type', out.type).set('Cache-Control', 'private, max-age=3600').send(out.bytes);
+    res.set('Cache-Control', 'no-store');
+    if (typeof out.redirect === 'string') return res.redirect(302, out.redirect);
+    return res.status(404).end();
+  } catch (e) {
+    console.warn('[studio versions]', e.message);
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+
 router.use(verifyJWT);
 router.use((req, res, next) => {
   // Growth reaches only what middleware/auth.js lists for it (dashboard, campaigns, the ticket creator)
@@ -96,6 +141,54 @@ router.get('/my-tasks', async (req, res) => {
   } catch (err) { errorJson(res, err); }
 });
 
+/**
+ * Pictures for tasks (29 Nov 2026): ?ids=1,2,3 (≤ 50) → { thumbs: { id: { thumb, full, play, kind, source, wip } | null } }.
+ * The creative team gets them for their own tasks only (editor / designer or requester).
+ */
+router.get('/thumbs', async (req, res) => {
+  try {
+    const ids = String(req.query.ids || '').split(',').map(s => s.trim()).filter(s => /^\d{4,20}$/.test(s)).slice(0, 50);
+    if (!ids.length) return res.json({ thumbs: {} });
+    let meId = null;
+    const mayAll = req.user?.role !== 'Creative';
+    if (!mayAll) meId = (await require('../lib/studio/myRequests').mondayIdOf(req.user).catch(() => null))?.id || null;
+    res.json({ thumbs: await require('../lib/studio/thumbs').urlsFor(ids, { brandId: req.brandId, meId, mayAll }) });
+  } catch (err) { errorJson(res, err); }
+});
+
+/** Brand kit (29 Nov 2026): everyone in the studio reads it; Editors / Admins fill it in. */
+router.get('/brand-kit', async (req, res) => {
+  try { res.json(await require('../lib/studio/brandKit').get(req.brandId)); } catch (err) { errorJson(res, err); }
+});
+router.put('/brand-kit', async (req, res) => {
+  try {
+    if ((RANK[req.user?.role] ?? -1) < RANK.Editor) return res.status(403).json({ error: 'The studio (Editors and Admins) keeps the brand kit' });
+    res.json(await require('../lib/studio/brandKit').save(req.brandId, req.body?.kit || {}, req.user));
+  } catch (err) { errorJson(res, err); }
+});
+
+/**
+ * My reel (29 Nov 2026): everything the signed-in editor / designer delivered lately (the last 120 days that My Studio
+ * keeps), newest first, with pictures — for reviews, motivation and showing work.
+ */
+router.get('/my-reel', async (req, res) => {
+  try {
+    const data = await require('../lib/studio/myTasks').getMyTasks({ brandId: req.brandId, user: req.user });
+    const dateOf = (it) => it.timeline?.to || it.deadline || String(it.created_at || '').slice(0, 10) || '';
+    const done = (data.items || []).filter(it => it.status?.category === 'delivered')
+      .sort((a, b) => dateOf(b).localeCompare(dateOf(a))).slice(0, 80);
+    const T = require('../lib/studio/thumbs');
+    const thumbs = {};
+    for (let i = 0; i < done.length; i += 50) Object.assign(thumbs, await T.urlsFor(done.slice(i, i + 50).map(it => it.id), { brandId: req.brandId }));
+    res.json({
+      me: data.me || null,
+      items: done.map(it => ({ id: it.id, board: it.board, title: it.title || it.name, name: it.name, product: it.product || null, type: it.type || null,
+        status: it.status, date: dateOf(it), thumb: thumbs[it.id] || null })),
+      warnings: data.warnings || [], generated_at: new Date().toISOString(),
+    });
+  } catch (err) { errorJson(res, err); }
+});
+
 // The bench (25 Nov 2026): delivery checklists, the latest Frame.io version + comments, and what's in Working since when
 const myItems = async (req) => (await require('../lib/studio/myTasks').getMyTasks({ brandId: req.brandId, user: req.user })).items || [];
 router.get('/my-checklists', async (req, res) => {
@@ -117,10 +210,29 @@ router.get('/now-working', async (req, res) => {
     res.json({ working: list, now: Date.now() });
   } catch (err) { errorJson(res, err); }
 });
+/** Every cut in the task's Frame.io link, newest first, with pictures (editors, 29 Nov 2026). */
+router.get('/items/:itemId/versions', async (req, res) => {
+  try {
+    if (!(await creativeOwn(req, res, req.params.itemId))) return;
+    const T = require('../lib/studio/thumbs');
+    const [task] = await T.readTasks([req.params.itemId], { brandId: req.brandId });
+    res.json({ versions: task ? await T.versions(task) : [] });
+  } catch (err) { errorJson(res, err); }
+});
+
 router.get('/items/:itemId/checklist', async (req, res) => {
   try {
     if (!(await creativeOwn(req, res, req.params.itemId))) return;
-    res.json(await require('../lib/studio/craft').getChecklist(req.params.itemId));
+    const craft = require('../lib/studio/craft');
+    const saved = await craft.getChecklist(req.params.itemId);
+    // What's already in the ticket's Dropbox folder (auto-tick, 29 Nov 2026) — best-effort, never blocks the checklist
+    let found = [];
+    try {
+      const T = require('../lib/studio/thumbs');
+      const [task] = await T.readTasks([req.params.itemId], { brandId: req.brandId });
+      if (task) found = craft.sizesInFiles(await T.dropboxFiles(task));
+    } catch { found = []; }
+    res.json({ ...saved, found });
   } catch (err) { errorJson(res, err); }
 });
 router.put('/items/:itemId/checklist', async (req, res) => {

@@ -58,6 +58,21 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '29 Nov 2026', items: [
+    '🖼 Your work, in pictures: every task card, the Today list and the task itself show the latest picture — your newest Figma frame or Frame.io cut while it’s in the works (marked “WIP · Not final”), the Dropbox final once it’s delivered.',
+    '🎬 Home → Now: the task you’re on, big — its picture, the deadline, “Open in Figma / Frame.io” and the next step in one click. The line of the day is one small line in it (the full card is still in Arrange).',
+    '📝 A task opens with the work first: the picture (click for full size), big Open in Figma / Frame.io / Dropbox buttons, and for video every version (v1, v2, v3…) as thumbnails. The brief comes right after your delivery.',
+    '📱 Safe zones: open a vertical creative full size and switch on Reels, Stories or TikTok to see where the app’s buttons and captions will sit — catch text hidden under them before it goes out.',
+    '🗂 My Studio board: your work leads — Working, Fixes, Review, then Paused / Stuck, then what’s waiting. Empty columns shrink to a slim strip (you can still drop a card on them).',
+    '⏰ Calmer deadlines: red only when you’re a few days late on something that’s yours to do. Long-late shows amber (“Late · since Oct 6”); waiting on someone else (review, paused, stuck) shows grey (“Was due …”).',
+    '✅ The delivery checklist ticks itself: when a 9x16, 1x1 (or a “v2”) file lands in the ticket’s Dropbox folder, that box is ticked — with a little folder ✓.',
+    '🎞 My reel (left menu): everything you delivered lately, by month, with the finals — filter Video / Design or a product. Home has a My reel card too.',
+    '🎨 Brand kit (left menu): logos, fonts, colours (click to copy the code) and packshots for every product, plus the copy rules Captain Caption checks — exact spellings and house rules.',
+    '▶ On Air: rest on a video and it plays in place; click for full size. On “Mine”, your own creatives show their thumb-stop, hold and CTR (last 28 days) — never money.',
+    '📺 TV Library: rest on a commercial’s picture and it plays; click to watch it full size.',
+    '📊 Team Weekly: each week has a cover made of what the team shipped, past weeks sit in a grid, and “Jump to my slide” opens the deck on your work.',
+    '📱 On a phone, Clock in sits at the top. The $ / ₪ switch is gone — your CP never shows money.',
+  ] },
   { date: '25 Nov 2026 — later', items: [
     '🔑 Studio passwords (left menu): every studio login from the Access Passwords board — search, copy the login, reveal or copy the password (it hides again after 20 seconds), edit, or add a new one. It’s the Monday board itself, live.',
     '🎡 Home → My week: a wheel of your week’s tasks — by status, priority, requester, campaign type, product or type. Arrows go a week back or forward; click a slice to see its tasks. Still-open tasks from earlier weeks count as “carried over”.',
@@ -118,11 +133,13 @@ const CREATIVE_CATEGORY = {
       keywords: ['home', 'dashboard', 'today', 'arrange', 'widgets'],
       content: [
         { type: 'guide', title: 'The cards', steps: [
-          'Today — overdue, due today, next two days, and your next tasks in the smart order. “→ Review” moves one on.',
+          'Now — the task you’re on (Working first, then Fixes, then the most urgent): its latest picture (click for full size), the deadline, Open in Figma / Frame.io and “Move to …”. The line of the day sits at its bottom.',
+          'Today — overdue, due today, next two days, and your next tasks in the smart order, each with its picture. “→ Review” moves one on.',
+          'My reel — the last six things you delivered; click for the whole reel.',
           'Waiting for your link — tasks you’re working on with no Frame.io / Figma link yet.',
           'For you — your latest notifications. Coming up — your next deadlines.',
           'Your ads on air — your creatives running on Meta (from AfterLife). Team Weekly and My AfterLife — one click away.',
-          'Line of the day — the studio’s movie line (collapse it with the arrow).',
+          'Line of the day — the studio’s movie line as a big card: hidden by default (it’s one line in Now); bring it back in Arrange.',
           'My week — a wheel of your week: switch Status · Priority · Requester · Campaign type · Product · Type; ◀ ▶ move a week; click a slice (or its row) to list those tasks and open one. “Carried over” = still open from an earlier week.',
           'My month — delivered, worked per task (Working while clocked in), review rounds, on time and your ads live on Meta; ◀ ▶ for earlier months.',
         ]},
@@ -142,10 +159,12 @@ const CREATIVE_CATEGORY = {
       keywords: ['board', 'kanban', 'tasks', 'status', 'week', 'workload', 'drag', 'deadline', 'priority'],
       content: [
         { type: 'guide', title: 'Board', steps: [
-          'Columns are your statuses, in Monday’s order. Drag a card to another column — the status changes on Monday as you.',
+          'Columns are your statuses, your work first: Working, Fixes, Review, then Paused / Stuck, then what’s waiting to start. An empty column is a slim strip — still a place to drop a card. Drag a card to another column — the status changes on Monday as you.',
+          'Each card shows the task’s latest picture: the newest Figma frame / Frame.io cut while it’s in the works (“WIP · Not final”), the Dropbox final once delivered. Compact cards show it small.',
           'Cards are sorted for you: late and due-today first, then priority (Critical, High), then what starts and is due first.',
           '“By deadline” regroups the same tasks: Overdue · Today · Next 2 days · This week · Later · No deadline.',
-          'A card shows the product, the deadline (red when late), the timeline, Frame.io / Dropbox / Figma buttons and who asked. “+ Frame.io link” / “+ Figma link” when a task you’re working on doesn’t have one yet.',
+          'A card shows the product, the deadline, the timeline, Frame.io / Dropbox / Figma buttons and who asked. “+ Frame.io link” / “+ Figma link” when a task you’re working on doesn’t have one yet.',
+          'Deadline colours: red = a few days late on something that’s yours to do · amber = due soon, or late for a long time (“Late · since …”) · grey = waiting on someone else (“Was due …”).',
         ]},
         { type: 'guide', title: 'Filter, sort, group, views (like Monday)', steps: [
           'Filter — every field with how many tasks each choice has: status, priority, deadline, product, type, campaign, who asked, brand, board, missing Frame.io / Figma link, checklist. Pick any mix; the chips underneath show what’s on (✕ removes one).',
@@ -166,6 +185,10 @@ const CREATIVE_CATEGORY = {
       summary: 'Open any task: move it on, paste your link, read the brief, talk.',
       keywords: ['task', 'brief', 'frame', 'figma', 'dropbox', 'link', 'review', 'update', 'reply', 'like', 'files'],
       content: [
+        { type: 'guide', title: 'The work first', steps: [
+          'At the top: the task’s latest picture — click it for full size. A vertical creative gets “Safe zones”: Reels, Stories or TikTok show where the app’s buttons and captions sit.',
+          'Big buttons open it in Figma / Frame.io / Dropbox. For video, every version (v1, v2, v3…) is a row of thumbnails — click one to watch it.',
+        ] },
         { type: 'guide', title: 'Status', steps: ['Its status, “Move to …” for the next step in one click, and “Other status” for the rest.'] },
         { type: 'guide', title: 'Your delivery — Frame.io / Figma', steps: [
           'Video: paste the Frame.io review link. Design: paste the Figma link. The Dropbox folder is made with the ticket — open or copy it right there.',
@@ -174,9 +197,10 @@ const CREATIVE_CATEGORY = {
           'Then CP asks: “Ready to send it to Review?” — one click and it moves.',
           'Copy and Replace are next to a saved link.',
           'Under it: the latest file in the Frame.io folder (version, when, how many comments), and the delivery checklist from “Sizes needed” (× versions) — tick each one; everyone on the task sees the same ticks. All done → “Ready to send it to Review?”.',
+          'The checklist ticks itself when the file is already in the ticket’s Dropbox folder — a file named with its size (9x16, 1x1, 4x5…) and, for versions, “v2” — shown with a little folder ✓.',
         ]},
         { type: 'guide', title: 'Brief and updates', steps: [
-          'The brief is first: the facts in boxes, then labelled parts (task, concept, reference, hooks, script).',
+          'The brief comes right after your delivery: the facts in boxes, then labelled parts (task, concept, reference, hooks, script). The task’s details and time follow it.',
           'Write an update with @ to tag someone, attach files (drop or paste a screenshot), reply under any update, like.',
           'Files — everything on the task. Activity — every status move and date change, day by day.',
         ]},
@@ -195,17 +219,20 @@ const CREATIVE_CATEGORY = {
       ],
     },
     {
-      id: 'creative-more', icon: '🧭', label: 'Briefs, tickets, productions, On Air, AfterLife, Weekly',
+      id: 'creative-more', icon: '🧭', label: 'Briefs, tickets, productions, On Air, reel, brand kit, Weekly',
       summary: 'Everything else in your CP — all without money.',
-      keywords: ['medium', 'brief', 'ticket', 'productions', 'library', 'on air', 'afterlife', 'weekly'],
+      keywords: ['medium', 'brief', 'ticket', 'productions', 'library', 'on air', 'afterlife', 'weekly', 'reel', 'portfolio', 'brand kit', 'logo', 'font', 'colour', 'color', 'packshot', 'copy rules', 'safe zone'],
       content: [
         { type: 'guide', title: 'Pages', steps: [
           'New ticket — ask for work; it’s created on Monday as you.',
           'Briefs Creator (Medium) — write briefs in the team’s style; you see your own.',
           'Productions — what’s being made and when (shoots, deliveries, on-air). TV Library and Ads Library — past work and fresh ads.',
-          'On Air — what runs on Meta (live since, ended on, yours first) and on TV (spots, first airing, what’s booked). No money.',
+          'On Air — what runs on Meta (live since, ended on, yours first) and on TV (spots, first airing, what’s booked). Rest on a video to play it; click for full size (with safe zones). On “Mine” your own creatives show thumb-stop, hold and CTR for the last 28 days. No money.',
+          'TV Library — rest on a commercial’s picture to play it, click to watch it full size.',
+          'My reel — everything you delivered lately, by month, with the finals; filter Video / Design or a product.',
+          'Brand kit — logos, fonts, colours (click a colour to copy its code) and packshots per product, plus Captain Caption’s copy rules: exact spellings and house rules. The studio keeps it up to date.',
           'My AfterLife — your own AfterLife page; “Open in a new tab” for the full screen.',
-          'Team Weekly — the team’s Sunday deck, to watch.',
+          'Team Weekly — the team’s Sunday deck, to watch: each week has a cover of what the team shipped, past weeks sit in a grid, and “Jump to my slide” / “My slide” opens it on your work.',
         ]},
       ],
     },

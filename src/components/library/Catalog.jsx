@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Download, ExternalLink, Copy, Check, Globe, Loader2, Film, Music, ChevronRight } from 'lucide-react';
-import { download } from '../../lib/libraryService';
+import { useEffect, useRef, useState } from 'react';
+import { Download, ExternalLink, Copy, Check, Globe, Loader2, Film, Music, ChevronRight, Play } from 'lucide-react';
+import { download, libraryApi } from '../../lib/libraryService';
+import { MediaLightbox } from '../studio/TaskThumb';
 import { groupCommercials, posterOf, Poster, sourceOf } from './parts';
 
 // ── The catalog: one entry per commercial (sheet row or CP TV master), plus productions that only have other files ──
@@ -29,16 +30,67 @@ const latest = (items) => items.map(i => i.file_modified).filter(Boolean).sort()
 export const onAir = (e) => e.items.some(i => i.on_air);
 export const lengthBucket = (d) => (!d ? null : d <= 20 ? '15s' : d <= 45 ? '30s' : d <= 75 ? '60s' : '90s+');
 
+/**
+ * The commercial's poster, alive (Tomer, 29 Nov 2026: "hover-to-scrub"): rest on it and the smallest web-playable cut
+ * plays muted in place; click to watch it full size. Masters that won't play in a browser (ProRes, huge files) keep the still.
+ */
+const PLAYABLE = new Set(['mp4', 'm4v', 'webm', 'mov']);
+const previewOf = (items) => [...(items || [])]
+  .filter(i => i.file_kind === 'video' && PLAYABLE.has(String(i.ext || '').toLowerCase()) && (Number(i.size_bytes) || 0) < 6e8)
+  .sort((a, b) => (String(a.ext).toLowerCase() === 'mp4' ? 0 : 1) - (String(b.ext).toLowerCase() === 'mp4' ? 0 : 1) || (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0))[0] || null;
+function LivePoster({ e }) {
+  const poster = posterOf(e.items) || e.items[0] || { file_kind: 'video' };
+  // TV masters are usually ProRes / multi-GB — then the production's web versions (digital mp4s) stand in for the preview
+  const clip = previewOf(e.items) || previewOf((e.production?.items || []).filter(i => i.category === 'digital'));
+  const [src, setSrc] = useState(null);
+  const [bad, setBad] = useState(false);
+  const [watch, setWatch] = useState(null);
+  const timer = useRef(null);
+  const url = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const getUrl = async () => {
+    if (url.current) return url.current;
+    const r = await libraryApi.downloadUrl(clip.id);
+    url.current = r?.url || null;
+    return url.current;
+  };
+  const enter = () => {
+    if (!clip || bad) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => { try { const u = await getUrl(); if (u) setSrc(u); } catch { setBad(true); } }, 350);
+  };
+  const leave = () => { clearTimeout(timer.current); setSrc(null); };
+  const open = async () => {
+    if (!clip) return;
+    try { const u = await getUrl(); if (u) setWatch({ play: u, thumb: poster.thumb_url || null, kind: 'video', source: 'dropbox', wip: false }); } catch { setBad(true); }
+  };
+  return (
+    <>
+      <div className={`relative w-[112px] h-[63px] rounded-xl overflow-hidden flex-none ${clip && !bad ? 'cursor-pointer group/poster' : ''}`}
+        onMouseEnter={enter} onMouseLeave={leave} onClick={open} role={clip && !bad ? 'button' : undefined} tabIndex={clip && !bad ? 0 : undefined}
+        onKeyDown={(ev) => { if (clip && !bad && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(); } }}
+        aria-label={clip && !bad ? `Watch ${e.title}` : undefined}>
+        <Poster item={poster} className="w-full h-full" icon={Film} />
+        {src && <video src={src} muted autoPlay playsInline loop className="absolute inset-0 w-full h-full object-cover" onError={() => { setBad(true); setSrc(null); }} />}
+        {clip && !bad && !src && (
+          <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/poster:opacity-100 transition-opacity" style={{ background: 'rgba(3,11,46,.35)' }}>
+            <span className="w-7 h-7 rounded-full bg-white/90 text-[#030b2e] flex items-center justify-center"><Play size={13} fill="currentColor" className="ml-[1px]" /></span>
+          </span>
+        )}
+        {e.duration && <span className="absolute right-1 bottom-1 text-[10px] font-bold px-1.5 rounded" style={{ background: 'rgba(3,11,46,.8)' }}>{e.duration}s</span>}
+      </div>
+      {watch && <span data-lightbox><MediaLightbox media={watch} title={e.title} onClose={() => setWatch(null)} /></span>}
+    </>
+  );
+}
+
 /** One commercial: poster, name, product · production, its markets (click to download), digital & stems. */
 export function CatalogRow({ e, canEdit, productions, onOpenProduction, onMove, onError }) {
   const live = onAir(e);
   return (
     <div className="trk-glass p-3 md:p-4 flex flex-wrap items-center gap-x-5 gap-y-3">
       <div className="flex items-center gap-4 min-w-0 w-full lg:w-[38%] flex-none">
-        <div className="relative w-[112px] h-[63px] rounded-xl overflow-hidden flex-none">
-          <Poster item={posterOf(e.items) || e.items[0] || { file_kind: 'video' }} className="w-full h-full" icon={Film} />
-          {e.duration && <span className="absolute right-1 bottom-1 text-[10px] font-bold px-1.5 rounded" style={{ background: 'rgba(3,11,46,.8)' }}>{e.duration}s</span>}
-        </div>
+        <LivePoster e={e} />
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="trk-title text-[24px] truncate" title={e.title}>{e.title}</span>

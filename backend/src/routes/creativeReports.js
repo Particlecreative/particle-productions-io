@@ -357,7 +357,13 @@ router.get('/', async (req, res) => {
     const all = await service.listReports(req.brandId);
     const rows = req.user?.role === 'Creative' ? all.filter(r => r.deck === 'team') : all;   // the Creative team: team decks only
     const current = W.sundayOf(Date.now());
-    res.json({ reports: rows.map(coverSummary), current_week: current, review_week: W.reviewWeekOf(Date.now()) });
+    // A cover per deck (29 Nov 2026): up to 12 delivered tickets the browser can show as a mosaic (it hides any without a
+    // picture), with the report's media token — the same media route the deck itself uses
+    const withCover = (r) => {
+      const ids = Array.isArray(r.delivered_ids) ? r.delivered_ids.slice(0, 12).map(String) : [];
+      return { ...coverSummary(r), cover: ids.length ? { ids, token: media.mediaToken({ reportId: r.id }).token } : null };
+    };
+    res.json({ reports: rows.map(withCover), current_week: current, review_week: W.reviewWeekOf(Date.now()) });
   } catch (err) { errorJson(res, err); }
 });
 

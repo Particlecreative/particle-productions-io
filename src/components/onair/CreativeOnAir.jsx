@@ -1,8 +1,9 @@
 // On Air for the Creative team (Tomer, 25 Nov 2026: "without $$$ — just to know what runs when, what starts, what ends").
 // Meta: which creatives run, since when, which stopped, who made them (yours first). TV: the spots on air per product, when
 // each first aired and where, and the booked schedule. The server strips every money number before it gets here.
-import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Play, Radio, Tv, Smartphone, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Play, Radio, Tv, Smartphone, Sparkles, X, Film, Image as ImageIcon } from 'lucide-react';
+import { MediaLightbox } from '../studio/TaskThumb';
 import { onairApi } from '../../lib/onairService';
 import { useAuth } from '../../context/AuthContext';
 import { meApi } from '../../lib/meService';
@@ -10,12 +11,45 @@ import { meApi } from '../../lib/meService';
 const day = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z֐-׿ ]/g, '').trim();
 
+const pct = (v) => (v == null ? null : `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
+/** Your own creative's attention over 28 days — the server only sends these for yours (never money). */
+function Attention({ c }) {
+  const a = c.attention || (c.d28 ? { hook: c.d28.hook, hold: c.d28.hold, ctr: c.d28.ctr } : null);
+  if (!a) return null;
+  const cells = [c.format === 'video' && a.hook != null && ['Thumb-stop', pct(a.hook)], c.format === 'video' && a.hold != null && ['Hold', pct(a.hold)], a.ctr != null && ['CTR', pct(a.ctr)]].filter(Boolean);
+  if (!cells.length) return null;
+  return (
+    <div className="mt-1 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0,1fr))` }} title="Your creative, the last 28 days">
+      {cells.map(([l, v]) => (
+        <div key={l} className="rounded-lg bg-[#0808f8]/[0.05] px-2 py-1.5">
+          <div className="text-[14px] font-black text-[#030b2e] leading-none">{v}</div>
+          <div className="text-[10px] font-semibold text-gray-500 mt-0.5">{l}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One creative. Rest on a video and it plays muted in place (Tomer, 29 Nov 2026: "editors judge motion, not stills");
+ * click for full size — with safe zones on vertical creatives.
+ */
 function MetaCard({ c, mine, onPlay }) {
+  const [hover, setHover] = useState(false);
+  const [bad, setBad] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const enter = () => { if (!c.video_url || bad) return; clearTimeout(timer.current); timer.current = setTimeout(() => setHover(true), 300); };
+  const leave = () => { clearTimeout(timer.current); setHover(false); };
   return (
     <div className={`rounded-2xl bg-white border overflow-hidden flex flex-col ${mine ? 'border-[#0808f8]/40 ring-1 ring-[#0808f8]/10' : 'border-gray-200'}`}>
-      <button type="button" onClick={() => (c.video_url || c.file_url) && onPlay(c)} className="relative aspect-[4/5] max-h-[280px] bg-gray-100 flex items-center justify-center overflow-hidden">
-        {c.thumb ? <img src={c.thumb} alt="" loading="lazy" className="w-full h-full object-cover" /> : <span className="text-gray-300 text-3xl">{c.format === 'video' ? '🎬' : '🖼️'}</span>}
-        {c.video_url && <span className="absolute inset-0 flex items-center justify-center"><span className="w-11 h-11 rounded-full bg-black/45 text-white flex items-center justify-center"><Play size={18} /></span></span>}
+      <button type="button" onClick={() => (c.video_url || c.file_url) && onPlay(c)} onMouseEnter={enter} onMouseLeave={leave} onFocus={enter} onBlur={leave}
+        aria-label={c.video_url ? `Play ${c.label}` : `Open ${c.label}`}
+        className="relative aspect-[4/5] max-h-[280px] bg-gray-100 flex items-center justify-center overflow-hidden">
+        {c.thumb ? <img src={c.thumb} alt="" loading="lazy" className="w-full h-full object-cover" />
+          : <span className="text-gray-300">{c.format === 'video' ? <Film size={30} /> : <ImageIcon size={30} />}</span>}
+        {hover && c.video_url && <video src={c.video_url} muted autoPlay loop playsInline className="absolute inset-0 w-full h-full object-cover" onError={() => { setBad(true); setHover(false); }} />}
+        {c.video_url && !hover && <span className="absolute inset-0 flex items-center justify-center"><span className="w-11 h-11 rounded-full bg-black/45 text-white flex items-center justify-center"><Play size={18} /></span></span>}
         <span className="absolute left-2 top-2 flex gap-1">
           {c.live ? <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-white">● Live</span> : <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-gray-700/80 text-white">Ended</span>}
           {c.new && <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#0808f8] text-white">New</span>}
@@ -27,20 +61,15 @@ function MetaCard({ c, mine, onPlay }) {
         <div className="text-[11.5px] text-gray-500">{[c.product, c.format === 'video' ? 'Video' : 'Static'].filter(Boolean).join(' · ')}</div>
         <div className="text-[12px] text-gray-700">{c.live ? <>Running since <b>{day(c.first_spend)}</b></> : <>Ran <b>{day(c.first_spend)}</b> – <b>{day(c.last_spend)}</b></>}</div>
         {c.maker && <div className="text-[11.5px] text-gray-400">by {c.maker}</div>}
+        {mine && <Attention c={c} />}
       </div>
     </div>
   );
 }
 
+/** Full size, in the shared viewer (safe zones on vertical creatives). */
 function Player({ c, onClose }) {
-  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-4" onClick={onClose}>
-      {c.video_url ? <video src={c.video_url} controls autoPlay playsInline className="max-h-[86vh] max-w-[92vw] rounded-xl" onClick={(e) => e.stopPropagation()} />
-        : <img src={c.file_url} alt="" className="max-h-[86vh] max-w-[92vw] rounded-xl" onClick={(e) => e.stopPropagation()} />}
-      <button type="button" onClick={onClose} className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white" aria-label="Close"><X size={18} /></button>
-    </div>
-  );
+  return <MediaLightbox media={{ play: c.video_url || null, full: c.file_url || c.thumb, thumb: c.thumb, kind: c.video_url ? 'video' : 'image', source: 'meta', wip: false }} title={c.label} onClose={onClose} />;
 }
 
 export default function CreativeOnAir() {

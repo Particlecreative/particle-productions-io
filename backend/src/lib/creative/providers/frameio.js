@@ -222,16 +222,30 @@ async function latestInStack(accountId, stackId) {
   return files[0] || null;
 }
 
+/** Every file in a version stack (v1, v2, v3…), newest first. */
+async function allInStack(accountId, stackId) {
+  const d = await api(`/accounts/${accountId}/version_stacks/${stackId}/children?page_size=50`);
+  const files = (d?.data || []).filter(x => x.type === 'file' || x.media_type);
+  files.sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+  return files;
+}
+
 /**
  * Listing for a Frame.io link → [{ key (file id), name, kind, version, … }], newest first, ≤ 24.
+ * allVersions: a version stack gives every version, not only the newest (the task panel's version row, 29 Nov 2026).
  */
-async function listing(link) {
+async function listing(link, { allVersions = false } = {}) {
   const resolved = await resolveShortLink(link);
   const p = parseLink(resolved);
   if (!p) return { entries: [], unresolvable: true, resolved };
   const accountId = await resolveAccount();
   const tryFile = async (id) => { try { return (await api(`/accounts/${accountId}/files/${id}`))?.data || null; } catch (e) { if (e.status === 404 || e.status === 422) return null; throw e; } };
   const tryStack = async (id) => { try { return await latestInStack(accountId, id); } catch (e) { if (e.status === 404 || e.status === 422) return null; throw e; } };
+  const stackFiles = async (id) => {
+    if (allVersions) return allInStack(accountId, id).catch(() => []);
+    const f = await latestInStack(accountId, id).catch(() => null);
+    return f ? [f] : [];
+  };
 
   // Share links (what f.io short links resolve to): list the share's assets
   if (p.share_id) {
@@ -250,7 +264,7 @@ async function listing(link) {
     const files = [];
     for (const a of assets) {
       const id = a.asset_id || a.file_id || a.id;
-      if (a.type === 'version_stack') { const f = await latestInStack(accountId, id).catch(() => null); if (f) files.push(f); }
+      if (a.type === 'version_stack') files.push(...await stackFiles(id));
       else if (a.type === 'file' || a.media_type) files.push(a.media_type ? a : (await tryFile(id)) || a);
       else { const f = await tryFile(id); if (f) files.push(f); }
     }
@@ -260,8 +274,11 @@ async function listing(link) {
   if (!p.id) return { entries: [], unresolvable: true, resolved };
 
   if (p.hint === 'file') {
-    const f = (await tryFile(p.id)) || (await tryStack(p.id));
-    return { entries: f ? [entryFromFile(f)] : [], resolved };
+    const f = await tryFile(p.id);
+    if (f) return { entries: [entryFromFile(f)], resolved };
+    if (allVersions) { const all = await allInStack(accountId, p.id).catch(() => []); return { entries: all.slice(0, 24).map(entryFromFile), resolved }; }
+    const st = await tryStack(p.id);
+    return { entries: st ? [entryFromFile(st)] : [], resolved };
   }
   let children = [];
   try { children = await listChildren(accountId, p.id); } catch (e) {
@@ -271,7 +288,7 @@ async function listing(link) {
   }
   const files = [];
   for (const c of children) {
-    if (c.type === 'version_stack') { const f = await latestInStack(accountId, c.id).catch(() => null); if (f) files.push(f); }
+    if (c.type === 'version_stack') files.push(...await stackFiles(c.id));
     else if (c.type === 'file' || c.media_type) files.push(c);
   }
   if (!files.length) {
@@ -279,7 +296,7 @@ async function listing(link) {
     for (const sub of children.filter(c => c.type === 'folder').slice(0, 4)) {
       const inner = await listChildren(accountId, sub.id).catch(() => []);
       for (const c of inner) {
-        if (c.type === 'version_stack') { const f = await latestInStack(accountId, c.id).catch(() => null); if (f) files.push(f); }
+        if (c.type === 'version_stack') files.push(...await stackFiles(c.id));
         else if (c.type === 'file' || c.media_type) files.push(c);
       }
     }

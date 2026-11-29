@@ -5,7 +5,7 @@ import {
   History, FileText, FileSignature, Clapperboard, Users2, GripVertical,
   GanttChartSquare, Check, Star, Sun, Moon, Grid3x3, X as XIcon, Scroll, CheckSquare, Presentation, Radar, Library, Landmark, SpellCheck, Sparkles,
   EyeOff, Plus, Rocket, Activity, Megaphone, Smartphone, Tv, Radio, Home, KanbanSquare, Gauge,
- KeyRound, Timer, Hourglass } from 'lucide-react';
+ KeyRound, Timer, Hourglass, Film, Palette } from 'lucide-react';
 import {
   DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
@@ -34,6 +34,7 @@ const DEFAULT_NAV_ITEMS = [
   // Creative team — editors & designers (25 Nov 2026): their own CP — only they see these (creativeOnly)
   { to: '/home',             icon: Home,         label: 'Home',          sub: 'my day',              creative: true, creativeOnly: true },
   { to: '/my-studio',        icon: KanbanSquare, label: 'My Studio',     sub: 'board · tasks',       creative: true, creativeOnly: true },
+  { to: '/my-reel',          icon: Film,         label: 'My reel',       sub: 'what I delivered',    creative: true, creativeOnly: true },
   { to: '/new-ticket',       icon: Plus,         label: 'New ticket',                                creative: true, creativeOnly: true },
   { to: '/medium',           icon: Sparkles,     label: 'Briefs Creator', sub: 'Medium',             creative: true, creativeOnly: true },
   { to: '/productions-view', icon: Clapperboard, label: 'Productions',                               creative: true, creativeOnly: true },
@@ -42,6 +43,7 @@ const DEFAULT_NAV_ITEMS = [
   { to: '/on-air',           icon: Radio,        label: 'On Air',        sub: 'what runs when',      creative: true, creativeOnly: true },
   { to: '/my-afterlife',     icon: Gauge,        label: 'My AfterLife',                              creative: true, creativeOnly: true },
   { to: '/team-weekly',      icon: Presentation, label: 'Team Weekly',                               creative: true, creativeOnly: true },
+  { to: '/brand-kit',        icon: Palette,      label: 'Brand kit',     sub: 'logos · fonts · colours', creative: true, creativeOnly: true },
   { to: '/passwords',        icon: KeyRound,     label: 'Studio passwords', sub: 'logins',          creative: true, creativeOnly: true },
   { to: '/',               icon: LayoutDashboard,  label: 'Productions', exact: true, accountingHide: true },
   { to: '/tracker',        icon: Radar,            label: 'Tracker',     accountingHide: true, studioHide: true, editorOnly: true },
@@ -67,6 +69,8 @@ const DEFAULT_NAV_ITEMS = [
   { to: '/scripts',        icon: Scroll,           label: 'Scripts',     accountingHide: true },
   // Studio passwords (25 Nov 2026): the Access Passwords board — producers, the studio and admins (+ the creative team above)
   { to: '/passwords',      icon: KeyRound,         label: 'Studio passwords', accountingHide: true, particleOnly: true, editorOrStudio: true },
+  // Brand kit (29 Nov 2026): the studio keeps it here; the creative team reads it in their own CP
+  { to: '/brand-kit',      icon: Palette,          label: 'Brand kit',   accountingHide: true, studioHide: true, particleOnly: true, editorOnly: true },
   // My HR (25 Nov 2026): each person's own BambooHR — clock in / out, time off — for everyone, every role
   { to: '/my-hr',          icon: Timer,            label: 'My HR',       sub: 'clock · time off', growth: true, creative: true, everyone: true },
   { to: '/manual',         icon: BookOpen,         label: 'Manual',      accountingHide: true },

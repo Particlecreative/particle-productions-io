@@ -61,7 +61,17 @@ export const studioApi = {
   })()),
   // The bench (25 Nov 2026): delivery checklists, the latest Frame.io version + comments, what's in Working since when
   myChecklists: async () => (LIVE ? call('/my-checklists') : { checklists: JSON.parse(sessionStorage.getItem('cp_dev_checklists') || '{}') }),
-  checklist: async (itemId) => (LIVE ? call(`/items/${itemId}/checklist`) : { done: JSON.parse(sessionStorage.getItem('cp_dev_checklists') || '{}')[itemId] || [] }),
+  // found: sizes / versions already in the ticket's Dropbox folder (auto-tick, 29 Nov 2026)
+  checklist: async (itemId) => (LIVE ? call(`/items/${itemId}/checklist`) : { done: JSON.parse(sessionStorage.getItem('cp_dev_checklists') || '{}')[itemId] || [], found: Number(String(itemId).slice(-1)) % 2 ? [{ size: '9x16', v: null }, { size: '9x16', v: 1 }] : [] }),
+  /** Task pictures (29 Nov 2026): ids → { thumbs: { id: { thumb, full, play, kind, source, wip } | null } } */
+  thumbs: async (ids) => (LIVE ? call(`/thumbs?ids=${ids.map(encodeURIComponent).join(',')}`) : (await fx()).fixtureThumbs(ids)),
+  /** My reel (29 Nov 2026): what the signed-in editor / designer delivered lately, with pictures */
+  myReel: async () => (LIVE ? call('/my-reel') : (await fx()).fixtureReel()),
+  /** Every cut in the task's Frame.io link, newest first (29 Nov 2026) */
+  versions: async (itemId) => (LIVE ? call(`/items/${itemId}/versions`) : (await fx()).fixtureVersions(itemId)),
+  /** Brand kit (29 Nov 2026): per product packshots / logos / fonts / colours + Captain's copy rules */
+  brandKit: async () => (LIVE ? call('/brand-kit') : (await fx()).fixtureBrandKit()),
+  saveBrandKit: async (kit) => (LIVE ? call('/brand-kit', { method: 'PUT', body: { kit } }) : (await fx()).fixtureSaveBrandKit(kit)),
   saveChecklist: async (itemId, done) => {
     if (LIVE) return call(`/items/${itemId}/checklist`, { method: 'PUT', body: { done } });
     const all = JSON.parse(sessionStorage.getItem('cp_dev_checklists') || '{}'); all[itemId] = done; sessionStorage.setItem('cp_dev_checklists', JSON.stringify(all));

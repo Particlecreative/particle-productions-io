@@ -1,7 +1,7 @@
 // The editor's / designer's bench (25 Nov 2026): the delivery checklist from "Sizes needed" (× versions), and the
 // latest Frame.io version with its comment count — on the card and in the task panel.
 import { useEffect, useState } from 'react';
-import { Check, ListChecks, MessageSquare, Film } from 'lucide-react';
+import { Check, ListChecks, MessageSquare, Film, FolderCheck } from 'lucide-react';
 import { studioApi } from '../../lib/studioService';
 
 /** Same rule as the server (lib/studio/craft.js boxesOf): sizes × V1…Vn for 2–6 versions, else one box per size. */
@@ -66,15 +66,42 @@ export function ChecklistChip({ it, done }) {
 }
 
 /** The checklist in the task panel — ticks are shared by everyone on the task (saved in CP). */
+/**
+ * Which boxes the files already in the ticket's Dropbox folder cover (Tomer, 29 Nov 2026: "when a 9x16 or 1x1 file lands in
+ * the ticket's Dropbox folder, its size gets ticked by itself"). found: [{ size: '9x16', v: 2 | null }] from the server.
+ * "9x16" ← any 9x16 file · "9x16 · V2" ← a 9x16 v2 file · "V2" ← any v2 file. Pure.
+ */
+const sizeKey = (s) => { const m = String(s || '').match(/(\d{1,2})\s*[x×:]\s*(\d{1,2})/i); return m ? `${Number(m[1])}x${Number(m[2])}` : null; };
+export function autoTicks(boxes = [], found = []) {
+  if (!found?.length) return [];
+  return boxes.filter((b) => {
+    const size = sizeKey(b);
+    const vm = String(b).match(/\bV(\d{1,2})\b/);
+    const v = vm ? Number(vm[1]) : null;
+    return found.some(f => (size ? f.size === size : true) && (v != null ? f.v === v : true) && (size || v != null));
+  });
+}
+
 export function DeliveryChecklist({ it, can, onAllDone }) {
   const boxes = boxesOf(it.sizes, it.versions);
   const [done, setDone] = useState(null);
+  const [auto, setAuto] = useState([]);
   const [err, setErr] = useState(null);
   useEffect(() => {
     let alive = true;
-    setDone(null);
+    setDone(null); setAuto([]);
     if (!boxes.length) return undefined;
-    studioApi.checklist(it.id).then(r => { if (alive) setDone(r.done || []); }).catch(() => { if (alive) setDone([]); });
+    studioApi.checklist(it.id).then(r => {
+      if (!alive) return;
+      const saved = r.done || [];
+      const found = autoTicks(boxes, r.found || []);
+      setAuto(found);
+      const add = found.filter(b => !saved.includes(b));
+      const next = add.length ? [...saved, ...add] : saved;
+      setDone(next);
+      // tick them for everyone on the task (best-effort — someone without the right still sees them ticked)
+      if (add.length && can?.status) studioApi.saveChecklist(it.id, next).catch(() => {});
+    }).catch(() => { if (alive) setDone([]); });
     return () => { alive = false; };
   }, [it.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!boxes.length) return null;
@@ -104,10 +131,12 @@ export function DeliveryChecklist({ it, can, onAllDone }) {
             <button key={b} type="button" onClick={() => toggle(b)} disabled={!can?.status || !done}
               className={`flex items-center gap-1.5 text-[12px] font-semibold pl-1.5 pr-2.5 py-1 rounded-lg border transition-colors ${on ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'} disabled:cursor-default`}>
               <span className={`w-4 h-4 rounded flex items-center justify-center ${on ? 'bg-emerald-500 text-white' : 'border border-gray-300'}`}>{on && <Check size={11} strokeWidth={3} />}</span>{b}
+              {on && auto.includes(b) && <FolderCheck size={12} className="text-emerald-600" aria-label="Found in Dropbox" />}
             </button>
           );
         })}
       </div>
+      {auto.length > 0 && <div className="text-[11px] text-emerald-700 mt-1.5 flex items-center gap-1"><FolderCheck size={12} /> {auto.length === 1 ? 'One size was' : `${auto.length} were`} ticked by itself — the file is in the ticket’s Dropbox.</div>}
       {err && <div className="text-[11.5px] text-red-600 mt-1.5">{err}</div>}
     </div>
   );

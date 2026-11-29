@@ -13,11 +13,16 @@ const sheetRow = (product, title, group, markets, extra = {}) => markets.map(([m
   specs: { duration: Number((title.match(/(\d+)s/) || [])[1]) || undefined, group }, file_name: `${title.replace(/\s+/g, '_')}_${market}.mov`, ...extra,
 }));
 
+// Like the server (can_edit = Editor / Admin): the creative and growth demo logins see the Library read-only (29 Nov 2026)
+function devCanEdit() {
+  try { const u = JSON.parse(sessionStorage.getItem('cp_user') || 'null'); return !u || ['Admin', 'Editor'].includes(u.role); } catch { return true; }
+}
+
 let state = null;
 function build() {
   return {
     brand_id: 'particle',
-    can_edit: true,
+    can_edit: devCanEdit(),
     all_productions: [{ id: 'PRD26-74', name: 'Black Friday 2026', stage: 'Production' }, { id: 'PRD26-20', name: 'The Hunt', stage: 'Completed' }, { id: 'PRD26-18', name: 'The Math', stage: 'Completed' }, { id: 'PRD26-11', name: 'Face Cream July Campaign', stage: 'Completed' }, { id: 'PRD26-01', name: 'Particle BrandFormance AI Campaign', stage: 'Completed' }],
     sources: [{ id: 'src-1', sheet_id: '1OBtG4TVAGNY5j5oaKDDZDBhxL3Nkqia0jYaSAAI26BM', title: 'TV Commercials', last_synced_at: ago(0.004), last_result: { ok: true, files: 118, commercials: 86, added: 0, updated: 2, removed: 0, linked: 3 } }],
     productions: [
@@ -58,8 +63,8 @@ function build() {
 const cur = () => (state = state || build());
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export const fxList = () => clone(cur());
-export const fxProduction = (pid) => ({ production: clone(cur().productions.find(p => p.id === pid) || { id: pid, name: pid, stage: 'Completed', product_type: [], items: [], other_links: [] }), can_edit: true });
+export const fxList = () => ({ ...clone(cur()), can_edit: devCanEdit() });
+export const fxProduction = (pid) => ({ production: clone(cur().productions.find(p => p.id === pid) || { id: pid, name: pid, stage: 'Completed', product_type: [], items: [], other_links: [] }), can_edit: devCanEdit() });
 export function fxResolve(url) {
   if (/\/fo\//.test(url)) {
     return {

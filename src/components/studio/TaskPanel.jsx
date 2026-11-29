@@ -9,6 +9,7 @@ import { studioApi } from '../../lib/studioService';
 import { Avatar, ProductTag, hrs } from './Bits';
 import { addDays, ymd } from './Filters';
 import TaskUpdates from './TaskUpdates';
+import { TaskThumb, MediaLightbox, useThumb } from './TaskThumb';
 import { useStudio, outOn, workdays, fmtDay, firstName } from './writes';
 
 const roleOf = (it) => (it.board === 'video' ? 'video' : 'design');
@@ -75,6 +76,8 @@ export default function TaskPanel({ it: base, data, onClose, focus = null }) {
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-5">
+          {/* The work itself first (29 Nov 2026): the latest frame / cut, big Open buttons, the versions */}
+          <TaskHero it={it} />
           {!can.status && !can.comment && <div className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">View only — the studio schedules and moves tasks. Open it in Monday to comment.</div>}
           <fieldset disabled={!can.status && !can.schedule} className="contents">
           {statuses.length > 0 && can.simple && <SimpleStatus it={it} statuses={statuses} onMove={(s) => writes.save(it, { status: s }, data)} />}
@@ -97,7 +100,7 @@ export default function TaskPanel({ it: base, data, onClose, focus = null }) {
           )}
 
           {(can.status || can.schedule) && DELIVERY[it.board] && <DeliveryLinks it={it} statuses={statuses} writes={writes} can={can} focus={focus} />}
-          {!can.schedule && <Facts it={it} data={data} late={late} />}
+          {!can.schedule && !can.simple && <Facts it={it} data={data} late={late} />}
           {can.schedule && <div className="rounded-xl bg-gray-50 p-3.5 flex flex-col gap-3">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Timeline</div>
@@ -145,6 +148,10 @@ export default function TaskPanel({ it: base, data, onClose, focus = null }) {
           </div>}
           </fieldset>
 
+          {/* The creative team reads the brief right after their delivery (29 Nov 2026); the details follow */}
+          {can.simple && <TaskUpdates it={it} data={data} readOnly={!can.comment} />}
+          {can.simple && !can.schedule && <Facts it={it} data={data} late={late} />}
+
           {(life?.submitted || it.effort_total_s > 0 || links.length > 0) && (
             <div className="flex flex-col gap-2">
               {(life?.submitted || it.effort_total_s > 0) && (
@@ -169,7 +176,7 @@ export default function TaskPanel({ it: base, data, onClose, focus = null }) {
           )}
 
           <TaskTime board={it.board} itemId={it.id} />
-          <TaskUpdates it={it} data={data} readOnly={!can.comment} />
+          {!can.simple && <TaskUpdates it={it} data={data} readOnly={!can.comment} />}
         </div>
 
         <div className="px-6 py-3 border-t border-gray-100">
@@ -380,6 +387,61 @@ export function DeliveryLinks({ it, statuses, writes, can, focus }) {
           <button type="button" onClick={() => setAsk(null)} className="text-[12.5px] font-semibold px-2.5 py-1.5 rounded-lg text-gray-500 hover:bg-gray-100">Not now</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The task's work at the top of the panel (Tomer, 29 Nov 2026): the latest Figma frame / Frame.io cut (click → full
+ * size, safe zones for vertical), big Open buttons, and for video every version as a row of thumbnails.
+ */
+const OPENS = [['frame', 'Frame.io', Film], ['figma', 'Figma', PenTool], ['dropbox', 'Dropbox', Folder]];
+function TaskHero({ it }) {
+  const t = useThumb(it.id);
+  const [open, setOpen] = useState(null);
+  const [vers, setVers] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setVers(null);
+    if (it.board !== 'video' || !it.links?.frame) return undefined;
+    studioApi.versions(it.id).then(r => { if (alive) setVers(r?.versions || []); }).catch(() => { if (alive) setVers([]); });
+    return () => { alive = false; };
+  }, [it.id, it.board, it.links?.frame]);
+  const mainKey = it.board === 'video' ? 'frame' : 'figma';
+  const opens = [...OPENS.filter(([k]) => k === mainKey), ...OPENS.filter(([k]) => k !== mainKey)].filter(([k]) => it.links?.[k]);
+  const linkList = opens.map(([k, label]) => ({ href: it.links[k], label: `Open in ${label}` }));
+  if (t === null && !opens.length) return null;
+  return (
+    <div className="flex flex-col gap-2.5">
+      {t !== null && <TaskThumb it={it} fit="contain" className="w-full h-56" rounded="rounded-xl" onOpen={(m) => setOpen(m)} />}
+      {opens.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {opens.map(([k, label, Icon], i) => (
+            <a key={k} href={it.links[k]} target="_blank" rel="noopener noreferrer"
+              className={i === 0
+                ? 'flex-1 min-w-[170px] flex items-center justify-center gap-2 text-[13.5px] font-bold px-4 py-2.5 rounded-xl text-white bg-[#0808f8] hover:bg-[#0606d0] shadow-[0_6px_16px_rgba(8,8,248,.22)]'
+                : 'flex items-center gap-1.5 text-[13px] font-semibold px-3.5 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:border-gray-400 bg-white'}>
+              <Icon size={15} /> Open in {label} <ExternalLink size={12} className="opacity-60" />
+            </a>
+          ))}
+        </div>
+      )}
+      {vers?.length > 1 && (
+        <div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Versions · newest first</div>
+          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'thin' }}>
+            {vers.map((v, i) => (
+              <button key={`${v.version}-${i}`} type="button" onClick={() => setOpen({ thumb: v.thumb, full: v.thumb, play: v.play, kind: v.kind, source: 'frameio', wip: false })}
+                title={`${v.name}${v.modified ? ` · ${fmtDay(String(v.modified).slice(0, 10))}` : ''}`}
+                className={`relative flex-none w-[72px] h-[96px] rounded-lg overflow-hidden bg-gray-100 border ${i === 0 ? 'border-[#0808f8] ring-2 ring-[#0808f8]/15' : 'border-gray-200 hover:border-gray-400'}`}>
+                {v.thumb && <img src={v.thumb} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />}
+                <span className={`absolute left-1 top-1 text-[10px] font-bold px-1.5 rounded ${i === 0 ? 'bg-[#0808f8] text-white' : 'bg-black/60 text-white'}`}>v{v.version}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {open && <span data-lightbox><MediaLightbox media={open} title={it.title || it.name} links={linkList} onClose={() => setOpen(null)} /></span>}
     </div>
   );
 }

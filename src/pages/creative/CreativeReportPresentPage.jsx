@@ -42,12 +42,17 @@ export default function CreativeReportPresentPage() {
   }, [id, payload]);
 
   const model = useDeckModel({ report: payload?.report, mediaToken: payload?.media?.token, picks });
+  // ?person=<Monday id> (29 Nov 2026, Team Weekly → "Jump to my slide"): open on that person's first work slide
+  const person = params.get('person');
+  const personAt = person ? (model.visible || []).findIndex(sl => sl.type === 'team_person' && String(sl.params?.uid ?? sl.vm?.person?.id) === String(person)) : -1;
+  const firstSlide = personAt >= 0 ? personAt : startAt;
   const deckValue = useMemo(() => ({
     reportId: id,
     isPublic: false,
     brand: { name: brand?.name || 'Particle', logo_url: brand?.logo_url || null },
   }), [id, brand]);
   const lastIndex = useRef(startAt);
+  if (personAt >= 0 && lastIndex.current === startAt) lastIndex.current = personAt;
 
   useEffect(() => {
     const prev = document.title;
@@ -66,7 +71,7 @@ export default function CreativeReportPresentPage() {
       model={model}
       deckValue={deckValue}
       variant="present"
-      initialIndex={startAt}
+      initialIndex={firstSlide}
       channel={`cr-deck-${id}`}
       onIndexChange={(i) => { lastIndex.current = i; }}
       onExit={() => navigate(`/creative-reports/${id}`, { state: { slideIndex: lastIndex.current } })}

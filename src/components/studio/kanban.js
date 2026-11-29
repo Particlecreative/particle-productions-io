@@ -66,8 +66,9 @@ export function statusColumns(items, boards, { keepEmpty = ['queued', 'in_progre
     if (!cols.has(k)) { cols.set(k, { key: k, label: it.status?.label || 'No status', color: it.status?.color || '#c4c4c4', category: it.status?.category || 'queued', index: order.length, items: [] }); order.push(k); }
     cols.get(k).items.push(it);
   }
-  // left → right the way work moves: waiting, working, fixes, review, done — then paused and stuck at the end
-  const FLOW = { queued: 0, in_progress: 1, fixes: 2, review: 3, delivered: 4, paused: 5, stuck: 6 };
+  // left → right by what's on you now (Tomer, 29 Nov 2026): working, fixes, review — then paused and stuck, then what's
+  // waiting to start, done last (only when shown)
+  const FLOW = { in_progress: 0, fixes: 1, review: 2, paused: 3, stuck: 4, queued: 5, delivered: 6 };
   const rank = (c) => (c.category in FLOW ? FLOW[c.category] : 7);
   return order.map(k => cols.get(k))
     .filter(c => (c.items.length || keepEmpty.includes(c.category)) && !(hideDone && c.category === 'delivered'))
@@ -104,6 +105,35 @@ export function dueWords(it, today) {
   if (d === 1) return 'Tomorrow';
   if (d < 7) return new Date(`${due}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
   return new Date(`${due}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * Deadline words with a tone that means something (Tomer, 29 Nov 2026: "with every task 'Overdue 56d' in red the warning
+ * stops meaning anything — keep red for what truly needs action"):
+ *   waiting on someone else (review, paused, stuck) → muted "Was due Oct 6"
+ *   late by a week or less                          → red "Overdue 3d"
+ *   late for longer                                 → amber "Late · since Oct 6"
+ *   not late                                        → today (orange) / soon (amber) / later (grey)
+ * → { words, tone: 'red' | 'amber' | 'orange' | 'muted' } | null
+ */
+export const LATE_TONE = {
+  red: 'bg-red-50 text-red-700 border-red-200', orange: 'bg-orange-50 text-orange-700 border-orange-200',
+  amber: 'bg-amber-50 text-amber-800 border-amber-200', muted: 'bg-gray-50 text-gray-500 border-gray-200',
+};
+export function lateness(it, today) {
+  const words = dueWords(it, today);
+  if (!words) return null;
+  const due = dueOf(it);
+  const d = days(due, today);
+  const short = new Date(`${due}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  if (d < 0) {
+    if (['review', 'paused', 'stuck', 'delivered'].includes(it.status?.category)) return { words: `Was due ${short}`, tone: 'muted' };
+    if (-d <= 7) return { words, tone: 'red' };
+    return { words: `Late · since ${short}`, tone: 'amber' };
+  }
+  if (d === 0) return { words, tone: 'orange' };
+  if (d <= 2) return { words, tone: 'amber' };
+  return { words, tone: 'muted' };
 }
 
 /** Search across a task's name, product, brand, type and requester names. */

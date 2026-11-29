@@ -25,16 +25,29 @@ function tvForCreative(tv) {
   return t;
 }
 
-/** On Air → Meta, for the Creative team: which creatives run, since when, who made them — no spend, no ROAS, no Ads Manager. */
-function mediaForCreative(m) {
+/**
+ * On Air → Meta, for the Creative team: which creatives run, since when, who made them — no spend, no ROAS, no Ads Manager.
+ * Their OWN creatives also carry how they hold attention (Tomer, 29 Nov 2026: "show each person their own hook rate and
+ * thumbstop on Mine") — thumb-stop, hold, CTR, average watch over 28 days. Never money; never someone else's numbers.
+ */
+const fold = (s) => String(s || '').trim().toLowerCase();
+const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+function mediaForCreative(m, { me = null } = {}) {
   if (!m) return m;
+  const mine = fold(me);
   return {
     connected: m.connected, ready: m.ready, last_day: m.last_day, since: m.since, days: m.days, error: m.error, fetched_at: m.fetched_at,
-    creatives: (m.creatives || []).map(c => ({
-      key: c.key, label: c.label, format: c.format, lane: c.lane, product: c.product, campaign: c.campaign, maker: c.maker, team: c.team,
-      asset_id: c.asset_id, first_spend: c.first_spend, last_spend: c.last_spend, live: !!c.live, new: !!c.new, ads: c.ads,
-      thumb: c.thumb, video_url: c.video_url, file_url: c.file_url,
-    })),
+    creatives: (m.creatives || []).map(c => {
+      const out = {
+        key: c.key, label: c.label, format: c.format, lane: c.lane, product: c.product, campaign: c.campaign, maker: c.maker, team: c.team,
+        asset_id: c.asset_id, first_spend: c.first_spend, last_spend: c.last_spend, live: !!c.live, new: !!c.new, ads: c.ads,
+        thumb: c.thumb, video_url: c.video_url, file_url: c.file_url,
+      };
+      if (mine && fold(c.maker) === mine && c.d28) {
+        out.attention = { hook: num(c.d28.hook), hold: num(c.d28.hold), ctr: num(c.d28.ctr), avg_watch: num(c.d28.avg_watch) };
+      }
+      return out;
+    }),
   };
 }
 
