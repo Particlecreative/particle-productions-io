@@ -215,6 +215,22 @@ async function skipBamboo(user) {
   return onboarding(user);
 }
 
+/**
+ * Someone signs in with an e-mail that has no CP user but a pending invite (Isaac, 29 Nov 2026: he opened his link, then
+ * typed a password on the sign-in page instead). → the sentence that tells them where to go, or null. Never the link.
+ */
+async function pendingHint(email) {
+  try {
+    await ensure();
+    const { rows } = await db.query(`SELECT invited_by_name FROM user_invites WHERE lower(email) = lower($1) AND accepted_at IS NULL
+      AND revoked_at IS NULL AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1`, [String(email || '').trim()]);
+    if (!rows[0]) return null;
+    const who = rows[0].invited_by_name ? first(rows[0].invited_by_name) : 'Particle';
+    return `You haven’t set up your CP account yet. Open the personal invite link ${who} sent you (it still works) and choose your password there — then sign in here with it.`;
+  } catch { return null; }
+}
+const first = (n) => String(n || '').trim().split(/\s+/)[0];
+
 // ── Admin ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Every invite with where the person is: sent / opened / joined, Monday, BambooHR, last seen. Pending links included. */
 async function list({ appUrl } = {}) {
@@ -257,4 +273,4 @@ async function renew(id, { by, appUrl } = {}) {
   return { id: invite.id, email: invite.email, role: invite.role, status: 'sent', url: linkFor(appUrl, token), expires_at: invite.expires_at };
 }
 
-module.exports = { create, peek, accept, onboarding, milestone, skipBamboo, list, revoke, renew, nameGuess, statusOf, ROLES, TTL_DAYS, _hashOf: hashOf };
+module.exports = { create, peek, accept, onboarding, milestone, skipBamboo, list, revoke, renew, pendingHint, nameGuess, statusOf, ROLES, TTL_DAYS, _hashOf: hashOf };

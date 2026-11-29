@@ -40,10 +40,15 @@ router.post('/login', async (req, res) => {
       [email]
     );
     const user = rows[0];
-    if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+    if (!user) {
+      // Invited but never finished joining → say where to go (29 Nov 2026)
+      const hint = await require('../lib/invites').pendingHint(email);
+      if (hint) return res.status(401).json({ error: hint, code: 'invite_pending' });
+      return res.status(401).json({ error: 'Wrong e-mail or password' });
+    }
 
     const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+    if (!valid) return res.status(401).json({ error: 'Wrong e-mail or password' });
 
     // Fetch brand access
     const accessRow = await db.query(

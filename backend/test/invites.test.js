@@ -43,6 +43,7 @@ function fakeDb() {
     if (/SELECT 1 FROM user_monday/.test(s)) return ok(st.monday.has(p[0]) ? [{}] : []);
     if (/SELECT 1 FROM user_bamboohr/.test(s)) return ok(st.bamboo.has(p[0]) ? [{}] : []);
     if (/SELECT name FROM users WHERE id::text/.test(s)) return ok(st.users.filter(u => u.id === p[0]).map(u => ({ name: u.name })));
+    if (/SELECT invited_by_name FROM user_invites WHERE lower\(email\)/.test(s)) return ok(st.invites.filter(i => i.email === String(p[0]).toLowerCase() && !i.accepted_at && !i.revoked_at && i.expires_at > now()).slice(-1));
     if (/FROM notification_settings/.test(s)) return ok();
     if (/INSERT INTO notifications/.test(s)) {
       if (p[7] && st.notes.some(n => n.user_id === p[0] && n.dedupe === p[7])) return ok([], 0);
@@ -142,6 +143,17 @@ test('Cancelled and expired links stop working', withDb(async (st, I) => {
   st.invites.find(i => i.id === b.id).expires_at = new Date(Date.now() - 1000);
   assert.equal((await I.peek(tokenOf(b.url))).status, 'expired');
   await assert.rejects(I.accept(tokenOf(b.url), { name: 'Dan', password: 'Cut-Down-30s' }), { status: 410 });
+}));
+
+test('Signing in before joining: the sign-in page says to open the invite link (never shows the link); after joining, no hint', withDb(async (st, I) => {
+  const [inv] = await I.create({ emails: ['isaac@particleformen.com'], by: TOMER, appUrl: 'https://cp.example' });
+  const hint = await I.pendingHint(' Isaac@ParticleForMen.com ');
+  assert.match(hint, /haven’t set up your CP account yet/);
+  assert.match(hint, /Tomer sent you/);
+  assert.ok(!hint.includes('/join/'));
+  assert.equal(await I.pendingHint('nobody@particleformen.com'), null);
+  await I.accept(tokenOf(inv.url), { name: 'Isaac Yashar', password: 'Long-Enough-2026' });
+  assert.equal(await I.pendingHint('isaac@particleformen.com'), null);
 }));
 
 test('Access: the first-step endpoints are open to the creative and growth teams; inviting is admins only', () => {

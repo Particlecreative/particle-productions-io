@@ -64,12 +64,19 @@ export function AuthProvider({ children }) {
       return { success: false, error: 'Invalid credentials. Try omer@particleformen.com or admin@demo.com' };
     }
     try {
-      const data = await api('/auth/login', { method: 'POST', body: { email, password } });
+      // Direct call: apiClient treats every 401 as "session expired" and returns nothing — here a 401 is a wrong
+      // password (or an invite not finished yet), and its message is what the person needs to see (29 Nov 2026)
+      const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.token) {
+        const msg = data?.error || (res.status === 429 ? 'Too many tries — wait a few minutes and try again' : res.status >= 502 ? 'The server is updating — try again in a moment' : 'Wrong e-mail or password');
+        return { success: false, error: msg, code: data?.code || null };
+      }
       localStorage.setItem(TOKEN_KEY, data.token);
       setUser(data.user);
       return { success: true, user: data.user };
     } catch (err) {
-      return { success: false, error: err.message || 'Login failed' };
+      return { success: false, error: 'Couldn’t reach CP — check your connection and try again' };
     }
   }
 
