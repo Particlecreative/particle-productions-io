@@ -5,7 +5,7 @@ import { m } from 'motion/react';
 import { useDeck } from '../deck/DeckContext';
 import { MediaImage, MediaVideo, FallbackTile } from './Media';
 import { ProductChip, StatusChip, Avatar, sourcesOf, SOURCE_META } from './Bits';
-import { displayName, fmtDays, shortDate } from '../deck/format';
+import { displayName, fmtDays, shortDate, isWip, WIP_LABEL } from '../deck/format';
 import { creativeApi } from '../../../lib/creativeReportService';
 
 const SOURCE_LINK = { frameio: 'frame', dropbox: 'dropbox', figma: 'figma' };
@@ -133,6 +133,7 @@ export default function MediaViewer({ item, source: initialSource, onClose }) {
           <div style={{ minWidth: 0, flex: '1 1 260px' }}>
             <div style={{ fontSize: 11, letterSpacing: '.16em', textTransform: 'uppercase', color: '#8c93ff', fontWeight: 600 }}>
               {item.board === 'video' ? 'Video' : 'Design'}{item.product?.label && item.product.label !== '-' ? ` · ${item.product.label}` : ''}
+              {isWip(item) && <span style={{ marginLeft: 10, padding: '2px 7px', borderRadius: 6, background: '#ffb547', color: '#1a0b00', letterSpacing: '.06em' }}>{WIP_LABEL}</span>}
             </div>
             <div style={{ fontWeight: 700, fontSize: 18, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.caption || item.title}</div>
           </div>

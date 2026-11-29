@@ -1,7 +1,9 @@
 /**
- * Figma provider (read-only personal access token in FIGMA_ACCESS_TOKEN, scope file_content:read).
- * Designers' work-in-progress lives in Figma; finished work lives in Dropbox — media.js only reaches
- * for Figma when a design ticket isn't Completed.
+ * Figma provider (read-only). Token: FIGMA_ACCESS_TOKEN when set, else the Captain Caption Figma user's
+ * CAPTAIN_FIGMA_TOKEN — it already has view access to the team's files (29 Nov 2026: the dedicated token was never
+ * added, so every design cover fell back to the blue placeholder).
+ * Designers' work-in-progress lives in Figma; finished work lives in Dropbox — media.js reaches for Figma first
+ * while a design ticket isn't Completed (Review / Fixes show the latest version, marked "WIP · Not final" in the deck).
  *
  * Entries are the top-level frames of the linked node (or of the file's first page).
  * Image URLs from /v1/images expire — never stored; thumbnails are cached as bytes by media.js.
@@ -9,20 +11,30 @@
 const API = 'https://api.figma.com/v1';
 const MAX_FRAMES = 24;
 
-const configured = () => !!process.env.FIGMA_ACCESS_TOKEN;
+const token = () => process.env.FIGMA_ACCESS_TOKEN || process.env.CAPTAIN_FIGMA_TOKEN || '';
+const configured = () => !!token();
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-async function api(path) {
-  const res = await fetch(`${API}${path}`, {
-    headers: { 'X-Figma-Token': process.env.FIGMA_ACCESS_TOKEN },
-    signal: AbortSignal.timeout(20000),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    const err = new Error(`Figma ${res.status}: ${data?.err || data?.message || 'request failed'}`);
-    err.status = res.status;
-    throw err;
+async function api(path, { tries = 2 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${API}${path}`, {
+      headers: { 'X-Figma-Token': token() },
+      signal: AbortSignal.timeout(20000),
+    });
+    // Rate limited (the token may be shared with the Captain): wait once, briefly
+    if (res.status === 429 && attempt < tries) {
+      const ra = Number(res.headers.get('retry-after'));
+      await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra, 20) * 1000 : 4000);
+      continue;
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const err = new Error(`Figma ${res.status}: ${data?.err || data?.message || 'request failed'}`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
   }
-  return data;
 }
 
 /** figma.com/file|design|proto/<key>/...?node-id=1-23 → { key, nodeId } */

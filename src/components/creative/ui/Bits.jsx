@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus, Play, Star } from 'lucide-react';
 import { useDeck } from '../deck/DeckContext';
-import { initials, ensureContrast, withAlpha, formatBadge } from '../deck/format';
+import { initials, ensureContrast, withAlpha, formatBadge, isWip, WIP_LABEL } from '../deck/format';
 import { MediaImage, MediaVideo, FallbackTile } from './Media';
 
 // ── Avatar ──────────────────────────────────────────────────────────────────
@@ -194,6 +194,11 @@ export function ProductButton({ product, color, count, filter, size = 'small', s
   );
 }
 
+/** Unfinished work shows its latest Figma / Frame.io version — said plainly on the picture. */
+export function WipBadge({ style }) {
+  return <span className="cr-tile-badge" style={{ position: 'static', background: '#ffb547', color: '#1a0b00', ...style }}>{WIP_LABEL}</span>;
+}
+
 // ── Ticket tile ─────────────────────────────────────────────────────────────
 /**
  * Work tile built for a TV across the room: the whole creative is shown (contain, never cropped)
@@ -221,9 +226,10 @@ export function TicketTile({ item, active = true, showTitle = true, showLinks = 
         {vid && big && mode !== 'thumb' && active
           ? <MediaVideo src={vid} poster={poster} active={active} className="cr-tile2-img" fallback={fallback} />
           : <MediaImage src={poster} className="cr-tile2-img" fallback={fallback} />}
-        <span style={{ position: 'absolute', top: 12, left: 12, display: 'flex', gap: 6 }}>
+        <span style={{ position: 'absolute', top: 12, left: 12, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {badge && <span className="cr-tile-badge" style={{ position: 'static' }}>{badge}</span>}
           {tv && <span className="cr-tile-badge" style={{ position: 'static', background: '#ff8a3d', color: '#1a0b00' }}>TV</span>}
+          {poster && isWip(item) && <WipBadge />}
         </span>
         {!(vid && big && active) && media.kindOf(item) === 'video' && (
           <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: big ? 76 : 48, height: big ? 76 : 48, borderRadius: 99, background: 'rgba(3,11,46,.5)', border: '1px solid rgba(255,255,255,.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)', pointerEvents: 'none' }}>

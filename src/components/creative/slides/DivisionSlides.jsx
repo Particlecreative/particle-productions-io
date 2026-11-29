@@ -1,9 +1,9 @@
 import { CalendarDays, Clapperboard, ExternalLink, Film, ImagePlus, Link2, PenTool, Plane, Sparkles, Tv, UserRound } from 'lucide-react';
 import { useDeck } from '../deck/DeckContext';
 import { Reveal, CountUp, GrowBar, m, EASE } from '../motion/Motion';
-import { Avatar, DeltaBadge, EditableText, ProductButton, ProductChip, Sparkline, TicketTile, SourceButtons } from '../ui/Bits';
+import { Avatar, DeltaBadge, EditableText, ProductButton, ProductChip, Sparkline, TicketTile, SourceButtons, WipBadge } from '../ui/Bits';
 import { MediaImage, MediaVideo, FallbackTile } from '../ui/Media';
-import { dayLabel, shortDate, withAlpha, ensureContrast, fmtDays } from '../deck/format';
+import { dayLabel, shortDate, withAlpha, ensureContrast, fmtDays, isWip } from '../deck/format';
 import { SlideFrame, SlideHeader } from './SlideFrame';
 import { BulletList } from './StorySlides';
 import { decorate, fmtLoad, STAGES } from './specs';
@@ -582,6 +582,7 @@ export function ShowcaseSlide({ slide, active }) {
                 {(thumb || src) && <div className="cr-tile2-backdrop" style={{ backgroundImage: `url("${thumb || src}")` }} />}
                 <MediaImage src={src} className="cr-tile2-img"
                   fallback={thumb ? <MediaImage src={thumb} className="cr-tile2-img" fallback={<FallbackTile color={vm.item.product?.color} board={vm.item.board} />} /> : <FallbackTile color={vm.item.product?.color} board={vm.item.board} />} />
+                {src && isWip(vm.item) && <span style={{ position: 'absolute', top: 14, left: 14 }}><WipBadge /></span>}
               </Reveal>
             );
           })}

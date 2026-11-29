@@ -266,6 +266,46 @@ function normalizeItem(raw, ctx) {
   return item;
 }
 
+/**
+ * Work in progress (Review / Fixes / Working) with an empty link column: take the newest Figma (design) or Frame.io
+ * (video) link the maker posted in the item's updates, the same rule the Captain uses (Tomer, 29 Nov 2026: "if a
+ * project is in review or fixes, show the latest version from Figma — same as Frame.io links — marked WIP · Not final").
+ * Best-effort: a failure leaves the covers as they were, with a warning.
+ */
+const WIP_CATS = new Set(['review', 'fixes', 'in_progress']);
+const MAX_UPDATE_LOOKUPS = 120;
+async function linksFromUpdates(items, { deadline, warnings }) {
+  const want = Object.values(items).filter(it => !it.missing && WIP_CATS.has(it.status?.category)
+    && !(it.board === 'design' ? it.links?.figma : it.links?.frame)).slice(0, MAX_UPDATE_LOOKUPS);
+  if (!want.length) return 0;
+  const { linkFromUpdates } = require('../captain/monday');
+  const byId = new Map(want.map(it => [it.id, it]));
+  const ids = want.map(it => it.id);
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 25) batches.push(ids.slice(i, i + 25));
+  let found = 0;
+  try {
+    for (const batch of batches) {
+      if (Date.now() > deadline - 8000) { warnings.push('Some Figma / Frame.io links in updates were skipped (time budget)'); break; }
+      const d = await monday.mondayQuery(`query ($ids: [ID!]) { items(ids: $ids) { id
+        updates(limit: 20) { body text_body created_at creator { name } replies { body text_body created_at creator { name } } } } }`,
+      { ids: batch }, { retries: 1, timeoutMs: 20000 });
+      for (const raw of d?.items || []) {
+        const it = byId.get(String(raw.id));
+        if (!it) continue;
+        const hit = linkFromUpdates(raw.updates || [], it.board === 'video' ? 'video' : 'design');
+        if (!hit?.url) continue;
+        it.links[it.board === 'design' ? 'figma' : 'frame'] = hit.url;
+        it.link_from_update = true;
+        found++;
+      }
+    }
+  } catch (e) {
+    warnings.push(`Links in updates unavailable (${e.message})`);
+  }
+  return found;
+}
+
 function registerMedia(item, mediaRefs) {
   const add = (ref) => {
     const id = sha(`${ref.kind}|${ref.url || ref.asset_id}`);
@@ -528,6 +568,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
     }
   }
 
+  await linksFromUpdates(items, { deadline, warnings });
   for (const it of Object.values(items)) registerMedia(it, mediaRefs);
 
   // Studio facts on each ticket: hands-on hours, its life (turnaround, fix rounds), the TV production it belongs to
@@ -868,4 +909,4 @@ function hashSnapshot(snapshot) {
   return crypto.createHash('sha256').update(JSON.stringify(rest)).digest('hex');
 }
 
-module.exports = { buildSnapshot, hashSnapshot, parseItemName, canonicalUrl, linkKind, trackedInWindow, unionIntervals, normalizeItem, productLabelColor, brandLabelColor, knownProductsOf, SCHEMA_VERSION };
+module.exports = { buildSnapshot, linksFromUpdates, hashSnapshot, parseItemName, canonicalUrl, linkKind, trackedInWindow, unionIntervals, normalizeItem, productLabelColor, brandLabelColor, knownProductsOf, SCHEMA_VERSION };

@@ -208,7 +208,7 @@ export function teamFixture(snapshot) {
       const it = snapshot.items[id];
       const ref = `al-${pid}-${k}`;
       snapshot.media_refs[ref] = { kind: 'afterlife', key: ref, fixture_thumb: it.fixture_thumb };
-      const c = { key: ref, ref, label: `${it.product.label} ${it.title} V1 ${it.board === 'video' ? 'Video' : 'Image'} Elpage`, title: it.title, makerId: pid, makers: [pid],
+      const c = { key: ref, ref, openable: true, label: `${it.product.label} ${it.title} V1 ${it.board === 'video' ? 'Video' : 'Image'} Elpage`, title: it.title, makerId: pid, makers: [pid],
         format: role === 'video' ? 'video' : 'image', product: it.product, campaign: it.campaign,
         spend: Math.round(800 + ((i * 7 + k * 13) % 9) * 900), roas: 0.6 + ((i + k) % 5) * 0.35, ctr: 0.008 + ((i * 3 + k) % 6) * 0.004, hook: role === 'video' ? 0.18 + ((i + k) % 4) * 0.06 : null };
       creatives.push(c);

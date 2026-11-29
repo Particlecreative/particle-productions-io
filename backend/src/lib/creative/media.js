@@ -225,6 +225,7 @@ async function entryFor(ref, key) {
 
 async function produceThumb(ref, key, entry) {
   if (ref.kind === 'afterlife') {
+    if (!ref.path) return null;
     const { bytes, mime } = await afterlife.thumbnail(ref.path);
     if (bytes.length <= MAX_THUMB_BYTES) return { type: mime, bytes };
     return { type: 'image/jpeg', bytes: await ff.downscaleImage(bytes) };
@@ -311,6 +312,8 @@ async function freshUrl(ref, key, variant) {
   if (ref.kind === 'monday_asset') return (await mondayAssets.asset(ref.asset_id))?.public_url || null;
   if (ref.kind === 'frameio') return frameio.fileMediaUrl(key, variant === 'play' ? 'play' : 'full');
   if (ref.kind === 'figma') return figma.imageUrl(key, { scale: 2 });
+  // Team Weekly's in-market creatives: the real video (play) / full-size static (full) through AFTERLIFE
+  if (ref.kind === 'afterlife' && (variant === 'play' || variant === 'full')) return afterlife.fileUrl({ ad: ref.ad_id, asset: ref.asset_id });
   return null;
 }
 

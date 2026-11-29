@@ -127,3 +127,11 @@ export function formatBadge(item) {
   if (/4x5|4:5/i.test(t)) return '4:5';
   return null;
 }
+
+// Work that isn't finished yet (Tomer, 29 Nov 2026): its picture is the latest Figma / Frame.io version, so the deck
+// marks it "WIP · Not final". Delivered (Approved / Completed) work never carries the mark.
+const WIP_CATEGORIES = new Set(['in_progress', 'review', 'fixes', 'stuck', 'paused', 'queued']);
+export const WIP_LABEL = 'WIP · Not final';
+export function isWip(item) {
+  return WIP_CATEGORIES.has(item?.status?.category);
+}

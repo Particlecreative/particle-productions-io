@@ -37,15 +37,25 @@ async function hotProjects(brandId, warnings) {
   }
 }
 
-/** AFTERLIFE thumbnails become deck media refs (served and cached like ticket media; the path never reaches the browser). */
+/**
+ * AFTERLIFE thumbnails become deck media refs (served and cached like ticket media; the path never reaches the browser).
+ * The ref also carries the creative's ad / file ids, so a click on the slide plays the real video (Tomer, 29 Nov 2026) —
+ * `c.openable` tells the slide it can open; the ids themselves stay server-side.
+ */
 function registerThumbs(perf) {
   const refs = {};
+  const { fileIds } = require('./afterlife');
   const add = (c) => {
-    if (!c?.thumb) return;
-    const id = `al_${crypto.createHash('sha1').update(c.thumb).digest('hex').slice(0, 16)}`;
-    refs[id] = { kind: 'afterlife', path: c.thumb };
+    if (!c) return;
+    const { ad, asset } = fileIds(c);
+    if (!c.thumb && !ad && !asset) return;
+    const id = `al_${crypto.createHash('sha1').update(c.thumb || `ad:${ad}|asset:${asset}`).digest('hex').slice(0, 16)}`;
+    refs[id] = { kind: 'afterlife', path: c.thumb || null, ad_id: ad || null, asset_id: asset || null, format: c.format === 'video' ? 'video' : 'image' };
     c.ref = id;
+    c.openable = !!(ad || asset);
     delete c.thumb;
+    delete c.assetId;
+    delete c.adId;
   };
   for (const c of perf.creatives || []) add(c);
   for (const m of perf.makers || []) add(m.best);
@@ -69,4 +79,4 @@ async function teamExtras({ brandId, weekStart }) {
   return { team: { hot, performance, warnings }, media_refs };
 }
 
-module.exports = { teamExtras };
+module.exports = { teamExtras, registerThumbs };

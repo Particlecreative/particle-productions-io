@@ -6,7 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { X, Check, Star, ImageIcon, Images, Search, Play, EyeOff, RotateCcw, Film, PenTool, ArrowRight, GripVertical } from 'lucide-react';
 import { personCandidates, divisionOf } from '../slides/divisions';
 import { personShown, decorate } from '../slides/specs';
-import { displayName, shortDate, formatBadge, ensureContrast } from '../deck/format';
+import { displayName, shortDate, formatBadge, ensureContrast, isWip, WIP_LABEL } from '../deck/format';
 
 const PER_PAGE = [4, 6, 8, 10, 12];
 const ROLES = [['design', 'Design', PenTool], ['video', 'Video', Film]];
@@ -21,7 +21,7 @@ function Avatar({ person, size = 36 }) {
   );
 }
 
-function Thumb({ it, media, className = '' }) {
+function Thumb({ it, media, className = '', compact = false }) {
   const src = media.cover(it);
   const [ok, setOk] = useState(true);
   return (
@@ -32,6 +32,13 @@ function Thumb({ it, media, className = '' }) {
         : <div className="absolute inset-0 flex items-center justify-center" style={{ background: `radial-gradient(120% 90% at 20% 10%, ${it.product?.color || '#4a55ff'}88, transparent 60%), #0a1445` }}>
           {it.board === 'video' ? <Film size={26} className="text-white/70" /> : <PenTool size={26} className="text-white/70" />}
         </div>}
+      {/* The latest Figma / Frame.io version of unfinished work */}
+      {src && ok && isWip(it) && (
+        <span title={`${it.status?.label || 'In progress'} — the latest version, not the final`}
+          className={`absolute right-1.5 bottom-1.5 rounded font-bold bg-[#ffb547] text-[#1a0b00] ${compact ? 'px-1 text-[8px]' : 'px-1.5 py-0.5 text-[10px]'}`}>
+          {compact ? 'WIP' : WIP_LABEL}
+        </span>
+      )}
     </div>
   );
 }
@@ -43,7 +50,7 @@ function SortableChip({ id, index, it, media, onRemove, disabled }) {
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 5 : undefined }}
       className={`relative flex-none w-[92px] rounded-lg overflow-hidden ring-1 ring-gray-200 bg-white ${isDragging ? 'shadow-xl ring-[#0808f8]' : ''}`}>
       <div {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing" title="Drag to reorder">
-        <Thumb it={it} media={media} className="aspect-[4/5]" />
+        <Thumb it={it} media={media} className="aspect-[4/5]" compact />
         <span className="absolute top-1 left-1 w-5 h-5 rounded-full bg-[#0808f8] text-white text-[10px] font-bold flex items-center justify-center">{index + 1}</span>
         <span className="absolute bottom-1 left-1 text-white/80"><GripVertical size={12} /></span>
       </div>

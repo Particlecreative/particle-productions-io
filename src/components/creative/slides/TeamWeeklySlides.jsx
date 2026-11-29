@@ -35,6 +35,39 @@ function Thumb({ src, color = '#4a55ff', board = 'design', ratio = '4 / 5', radi
   );
 }
 
+/**
+ * An in-market creative (AFTERLIFE) as an item for the in-deck viewer: a click plays its real video / shows the static
+ * full size, inside the presentation (Tomer, 29 Nov 2026: "it should be clickable to see the video").
+ */
+function creativeItem(c) {
+  const video = c.format === 'video';
+  return {
+    id: `al:${c.key}`, board: video ? 'video' : 'design', title: c.title || c.label,
+    product: typeof c.product === 'string' ? { label: c.product } : (c.product || null),
+    cover: { refId: c.ref, key: c.key || '_', kind: video ? 'video' : 'image', name: c.label }, gallery: [], media_refs: [], people: [],
+  };
+}
+
+/** The creative's picture; clickable (with a play button on videos) when the deck can open its file. */
+function CreativeThumb({ c, radius = 18, playSize = 48 }) {
+  const { media, openViewer, mode } = useDeck();
+  const thumb = <Thumb src={c.ref ? media.ref(c.ref, c.key, 'thumb') : null} color={c.product?.color || '#4a55ff'} board={c.format === 'video' ? 'video' : 'design'} radius={radius} label={c.label} />;
+  if (!openViewer || mode === 'thumb' || !c.ref || !c.openable) return thumb;
+  const video = c.format === 'video';
+  return (
+    <button type="button" data-no-advance className="cr-clickable" title={video ? 'Play the video' : 'Open full size'} aria-label={`${video ? 'Play' : 'Open'} ${c.label || 'creative'}`}
+      onClick={(e) => { e.stopPropagation(); openViewer(creativeItem(c), 'selected'); }}
+      style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none', cursor: 'pointer', position: 'relative', color: 'inherit', borderRadius: radius }}>
+      {thumb}
+      {video && (
+        <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: playSize, height: playSize, borderRadius: 99, background: 'rgba(3,11,46,.55)', border: '1px solid rgba(255,255,255,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)', pointerEvents: 'none' }}>
+          <Play size={Math.round(playSize * 0.42)} color="#fff" fill="#fff" style={{ marginLeft: 3 }} />
+        </span>
+      )}
+    </button>
+  );
+}
+
 // ── Last week, together ──────────────────────────────────────────────────────
 export function TeamWeekSlide({ slide, active }) {
   const { vm } = slide;
@@ -129,7 +162,7 @@ function Metrics({ c, canvas }) {
 
 export function MarketWinsSlide({ slide, active }) {
   const { vm } = slide;
-  const { layout, media } = useDeck();
+  const { layout } = useDeck();
   const canvas = layout === 'canvas';
   const cols = Math.max(1, Math.min(vm.wins.length, 4));
   return (
@@ -141,8 +174,8 @@ export function MarketWinsSlide({ slide, active }) {
             {vm.wins.map((c, i) => (
               <Reveal key={c.key} i={2 + i} y={30} className="cr-card" style={{ padding: canvas ? 16 : 10, display: 'flex', flexDirection: 'column', gap: canvas ? 14 : 8, minWidth: 0 }}>
                 <div style={{ position: 'relative' }}>
-                  <Thumb src={c.ref ? media.ref(c.ref, c.key, 'thumb') : null} color={c.product?.color || '#4a55ff'} board={c.format === 'video' ? 'video' : 'design'} label={c.label} />
-                  <span className="cr-chip" style={{ position: 'absolute', top: 10, left: 10, background: 'rgba(3,11,46,.7)', borderColor: 'transparent' }}>
+                  <CreativeThumb c={c} playSize={canvas ? 64 : 40} />
+                  <span className="cr-chip" style={{ position: 'absolute', top: 10, left: 10, background: 'rgba(3,11,46,.7)', borderColor: 'transparent', pointerEvents: 'none' }}>
                     {c.format === 'video' ? <Play size={12} fill="currentColor" /> : <ImageIcon size={12} />} {c.format === 'video' ? 'Video' : 'Image'}
                   </span>
                 </div>
@@ -167,7 +200,7 @@ export function MarketWinsSlide({ slide, active }) {
 // ── Our work in market (one slide per team) ──────────────────────────────────
 export function MarketPeopleSlide({ slide, active }) {
   const { vm } = slide;
-  const { layout, media } = useDeck();
+  const { layout } = useDeck();
   const canvas = layout === 'canvas';
   const n = vm.cards.length;
   const cols = canvas ? Math.min(4, Math.max(2, Math.ceil(n / 2))) : 2;
@@ -180,7 +213,7 @@ export function MarketPeopleSlide({ slide, active }) {
             <Reveal key={c.person.id} i={2 + i} y={24} className="cr-card" style={{ padding: canvas ? 18 : 10, display: 'flex', gap: canvas ? 18 : 10, minWidth: 0, opacity: c.live ? 1 : 0.6 }}>
               <div style={{ width: canvas ? 150 : 64, flex: 'none' }}>
                 {c.best
-                  ? <Thumb src={c.best.ref ? media.ref(c.best.ref, c.best.key, 'thumb') : null} color={c.best.product?.color || '#4a55ff'} board={c.best.format === 'video' ? 'video' : 'design'} radius={14} label={c.best.label} />
+                  ? <CreativeThumb c={c.best} radius={14} playSize={canvas ? 46 : 24} />
                   : <div style={{ aspectRatio: '4 / 5', borderRadius: 14, border: '1px dashed rgba(255,255,255,.18)' }} />}
               </div>
               <div className="cr-col" style={{ gap: canvas ? 10 : 6, minWidth: 0, flex: 1 }}>
