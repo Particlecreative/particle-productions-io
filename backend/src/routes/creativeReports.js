@@ -109,8 +109,35 @@ router.get('/share/:token', async (req, res) => {
     if (report.share_expires_at && new Date(report.share_expires_at) < new Date()) return res.status(410).json({ error: 'This link has expired' });
     const m = media.mediaToken({ reportId: report.id, audience: 'public', shareToken: report.share_token, shareExpiresAt: report.share_expires_at });
     res.json({ report: publicReport(report), media: m, brand: await brandInfo(report.brand_id) });
+    warmShare(report);
   } catch (err) { errorJson(res, err); }
 });
+
+/**
+ * The share link's pictures, made in the background the first time it's opened (once per snapshot every 30 min), in
+ * slide order — so the viewer isn't left with empty tiles while Frame.io / Dropbox / Figma answer one by one
+ * (29 Nov 2026). Only what the public audience may see.
+ */
+function shareWarmIds(report) {
+  const snap = report.snapshot || {};
+  const visible = visibleTicketIds(report);
+  const s = snap.sections || {};
+  const order = [...(s.delivered || []), ...(s.review || []), ...(s.in_progress || []), ...(s.fixes || []), ...(s.planned_next_week || []).slice(0, 30)];
+  return [...new Set(order.map(String))].filter(id => snap.items?.[id]?.media_refs?.length && visible.has(id)).slice(0, 150);
+}
+function warmShare(report) {
+  try {
+    const snap = report.snapshot || {};
+    return media.warmOnce(`share:${report.id}:${snap.generated_at || ''}`, async () => {
+      const items = shareWarmIds(report).map(id => snap.items[id]);
+      const r = await media.warmItems(items, snap.media_refs || {}, { allowed: allowedMediaRefs(report, 'public'), deadlineMs: 120000, workers: 3 });
+      console.log(`[creative-reports] share warm-up ${report.id}: ${r.warmed} pictures ready, ${r.missing} without one${r.done ? '' : ' (stopped at the time limit)'}`);
+    });
+  } catch (e) {
+    console.warn('[creative-reports] share warm-up not started:', e.message);
+    return false;
+  }
+}
 
 router.get('/m/:reportId/:refId/:key/:variant', async (req, res) => {
   try {
@@ -581,21 +608,7 @@ router.post('/:id/media/warm', async (req, res) => {
     const snap = req.report.snapshot || {};
     const ids = (Array.isArray(req.body?.item_ids) && req.body.item_ids.length ? req.body.item_ids : snap.sections?.delivered || [])
       .filter(id => snap.items?.[id]).slice(0, 120);
-    const deadline = Date.now() + 50000;
-    let warmed = 0, missing = 0, i = 0;
-    const worker = async () => {
-      while (i < ids.length && Date.now() < deadline) {
-        const item = snap.items[ids[i++]];
-        try {
-          const pick = await media.autoPick(item, snap.media_refs || {});
-          if (!pick) { missing++; continue; }
-          const out = await media.thumbBytes(snap.media_refs[pick.refId], pick.key);
-          if (out) warmed++; else missing++;
-        } catch { missing++; }
-      }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    res.json({ warmed, missing, total: ids.length, done: i >= ids.length });
+    res.json(await media.warmItems(ids.map(id => snap.items[id]), snap.media_refs || {}, { deadlineMs: 50000, workers: 4 }));
   } catch (err) { errorJson(res, err); }
 });
 
@@ -608,3 +621,4 @@ router.delete('/:id', requireAdminRole, async (req, res) => {
 });
 
 module.exports = router;
+module.exports._shareWarm = { shareWarmIds, warmShare };

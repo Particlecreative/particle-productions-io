@@ -34,6 +34,8 @@ export function makeMedia({ reportId, token, snapshot, picks = {} }) {
     if (!item) return null;
     if (item.cover?.refId) return ref(item.cover.refId, item.cover.key, 'thumb');
     if (!item.media_refs?.length && !fixture) return null;
+    // The server already said this ticket has no picture → the placeholder now, not after the image retries
+    if (!fixture && picks && Object.prototype.hasOwnProperty.call(picks, item.id) && picks[item.id] === null) return null;
     return itemThumb(item.id);
   };
   /** Playable video URL if the ticket's best visual is a video (needs picks). */

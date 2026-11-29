@@ -110,20 +110,36 @@ async function accessToken({ forceRefresh = false } = {}) {
 let legacyHeader = false;
 function setLegacyHeader(v) { legacyHeader = !!v; }
 
-async function api(pathAndQuery, { retry = true, method = 'GET', body = null } = {}) {
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Reads (GET) retry busy / flaky answers: a Creative Weekly deck asks for ~100 thumbnails at once (29 Nov 2026 — a share
+// link's first viewer got empty tiles). Two more tries, ≤ ~8 s of waiting in all. Writes never repeat (a folder may exist).
+const READ_RETRIES = 2;
+let retryWait = (attempt, retryAfterSec) => (retryAfterSec ? Math.min(retryAfterSec, 4) * 1000 : 700 * (attempt + 1));
+
+async function api(pathAndQuery, { retry = true, method = 'GET', body = null, attempt = 0 } = {}) {
   const tk = await accessToken();
   const headers = { Authorization: `Bearer ${tk}`, Accept: 'application/json' };
   if (legacyHeader) headers['x-frameio-legacy-token-auth'] = 'true';
   if (body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`${API}${pathAndQuery}`, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
+  const read = method === 'GET';
+  const again = (wait) => sleep(wait).then(() => api(pathAndQuery, { retry, method, body, attempt: attempt + 1 }));
+  let res;
+  try {
+    res = await fetch(`${API}${pathAndQuery}`, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(attempt ? 10000 : 15000) });
+  } catch (e) {
+    if (read && attempt < READ_RETRIES) return again(retryWait(attempt));   // timeout / network blip
+    throw e;
+  }
   if (res.status === 401 && retry) {
     await accessToken({ forceRefresh: true }).catch(() => null);
-    return api(pathAndQuery, { retry: false, method, body });
+    return api(pathAndQuery, { retry: false, method, body, attempt });
   }
-  if (res.status === 429 && retry) {
+  if (res.status === 429 && read && attempt < READ_RETRIES) return again(retryWait(attempt, Number(res.headers.get('retry-after')) || 2));
+  if (res.status >= 500 && read && attempt < READ_RETRIES) return again(retryWait(attempt));
+  if (res.status === 429 && !read && retry) {
     // folder creation is limited to ~10 a minute per user — wait what Frame.io asks (up to 20 s), once
     const ra = Number(res.headers.get('retry-after')) || 6;
-    await new Promise(r => setTimeout(r, Math.min(ra, 20) * 1000));
+    await sleep(Math.min(ra, 20) * 1000);
     return api(pathAndQuery, { retry: false, method, body });
   }
   const data = await res.json().catch(() => null);
@@ -366,4 +382,6 @@ module.exports = {
   configured, authorizeUrl, verifyState, exchangeCode, accessToken, resolveAccount,
   resolveShortLink, parseLink, listing, fileMediaUrl, status, disconnect, keepalive, setLegacyHeader,
   api, listChildren,
+  // Test hook: no real waiting between retries
+  _setRetryWait: (fn) => { retryWait = fn; },
 };

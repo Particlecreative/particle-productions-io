@@ -18,30 +18,46 @@ export function FallbackTile({ color = '#4a55ff', board = 'design', label, size 
   );
 }
 
+// A picture the server couldn't make yet (a busy Frame.io / Dropbox on a deck's first open) is asked for again before
+// the placeholder shows: after 5 s, then 25 s (the server forgets a busy source's failure after 20 s). 29 Nov 2026.
+const RETRY_MS = [5000, 25000];
+const withRetry = (src, n) => (n && src && !src.startsWith('data:') ? `${src}${src.includes('?') ? '&' : '?'}r=${n}` : src);
+
 export function MediaImage({ src, alt = '', className = 'cr-tile-media', style, fallback, kenBurns = false, onLoad }) {
   // State is keyed by src, so a load event that lands before effects run (cached / data: URLs) is never lost
-  const [st, setSt] = useState({ src: null, loaded: false, failed: false });
-  const cur = st.src === src ? st : { src, loaded: false, failed: !src };
+  const [st, setSt] = useState({ src: null, loaded: false, failed: false, attempt: 0 });
+  const cur = st.src === src ? st : { src, loaded: false, failed: !src, attempt: 0 };
   const ref = useRef(null);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), [src]);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && !cur.loaded && el.complete && el.naturalWidth > 0) setSt({ src, loaded: true, failed: false });
+    if (el && !cur.loaded && el.complete && el.naturalWidth > 0) setSt({ src, loaded: true, failed: false, attempt: cur.attempt });
   });
+  const onError = () => {
+    const n = cur.attempt;
+    if (n < RETRY_MS.length && src && !src.startsWith('data:')) {
+      // Keep the skeleton up and ask again in a moment
+      setSt({ src, loaded: false, failed: false, attempt: n });
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setSt(s => (s.src === src ? { ...s, attempt: n + 1 } : s)), RETRY_MS[n]);
+    } else setSt({ src, loaded: false, failed: true, attempt: n });
+  };
   if (cur.failed) return fallback || null;
   return (
     <>
       {!cur.loaded && <div className="cr-tile-media cr-skeleton" />}
       <img
         ref={ref}
-        src={src}
+        src={withRetry(src, cur.attempt)}
         alt={alt}
         loading="lazy"
         decoding="async"
         draggable={false}
         className={`${className}${kenBurns ? ' cr-kenburns' : ''}`}
         style={{ opacity: cur.loaded ? 1 : 0, transition: 'opacity .5s ease', ...style }}
-        onLoad={(e) => { setSt({ src, loaded: true, failed: false }); onLoad?.(e); }}
-        onError={() => setSt({ src, loaded: false, failed: true })}
+        onLoad={(e) => { setSt({ src, loaded: true, failed: false, attempt: cur.attempt }); onLoad?.(e); }}
+        onError={onError}
       />
     </>
   );

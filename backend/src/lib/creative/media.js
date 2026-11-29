@@ -192,16 +192,36 @@ async function cachePut(cacheKey, provider, contentType, bytes) {
   } catch { /* best-effort */ }
 }
 
-// Limit concurrent thumbnail generation; remember failures briefly
+// Limit concurrent thumbnail generation (6: most work is waiting on Frame.io / Dropbox / Figma, not ffmpeg)
+const GEN_SLOTS = 6;
 let genInFlight = 0;
 const genWaiters = [];
 async function withGenSlot(fn) {
-  if (genInFlight >= 4) await new Promise(r => genWaiters.push(r));
+  if (genInFlight >= GEN_SLOTS) await new Promise(r => genWaiters.push(r));
   genInFlight++;
   try { return await fn(); } finally { genInFlight--; const n = genWaiters.shift(); if (n) n(); }
 }
-const failures = new Map(); // cacheKey → at
+// Failures are remembered so a broken file isn't re-fetched on every view:
+//   · no picture (the file can't be thumbnailed / isn't there)  → 10 min
+//   · a busy or flaky source (timeout, 429, 5xx — it threw)     → 20 s, then it's tried again
+//     (29 Nov 2026: a share link's first viewer got empty tiles for 10 minutes after one Frame.io hiccup)
+const failures = new Map(); // cacheKey → { at, ttl }
 const FAILURE_TTL_MS = 10 * 60 * 1000;
+const TRANSIENT_TTL_MS = 20 * 1000;
+const inflight = new Map(); // cacheKey → Promise (two viewers / the warm-up asking for the same picture share one job)
+
+/** fetch → { raw, type } | null (not there: permanent); a busy source (429 / 5xx / timeout) throws (transient). */
+async function fetchBytes(u) {
+  const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
+  if (r.status === 429 || r.status >= 500) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) return null;
+  return { raw: Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') || 'image/jpeg' };
+}
+async function small(got) {
+  if (!got) return null;
+  if (got.raw.length <= MAX_THUMB_BYTES) return { type: got.type, bytes: got.raw };
+  return { type: 'image/jpeg', bytes: await ff.downscaleImage(got.raw) };
+}
 
 async function entryFor(ref, key) {
   // An AFTERLIFE creative (Team Weekly): one still, no listing
@@ -248,29 +268,17 @@ async function produceThumb(ref, key, entry) {
     if (!a?.public_url) return null;
     if (a.kind === 'video') return { type: 'image/jpeg', bytes: await ff.posterFromUrl(a.public_url) };
     if (a.kind !== 'image') return null;
-    const r = await fetch(a.public_url, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) return null;
-    const raw = Buffer.from(await r.arrayBuffer());
-    if (raw.length <= MAX_THUMB_BYTES) return { type: r.headers.get('content-type') || 'image/jpeg', bytes: raw };
-    return { type: 'image/jpeg', bytes: await ff.downscaleImage(raw) };
+    return small(await fetchBytes(a.public_url));
   }
   if (ref.kind === 'figma') {
     const u = await figma.imageUrl(key, { scale: 0.5 });
     if (!u) return null;
-    const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) return null;
-    const raw = Buffer.from(await r.arrayBuffer());
-    if (raw.length <= MAX_THUMB_BYTES) return { type: r.headers.get('content-type') || 'image/jpeg', bytes: raw };
-    return { type: 'image/jpeg', bytes: await ff.downscaleImage(raw) };
+    return small(await fetchBytes(u));
   }
   if (ref.kind === 'frameio') {
     const u = await frameio.fileMediaUrl(key, 'thumb');
     if (!u) return null;
-    const r = await fetch(u, { signal: AbortSignal.timeout(20000) });
-    if (!r.ok) return null;
-    const raw = Buffer.from(await r.arrayBuffer());
-    if (raw.length <= MAX_THUMB_BYTES) return { type: r.headers.get('content-type') || 'image/jpeg', bytes: raw };
-    return { type: 'image/jpeg', bytes: await ff.downscaleImage(raw) };
+    return small(await fetchBytes(u));
   }
   return null;
 }
@@ -282,18 +290,76 @@ async function thumbBytes(ref, key) {
   const cacheKey = sha256(`${ref.kind}|${ref.url || ref.asset_id || ref.path}|${key}|thumb|${version}`);
   const hit = await cacheGet(cacheKey);
   if (hit) return { type: hit.content_type, bytes: hit.bytes, cached: true };
-  const failedAt = failures.get(cacheKey);
-  if (failedAt && Date.now() - failedAt < FAILURE_TTL_MS) return null;
-  try {
-    const out = await withGenSlot(() => produceThumb(ref, key, entry));
-    if (!out?.bytes?.length) { failures.set(cacheKey, Date.now()); return null; }
-    await cachePut(cacheKey, ref.kind, out.type, out.bytes);
-    return out;
-  } catch (e) {
-    failures.set(cacheKey, Date.now());
-    console.warn(`[creative media] thumb failed (${ref.kind}):`, e.message);
-    return null;
-  }
+  const failed = failures.get(cacheKey);
+  if (failed && Date.now() - failed.at < failed.ttl) return null;
+  if (inflight.has(cacheKey)) return inflight.get(cacheKey);
+  const job = (async () => {
+    try {
+      const out = await withGenSlot(() => produceThumb(ref, key, entry));
+      if (!out?.bytes?.length) { rememberFailure(cacheKey, FAILURE_TTL_MS); return null; }
+      failures.delete(cacheKey);
+      await cachePut(cacheKey, ref.kind, out.type, out.bytes);
+      return out;
+    } catch (e) {
+      const soon = isTransient(e);
+      rememberFailure(cacheKey, soon ? TRANSIENT_TTL_MS : FAILURE_TTL_MS);
+      console.warn(`[creative media] thumb failed (${ref.kind})${soon ? ', will retry soon' : ''}:`, e.message);
+      return null;
+    } finally { inflight.delete(cacheKey); }
+  })();
+  inflight.set(cacheKey, job);
+  return job;
+}
+/** Busy / flaky (try again soon) vs the file just can't be pictured (a 4xx, a codec ffmpeg can't read, not connected). */
+function isTransient(e) {
+  if (['NOT_CONNECTED', 'EXPIRED', 'NO_TOKEN', 'MISSING_SCOPE'].includes(e?.code)) return false;
+  const msg = String(e?.message || '');
+  const st = Number(e?.status) || Number((/\b(?:thumbnail|HTTP|Frame\.io) (\d{3})\b/.exec(msg) || [])[1]) || 0;
+  if (st) return st === 429 || st >= 500;
+  if (/ffmpeg exited/.test(msg)) return false;
+  return true;   // timeouts, dropped connections
+}
+function rememberFailure(cacheKey, ttl) {
+  failures.set(cacheKey, { at: Date.now(), ttl });
+  if (failures.size > 5000) failures.delete(failures.keys().next().value);
+}
+
+// ── Warm-up ─────────────────────────────────────────────────────────────────
+// A share link's first viewer shouldn't wait on cold Frame.io / Dropbox / Figma calls: the server makes the
+// pictures in the background, best first (routes/creativeReports.js, GET /share/:token).
+const warmedAt = new Map(); // key → at
+const WARM_TTL_MS = 30 * 60 * 1000;
+
+/** Run `fn` in the background at most once per `key` every 30 min. Never throws. → true when it started. */
+function warmOnce(key, fn, { ttlMs = WARM_TTL_MS } = {}) {
+  const at = warmedAt.get(key);
+  if (at && Date.now() - at < ttlMs) return false;
+  warmedAt.set(key, Date.now());
+  if (warmedAt.size > 500) warmedAt.delete(warmedAt.keys().next().value);
+  Promise.resolve().then(fn).catch(e => console.warn('[creative media] warm-up failed:', e?.message || e));
+  return true;
+}
+
+/**
+ * Thumbnails for these tickets, in order (best pick per ticket, only refs in `allowed` when given).
+ * → { warmed, missing, total, done }
+ */
+async function warmItems(items, mediaRefs, { allowed = null, deadlineMs = 50000, workers = 4 } = {}) {
+  const deadline = Date.now() + deadlineMs;
+  let warmed = 0, missing = 0, i = 0;
+  const run = async () => {
+    while (i < items.length && Date.now() < deadline) {
+      const item = items[i++];
+      try {
+        const scoped = allowed ? { ...item, media_refs: (item.media_refs || []).filter(r => allowed.has(r)) } : item;
+        const pick = await module.exports.autoPick(scoped, mediaRefs || {});
+        const ref = pick && mediaRefs?.[pick.refId];
+        if (ref && await module.exports.thumbBytes(ref, pick.key)) warmed++; else missing++;
+      } catch { missing++; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, workers) }, run));
+  return { warmed, missing, total: items.length, done: i >= items.length };
 }
 
 /**
@@ -338,4 +404,7 @@ async function pruneCache() {
 
 module.exports = {
   mediaToken, verifyMediaToken, shareTag, getListing, autoPick, thumbBytes, freshUrl, pruneCache, refKey,
+  warmOnce, warmItems,
+  // Tests
+  _failures: failures, _warmedAt: warmedAt, FAILURE_TTL_MS, TRANSIENT_TTL_MS, isTransient,
 };
