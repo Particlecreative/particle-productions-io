@@ -25,6 +25,7 @@ router.get('/monday/callback', async (req, res) => {
     if (req.query.error) throw new Error(String(req.query.error_description || req.query.error).slice(0, 200));
     const r = await MU.finishConnect({ code: req.query.code, state: req.query.state });
     activity.record({ id: r.userId, name: r.name }, { kind: 'monday_connect', label: 'Connected Monday' });
+    require('../lib/invites').milestone(r.userId, 'monday');
     res.redirect(`${back}?monday=connected`);
   } catch (e) {
     res.redirect(`${back}?monday_error=${encodeURIComponent(e.message)}`);
@@ -37,7 +38,18 @@ router.get('/monday', async (req, res) => {
   try { res.json(await MU.status(req.user.id)); } catch (err) { errorJson(res, err); }
 });
 router.post('/monday/token', async (req, res) => {
-  try { res.json(await MU.connectToken(req.user.id, req.body?.token)); } catch (err) { errorJson(res, err); }
+  try {
+    const r = await MU.connectToken(req.user.id, req.body?.token);
+    require('../lib/invites').milestone(req.user.id, 'monday');
+    res.json(r);
+  } catch (err) { errorJson(res, err); }
+});
+/** The first step after an invite (29 Nov 2026): is Monday / BambooHR connected yet? */
+router.get('/onboarding', async (req, res) => {
+  try { res.json(await require('../lib/invites').onboarding(req.user)); } catch (err) { errorJson(res, err); }
+});
+router.post('/onboarding/skip-bamboo', async (req, res) => {
+  try { res.json(await require('../lib/invites').skipBamboo(req.user)); } catch (err) { errorJson(res, err); }
 });
 router.get('/monday/connect', async (req, res) => {
   try { res.json({ url: await MU.connectUrl(req.user.id) }); } catch (err) { errorJson(res, err); }

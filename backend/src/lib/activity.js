@@ -23,6 +23,7 @@ const RULES = [
   ['POST', /^\/api\/studio\/ticket\/draft$/, 'ticket_draft', 'Drafted a ticket'],
   ['POST', /^\/api\/studio\/assistant$/, 'studio_assistant', 'Asked the Studio assistant'],   // the moves it makes get their own lines
   ['PUT', /^\/api\/studio\/brand-kit$/, 'brand_kit', 'Updated the brand kit'],
+  ['POST', /^\/api\/me\/onboarding\/skip-bamboo$/, 'onboarding', 'Said they aren’t on BambooHR'],
   ['POST', /^\/api\/studio\/brand-kit\/reindex$/, 'brand_kit', 'Refreshed the brand kit from Dropbox'],
   ['PUT', /^\/api\/studio\/brand-kit\/pages$/, 'brand_kit', 'Updated the brand book pages'],
   ['GET', /^\/api\/growth\/afterlife-pass$/, 'ads_library', 'Opened the Ads Library'],

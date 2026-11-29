@@ -17,6 +17,7 @@ const KIND = {
   clock_in: ['🟢', 'Clocked in'], clock_out: ['⚪', 'Clocked out'], time_off: ['🌴', 'Time off'], hr_connect: ['🔗', 'Connected BambooHR'],
   password_reveal: ['👁️', 'Revealed a password'], password_copy: ['📋', 'Copied a password'], password_edit: ['🔐', 'Edited a login'], password_add: ['➕', 'Added a login'],
   change: ['✏️', 'Changed something'],
+  joined: ['🎉', 'Joined CP'], onboarding: ['🧭', 'First step'],
 };
 const FILTERS = [['all', 'Everything'], ['moves', 'Moves only'], ['tasks', 'Tasks'], ['hr', 'Clock & time off'], ['passwords', 'Passwords'], ['pages', 'Pages']];
 const inFilter = (k, f) => f === 'all' || (f === 'moves' ? !['page', 'signin', 'tv_library', 'ads_library', 'productions', 'production', 'workload', 'campaigns', 'briefs'].includes(k)
@@ -36,7 +37,8 @@ const ilDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'As
 
 export default function TeamActivity() {
   const [days, setDays] = useState(30);
-  const [who, setWho] = useState('');
+  // ?who=<user id> — from an invite notification / Users → Invites (29 Nov 2026)
+  const [who, setWho] = useState(() => new URLSearchParams(window.location.search).get('who') || '');
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);

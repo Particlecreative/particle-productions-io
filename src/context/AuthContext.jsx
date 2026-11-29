@@ -23,7 +23,7 @@ export function AuthProvider({ children }) {
     }
     // Prod: validate JWT with backend
     // Skip auth check on public pages (signing, forms)
-    const publicPaths = ['/sign/', '/supplier-form/', '/cc-payment/', '/script/', '/weekly/', '/creative-report/', '/finance-view', '/request/'];
+    const publicPaths = ['/sign/', '/supplier-form/', '/cc-payment/', '/script/', '/weekly/', '/creative-report/', '/finance-view', '/request/', '/join/'];
     const isPublicPage = publicPaths.some(p => window.location.pathname.startsWith(p));
     const token = localStorage.getItem(TOKEN_KEY);
     if (!token || isPublicPage) { setLoading(false); return; }
@@ -73,6 +73,13 @@ export function AuthProvider({ children }) {
     }
   }
 
+  // ── A session handed over by the server (an accepted invite, 29 Nov 2026) ──
+  function adoptSession(token, nextUser) {
+    if (IS_DEV) sessionStorage.setItem('cp_user', JSON.stringify(nextUser));
+    else localStorage.setItem(TOKEN_KEY, token);
+    setUser(nextUser);
+  }
+
   // ── Logout ─────────────────────────────────────────────────
   function logout() {
     setUser(null);
@@ -109,6 +116,7 @@ export function AuthProvider({ children }) {
       user,
       loading,
       login,
+      adoptSession,
       logout,
       resetPassword,
       isAdmin,

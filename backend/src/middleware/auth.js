@@ -47,6 +47,8 @@ const PERSONAL = [
   // My HR — their own BambooHR: clock in / out, time off (Team HR /api/hr/team* stays admins-only)
   [/^(GET|POST|DELETE)$/, /^\/api\/hr\/me(\/(clock|month|connect|clock-in|clock-out|time-off(\/\d+\/cancel)?))?$/],
   [/^GET$/, /^\/api\/hr\/out$/],   // who's out on the team (vacation / sick) — My Studio
+  [/^GET$/, /^\/api\/me\/onboarding$/],                 // the first step after an invite: Monday + BambooHR (29 Nov 2026)
+  [/^POST$/, /^\/api\/me\/onboarding\/skip-bamboo$/],
 ];
 GROWTH_ALLOW.push(...PERSONAL);
 

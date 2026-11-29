@@ -15,6 +15,7 @@ const TYPES = {
   assigned: { label: 'You’re put on a task', on: true },
   ad_live: { label: 'Your ad is uploaded to Meta / starts running', on: true },
   requests: { label: 'Tickets you asked for: ready for review, done, stuck', on: true },
+  invite: { label: 'People you invited: joined CP, connected Monday / BambooHR', on: true },
   hr: { label: 'My HR: clock-in / clock-out reminders and time-off answers', on: true },
   team: { label: 'Every move of the team in CP (super admins)', on: true },
 };

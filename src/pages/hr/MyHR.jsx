@@ -563,7 +563,7 @@ function BambooDrawing() {
   );
 }
 
-function ConnectScreen({ companySubdomain, reconnect = false, onConnected }) {
+export function ConnectScreen({ companySubdomain, reconnect = false, onConnected }) {
   const [key, setKey] = useState('');
   const [show, setShow] = useState(false);
   const [sub, setSub] = useState('');

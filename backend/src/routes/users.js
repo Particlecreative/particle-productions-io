@@ -25,6 +25,25 @@ router.get('/', async (req, res) => {
   }
 });
 
+// ── Invites (Admin, 29 Nov 2026): personal join links — people choose their own password (lib/invites.js) ──
+const appBase = (req) => (process.env.APP_URL || `https://${req.get('host')}`).replace(/\/$/, '');
+const inviteErr = (res, err) => { const status = err.status && err.status < 500 ? err.status : 500; if (status === 500) console.error('[invites]', err); res.status(status).json({ error: status === 500 ? 'Server error' : err.message }); };
+router.get('/invites', requireAdmin, async (req, res) => {
+  try { res.json({ invites: await require('../lib/invites').list({ appUrl: appBase(req) }) }); } catch (err) { inviteErr(res, err); }
+});
+router.post('/invites', requireAdmin, async (req, res) => {
+  try {
+    const out = await require('../lib/invites').create({ emails: req.body?.emails, role: req.body?.role || 'Creative', brandIds: req.body?.brand_ids, by: req.user, appUrl: appBase(req) });
+    res.json({ invites: out });
+  } catch (err) { inviteErr(res, err); }
+});
+router.post('/invites/:id/renew', requireAdmin, async (req, res) => {
+  try { res.json(await require('../lib/invites').renew(req.params.id, { by: req.user, appUrl: appBase(req) })); } catch (err) { inviteErr(res, err); }
+});
+router.delete('/invites/:id', requireAdmin, async (req, res) => {
+  try { res.json(await require('../lib/invites').revoke(req.params.id)); } catch (err) { inviteErr(res, err); }
+});
+
 // POST /api/users  (Admin only)
 router.post('/', requireAdmin, async (req, res) => {
   const { email, name, role, brand_id, password, brand_ids, must_change_password, super_admin } = req.body;

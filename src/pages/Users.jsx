@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserPlus, Check, X, Shield, Copy, Users2, Plus, Trash2, Pencil, Clock, KeyRound, RotateCcw, Eye, EyeOff } from 'lucide-react';
+import { UserPlus, Check, X, Shield, Copy, Users2, Plus, Trash2, Pencil, Clock, KeyRound, RotateCcw, Eye, EyeOff, Send } from 'lucide-react';
+import InvitesTab from '../components/users/InvitesTab';
 import { SAMPLE_USERS } from '../lib/mockData';
 import { getGroups, createGroup, updateGroup, deleteGroup, getBrands } from '../lib/dataService';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../lib/apiClient';
@@ -896,7 +897,7 @@ function GroupForm({ data, setData, allUsers, onSubmit, onCancel, submitLabel, t
 // ─── PAGE ─────────────────────────────────────────────────────────────────────
 
 export default function Users() {
-  const [tab, setTab] = useState('users');
+  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).get('tab') === 'invites' ? 'invites' : 'users'));
 
   return (
     <div className="animate-fade-in">
@@ -911,6 +912,7 @@ export default function Users() {
         {[
           { id: 'users', label: 'Users', icon: UserPlus },
           { id: 'groups', label: 'Groups', icon: Users2 },
+          { id: 'invites', label: 'Invites', icon: Send },
         ].map(t => (
           <button
             key={t.id}
@@ -929,7 +931,7 @@ export default function Users() {
         ))}
       </div>
 
-      {tab === 'users' ? <UsersTab /> : <GroupsTab />}
+      {tab === 'users' ? <UsersTab /> : tab === 'groups' ? <GroupsTab /> : <InvitesTab />}
     </div>
   );
 }

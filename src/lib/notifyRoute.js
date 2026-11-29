@@ -25,7 +25,7 @@ export function groupOf(n) {
   if (t === 'mention') return 'mentions';
   if (['status', 'comment', 'assigned', 'requests'].includes(t)) return 'tasks';
   if (t === 'ad_live') return 'ads';
-  if (t === 'team') return 'team';
+  if (t === 'team' || t === 'invite') return 'team';
   return 'other';
 }
 
@@ -38,4 +38,5 @@ export const NOTIFY_LOOK = {
   ad_live: { emoji: '🎬', color: '#ff7a00', label: 'On Meta' },
   hr: { emoji: '⏰', color: '#00a9a5', label: 'Clock' },
   team: { emoji: '👥', color: '#676879', label: 'Team move' },
+  invite: { emoji: '🎉', color: '#0808f8', label: 'Joined' },
 };

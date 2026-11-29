@@ -20,6 +20,7 @@ import Accounting from './pages/Accounting';
 import Invoices from './pages/Invoices';
 import Settings from './pages/Settings';
 import Users from './pages/Users';
+import OnboardingGate from './components/OnboardingGate';
 import History from './pages/History';
 import Contracts from './pages/Contracts';
 import Suppliers from './pages/Suppliers';
@@ -70,6 +71,7 @@ const TvProductionsPage = lazyPage(() => import('./pages/growth/TvProductionsPag
 const TvLibraryPage = lazyPage(() => import('./pages/growth/TvLibraryPage'));
 const OnAirPage = lazyPage(() => import('./pages/onair/OnAirPage'));
 const GrowthWelcome = lazyPage(() => import('./pages/growth/Welcome'));
+const JoinPage = lazyPage(() => import('./pages/Join'));   // a personal invite link (29 Nov 2026)
 const TeamActivityPage = lazyPage(() => import('./pages/growth/TeamActivity'));
 // Creative team (25 Nov 2026)
 const CreativeHomePage = lazyPage(() => import('./pages/creative-team/CreativeHome'));
@@ -121,7 +123,8 @@ function ProtectedRoute({ children, adminOnly = false, blockForAccounting = fals
   if (adminOnly && !isAdmin) return <Navigate to="/" replace />;
   if (blockForAccounting && isAccounting) return <Navigate to="/financial" replace />;
   if (blockForStudio && isStudio) return <Navigate to="/" replace />;
-  return children;
+  // People who joined from an invite / the creative team: Monday + BambooHR first (29 Nov 2026)
+  return isAdmin ? children : <OnboardingGate>{children}</OnboardingGate>;
 }
 
 function AppRoutes() {
@@ -176,6 +179,7 @@ function AppRoutes() {
       <UpdateBanner />
       <Routes>
         <Route path="/login" element={loading ? null : (user ? <Navigate to="/" replace /> : <Login />)} />
+        <Route path="/join/:token" element={<ErrorBoundary>{lazyEl(<JoinPage />)}</ErrorBoundary>} />
         <Route path="/" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary><Dashboard /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/production/:id" element={<ProtectedRoute><AppShell><ErrorBoundary><ProductionBoard /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/financial" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Financial /></ErrorBoundary></AppShell></ProtectedRoute>} />

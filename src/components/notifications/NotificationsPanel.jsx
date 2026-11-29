@@ -29,6 +29,7 @@ const TYPE_CONFIG = {
   requests:        { Icon: Check,         cls: 'bg-emerald-100 text-emerald-600' },
   assigned:        { Icon: UserPlus,      cls: 'bg-purple-100 text-purple-600' },
   ad_live:         { Icon: Film,          cls: 'bg-orange-100 text-orange-600' },
+  invite:          { Icon: UserPlus,      cls: 'bg-[#0808f8]/10 text-[#0808f8]' },
   task_assigned:   { Icon: UserPlus,      cls: 'bg-blue-100 text-blue-600' },
   task_status:     { Icon: CheckSquare,   cls: 'bg-blue-100 text-blue-600' },
   task_comment:    { Icon: MessageSquare, cls: 'bg-blue-100 text-blue-600' },

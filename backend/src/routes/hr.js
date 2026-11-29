@@ -54,6 +54,7 @@ router.post('/me/connect', async (req, res) => {
   try {
     const r = await P.connect(uid(req), req.body?.api_key, req.body?.subdomain);
     tries.delete(uid(req));
+    require('../lib/invites').milestone(uid(req), 'bamboo');
     res.json(r);
   } catch (err) { errorJson(res, err); }
 });

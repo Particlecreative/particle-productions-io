@@ -12,6 +12,21 @@ const resetLimiter = rateLimit({
   message: { error: 'Too many reset attempts, please try again later' },
 });
 
+// ── Invites (29 Nov 2026): the join page — public; the personal link is the permission (lib/invites.js) ──
+const joinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: { error: 'Too many tries — wait a few minutes and try again' } });
+router.get('/invite/:token', joinLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await require('../lib/invites').peek(req.params.token)); } catch (err) { console.error('invite peek', err.message); res.status(500).json({ error: 'Server error' }); }
+});
+router.post('/invite/:token/accept', joinLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await require('../lib/invites').accept(req.params.token, req.body || {})); } catch (err) {
+    const status = err.status && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error('invite accept', err);
+    res.status(status).json({ error: status === 500 ? 'Server error' : err.message, code: err.code || null });
+  }
+});
+
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   const { email, password } = req.body || {};

@@ -59,6 +59,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '29 Nov 2026', items: [
+    '👋 Joining CP: your personal invite link opens a page with your e-mail — type your name, choose your own password, and you’re in. The first stop connects your Monday, then your BambooHR (a minute each; “I’m not on BambooHR” if you aren’t) — after that everything you do in CP shows as you.',
     '🖼 Your work, in pictures: every task card, the Today list and the task itself show the latest picture — your newest Figma frame or Frame.io cut while it’s in the works (marked “WIP · Not final”), the Dropbox final once it’s delivered.',
     '🎬 Home → Now: the task you’re on, big — its picture, the deadline, “Open in Figma / Frame.io” and the next step in one click. The line of the day is one small line in it (the full card is still in Arrange).',
     '📝 A task opens with the work first: the picture (click for full size), big Open in Figma / Frame.io / Dropbox buttons, and for video every version (v1, v2, v3…) as thumbnails. The brief comes right after your delivery.',
