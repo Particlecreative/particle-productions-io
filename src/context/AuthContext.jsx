@@ -52,7 +52,10 @@ export function AuthProvider({ children }) {
             // local preview only: the creative team's CP with sample data (any password)
             : email.toLowerCase() === 'creative@demo.com'
               ? { id: 'dev-creative', email, name: 'Itai Cohen', role: 'Creative', brand_id: 'particle', brand: 'particle', brand_ids: ['particle'], active: true }
-              : null);
+              // local preview only: the Growth team's panel (Growth Studio) with sample data (any password)
+              : email.toLowerCase() === 'growth@demo.com'
+                ? { id: 'dev-growth', email, name: 'Noa Peretz', role: 'Growth', brand_id: 'particle', brand: 'particle', brand_ids: ['particle'], active: true }
+                : null);
       if (match) {
         setUser(match);
         sessionStorage.setItem('cp_user', JSON.stringify(match));
