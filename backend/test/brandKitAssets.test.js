@@ -25,6 +25,12 @@ test('Files are sorted: kind, ready-to-use vs working files, a readable folder g
   assert.equal(classify('/Products/Shampoo/Old (Bagus)/a.png', 'a.png').ready, false);             // old versions
   assert.equal(classify('/Logo Animation InOut/02_Assets/03_Fonts/Sofia sans/SofiaSans-Bold.ttf', 'SofiaSans-Bold.ttf').kind, 'font');
   assert.equal(classify('/x/render.exr', 'render.exr').kind, '3d');
+  // Live data, 29 Nov: a "9x16" folder kept its name; texture / C4D folders are working files
+  assert.equal(classify('/9x16/BIO_FC_CTA_9x16_V1.mp4', 'BIO_FC_CTA_9x16_V1.mp4').group, '9x16');
+  assert.equal(classify('/Bundles/Essential Bundle/Face Mask/Face Mask C4D/face mask tex/si-1.png', 'si-1.png').ready, false);
+  assert.equal(classify('/Products/Face Cream/Face Cream C4D/render.png', 'render.png').ready, false);
+  assert.equal(classify('/Products/Face Cream/01_12.png', '01_12.png').ready, true);
+  assert.equal(classify('/Products/Texas Edition/a.png', 'a.png').ready, true);
 });
 
 test('Junk never reaches the index: After Effects auto-saves, render queues, logs, Finder files', () => {

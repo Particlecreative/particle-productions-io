@@ -77,11 +77,14 @@ const KIND_OF = Object.fromEntries(Object.entries(KINDS).flatMap(([k, exts]) => 
 const READY_KINDS = new Set(['image', 'vector', 'pdf', 'video', 'audio', 'font', 'archive', 'lut']);
 /** Working folders — what's inside is a source file (an After Effects project's footage, textures, old versions). */
 const SOURCE_DIR = /(^|\/)(ae|pr|aep|wips?|tex|textures?|project files?|files for artist|old( \([^)]*\))?|raw footage|stock footage|footage|aejuice footages|exemple|example|sound|music|vo|sfx|\d+[._ ]*\s*(assets|ae|pr|sound|edit|design))(\/|$)/i;
+/** …and folders that name a working file inside them ("Face Mask C4D", "face mask tex", "Bottle Textures"). */
+const SOURCE_WORD = /(^|\/)[^/]*\b(tex|textures?|c4d|blender|maps|uv)\b[^/]*(\/|$)/i;
 const FORMAT_DIR = /^(svg|png|pdf|jpe?g|mp4|mov|tiff?|exr|psd|gif|webp)$/i;
 
 const extOf = (name) => (String(name).includes('.') ? String(name).split('.').pop().toLowerCase() : '');
 const prettySeg = (s) => {
-  let t = String(s).replace(/^\d+[._\s-]*\s*/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() || String(s);
+  // "01_Brand Assets" → "Brand Assets", "06. DELIVERABLES" → "Deliverables" — but "9x16" stays "9x16"
+  let t = String(s).replace(/^\d+[._\s-]+\s*/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() || String(s);
   if (t.length > 3 && t === t.toUpperCase()) t = t.charAt(0) + t.slice(1).toLowerCase();
   return t;
 };
@@ -96,7 +99,7 @@ function classify(path, name) {
   const kind = KIND_OF[ext] || 'other';
   const dirs = String(path).split('/').slice(1, -1);
   const dirPath = dirs.join('/');
-  const ready = READY_KINDS.has(kind) && !SOURCE_DIR.test(dirPath);
+  const ready = READY_KINDS.has(kind) && !SOURCE_DIR.test(dirPath) && !SOURCE_WORD.test(dirPath);
   const group = dirs.filter(d => !FORMAT_DIR.test(d)).map(prettySeg).join(' › ');
   const tags = [];
   const hay = `${dirPath} ${name}`;
