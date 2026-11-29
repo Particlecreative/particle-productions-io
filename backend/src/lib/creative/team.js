@@ -40,7 +40,7 @@ async function hotProjects(brandId, warnings) {
 /**
  * AFTERLIFE thumbnails become deck media refs (served and cached like ticket media; the path never reaches the browser).
  * The ref also carries the creative's ad / file ids, so a click on the slide plays the real video (Tomer, 29 Nov 2026) —
- * `c.openable` tells the slide it can open; the ids themselves stay server-side.
+ * `c.openable` (it has an AfterLife file) tells the slide it can open; the ids themselves stay server-side.
  */
 function registerThumbs(perf) {
   const refs = {};
@@ -52,7 +52,8 @@ function registerThumbs(perf) {
     const id = `al_${crypto.createHash('sha1').update(c.thumb || `ad:${ad}|asset:${asset}`).digest('hex').slice(0, 16)}`;
     refs[id] = { kind: 'afterlife', path: c.thumb || null, ad_id: ad || null, asset_id: asset || null, format: c.format === 'video' ? 'video' : 'image' };
     c.ref = id;
-    c.openable = !!(ad || asset);
+    // Clickable only with an AfterLife file: Meta refused its own video link for every file-less creative tested (29 Nov)
+    c.openable = !!asset;
     delete c.thumb;
     delete c.assetId;
     delete c.adId;

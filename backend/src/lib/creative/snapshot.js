@@ -267,16 +267,22 @@ function normalizeItem(raw, ctx) {
 }
 
 /**
- * Work in progress (Review / Fixes / Working) with an empty link column: take the newest Figma (design) or Frame.io
- * (video) link the maker posted in the item's updates, the same rule the Captain uses (Tomer, 29 Nov 2026: "if a
- * project is in review or fixes, show the latest version from Figma — same as Frame.io links — marked WIP · Not final").
+ * An empty link column: take the newest Figma (design) or Frame.io (video) link the maker posted in the item's updates,
+ * the same rule the Captain uses.
+ *   - Work in progress (Review / Fixes / Working), both boards (Tomer, 29 Nov 2026: "if a project is in review or fixes,
+ *     show the latest version from Figma — same as Frame.io links — marked WIP · Not final").
+ *   - Delivered design work too (Tomer, 29 Nov 2026: "check those tickets' Figma links and take it from Figma, one
+ *     variation, if it doesn't live on Dropbox") — media.autoPick still tries Dropbox first for delivered work.
  * Best-effort: a failure leaves the covers as they were, with a warning.
  */
 const WIP_CATS = new Set(['review', 'fixes', 'in_progress']);
-const MAX_UPDATE_LOOKUPS = 120;
+const MAX_UPDATE_LOOKUPS = 160;
 async function linksFromUpdates(items, { deadline, warnings }) {
-  const want = Object.values(items).filter(it => !it.missing && WIP_CATS.has(it.status?.category)
-    && !(it.board === 'design' ? it.links?.figma : it.links?.frame)).slice(0, MAX_UPDATE_LOOKUPS);
+  const want = Object.values(items).filter((it) => {
+    const cat = it.status?.category;
+    if (it.board === 'design') return (WIP_CATS.has(cat) || cat === 'delivered') && !it.links?.figma;
+    return WIP_CATS.has(cat) && !it.missing && !it.links?.frame;
+  }).slice(0, MAX_UPDATE_LOOKUPS);
   if (!want.length) return 0;
   const { linkFromUpdates } = require('../captain/monday');
   const byId = new Map(want.map(it => [it.id, it]));

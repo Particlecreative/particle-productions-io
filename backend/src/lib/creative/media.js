@@ -119,14 +119,15 @@ const COMPLETED_RE = /^(completed|upload complete)$/i;
 
 /**
  * Best visual for a ticket.
- *   Design, Completed      → Dropbox finals, then Figma
- *   Design, not Completed  → Figma (work in progress lives there), then Dropbox
- *   Video                  → Frame.io, then Dropbox (playable formats first)
+ *   Design, delivered (Approved / Completed) → Dropbox finals; Figma only when nothing lives on Dropbox (its first
+ *                                              frame — one variation)
+ *   Design, still in the works                → Figma (the latest version lives there), then Dropbox
+ *   Video                                     → Frame.io, then Dropbox (playable formats first)
  * Monday file attachments are briefs/references — never auto-picked (still choosable in the picker).
  */
 async function autoPick(item, mediaRefs) {
   const refs = (item.media_refs || []).map(id => ({ id, ...mediaRefs[id] })).filter(r => r.kind);
-  const completed = COMPLETED_RE.test(item.status?.label || '');
+  const completed = COMPLETED_RE.test(item.status?.label || '') || item.status?.category === 'delivered';
   const order = item.board === 'design' ? (completed ? ['dropbox', 'figma'] : ['figma', 'dropbox']) : ['frameio', 'dropbox'];
   const cacheKey = `${item.id}|${order.join('>')}|${refs.map(r => r.id).join(',')}`;
   const hit = autoCache.get(cacheKey);

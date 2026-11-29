@@ -38,16 +38,17 @@ test('WIP tickets with an empty link column take the newest Figma / Frame.io lin
     const items = {
       1: mk('1', 'design', 'review'),
       2: mk('2', 'video', 'fixes'),
-      3: mk('3', 'design', 'delivered'),                                                     // finished — not looked up
+      3: mk('3', 'design', 'delivered'),                                                     // delivered design — looked up too
       4: mk('4', 'design', 'review', { figma: 'https://www.figma.com/design/CCCCCCCCCCCC/x' }), // already has its link
+      5: mk('5', 'video', 'delivered'),                                                      // delivered video — not looked up
     };
     const warnings = [];
     const n = await S.linksFromUpdates(items, { deadline: Date.now() + 60000, warnings });
     assert.equal(n, 2);
-    assert.deepEqual(asked, [['1', '2']]);
+    assert.deepEqual(asked, [['1', '2', '3']]);
     assert.equal(items[1].links.figma, 'https://www.figma.com/design/BBBBBBBBBBBB/Banner?node-id=12-34');   // newest, with a node-id
     assert.equal(items[2].links.frame, 'https://f.io/AbC123');
-    assert.equal(items[3].links.figma, null);
+    assert.equal(items[3].links.figma, null);   // nothing posted in its updates
     assert.equal(items[4].links.figma, 'https://www.figma.com/design/CCCCCCCCCCCC/x');
     assert.deepEqual(warnings, []);
   } finally {
@@ -86,7 +87,7 @@ test('In-market creatives: the ref carries the ad / file ids (server-side only);
   assert.equal(c.thumb, undefined); assert.equal(c.assetId, undefined); assert.equal(c.adId, undefined);
   assert.deepEqual(refs[c.ref], { kind: 'afterlife', path: '/media/a.jpg', ad_id: '120212345678', asset_id: '5433027071:111:1', format: 'video' });
   assert.equal(refs[perf.makers[0].best.ref].ad_id, '120299999999');
-  assert.equal(perf.makers[0].best.openable, true);
+  assert.equal(perf.makers[0].best.openable, false);   // Meta's link alone is refused — not clickable
   assert.equal(perf.makers[1].best.openable, false);
 });
 
@@ -107,5 +108,34 @@ test('Playing an in-market creative asks AFTERLIFE for a fresh link to its file'
     global.fetch = keep.fetch;
     if (keep.u === undefined) delete process.env.AFTERLIFE_URL; else process.env.AFTERLIFE_URL = keep.u;
     if (keep.t === undefined) delete process.env.AFTERLIFE_EXPORT_TOKEN; else process.env.AFTERLIFE_EXPORT_TOKEN = keep.t;
+  }
+});
+
+test('Covers: delivered design work shows Dropbox when it has an image there, else one Figma frame; WIP leads with Figma', async () => {
+  const db = require('../src/db');
+  const dbx = require('../src/lib/creative/providers/dropbox');
+  const figma = require('../src/lib/creative/providers/figma');
+  const media = require('../src/lib/creative/media');
+  const keep = { q: db.query, dl: dbx.listSharedFolder, fl: figma.listing, tok: process.env.CAPTAIN_FIGMA_TOKEN };
+  let dropboxFiles = [];
+  db.query = async () => ({ rows: [] });
+  dbx.listSharedFolder = async () => dropboxFiles;
+  figma.listing = async () => ({ entries: [{ key: 'F~1:2', name: 'Frame 1', kind: 'image' }, { key: 'F~1:3', name: 'Frame 2', kind: 'image' }] });
+  process.env.CAPTAIN_FIGMA_TOKEN = process.env.CAPTAIN_FIGMA_TOKEN || 'captain-test';
+  try {
+    const refs = { d: { kind: 'dropbox_folder', url: 'https://www.dropbox.com/scl/fo/x' }, f: { kind: 'figma', url: 'https://www.figma.com/design/BBBBBBBBBBBB/x?node-id=1-1' } };
+    let n = 0;
+    const item = (label, category) => ({ id: `t${++n}`, board: 'design', status: { label, category }, media_refs: ['d', 'f'] });
+    // Approved, Dropbox empty (or PDFs only) → the first Figma frame
+    dropboxFiles = [{ key: 'a', name: 'spec.pdf', ext: 'pdf', kind: 'pdf' }];
+    assert.deepEqual(await media.autoPick(item('Approved', 'delivered'), refs), { refId: 'f', key: 'F~1:2', kind: 'image', source: 'figma' });
+    // Approved with a final on Dropbox → Dropbox, not Figma
+    dropboxFiles = [{ key: 'b', name: 'final.jpg', ext: 'jpg', kind: 'image' }];
+    assert.equal((await media.autoPick(item('Approved', 'delivered'), refs)).source, 'dropbox');
+    // In review → the latest Figma version even when Dropbox has images
+    assert.equal((await media.autoPick(item('Quality Check', 'review'), refs)).source, 'figma');
+  } finally {
+    db.query = keep.q; dbx.listSharedFolder = keep.dl; figma.listing = keep.fl;
+    if (keep.tok === undefined) delete process.env.CAPTAIN_FIGMA_TOKEN; else process.env.CAPTAIN_FIGMA_TOKEN = keep.tok;
   }
 });
