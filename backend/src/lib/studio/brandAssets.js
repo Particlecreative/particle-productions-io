@@ -157,6 +157,46 @@ function fontInfo(name) {
   return { family, style };
 }
 
+/**
+ * A font's own family / style from its OpenType "name" table — for files named like "24462414922.ttf" (exports from a
+ * font manager). Typographic names (16 / 17) first, then 1 / 2; Windows UTF-16 first, then Mac Roman. Pure. → null if unreadable.
+ */
+function fontNames(buf) {
+  try {
+    if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+    const numTables = buf.readUInt16BE(4);
+    let nameOff = -1;
+    for (let i = 0; i < numTables; i++) {
+      const rec = 12 + i * 16;
+      if (rec + 16 > buf.length) break;
+      if (buf.toString('latin1', rec, rec + 4) === 'name') { nameOff = buf.readUInt32BE(rec + 8); break; }
+    }
+    if (nameOff < 0 || nameOff + 6 > buf.length) return null;
+    const count = buf.readUInt16BE(nameOff + 2);
+    const strings = nameOff + buf.readUInt16BE(nameOff + 4);
+    const found = {};
+    for (let i = 0; i < count; i++) {
+      const r = nameOff + 6 + i * 12;
+      if (r + 12 > buf.length) break;
+      const [platform, encoding, , nameId, len, off] = [0, 2, 4, 6, 8, 10].map(k => buf.readUInt16BE(r + k));
+      if (![1, 2, 16, 17].includes(nameId)) continue;
+      const at = strings + off;
+      if (at + len > buf.length) continue;
+      let text = null;
+      if (platform === 3 || platform === 0) {
+        const b = Buffer.from(buf.subarray(at, at + len));
+        b.swap16();
+        text = b.toString('utf16le');
+      } else if (platform === 1 && encoding === 0) text = buf.toString('latin1', at, at + len);
+      if (text && (!found[nameId] || platform === 3)) found[nameId] = text.trim();
+    }
+    const family = found[16] || found[1];
+    const style = found[17] || found[2] || 'Regular';
+    return family ? { family: family.slice(0, 80), style: style.slice(0, 40) } : null;
+  } catch { return null; }
+}
+const NAMELESS_FONT = /^[^a-z]*\.(ttf|otf)$/i;   // no letters in the file name
+
 // ── The index ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const mem = new Map();        // brandId → { at, rows, byId }
 const indexing = new Map();   // brandId → Promise
@@ -187,6 +227,15 @@ function reindex(brandId, sources) {
       try {
         const { files, folders, truncated } = await dbx.walkSharedFolder(url, { skipDir });
         const slim = files.filter(f => !skipFile(f.name)).map(f => ({ p: f.path, z: f.size || 0, m: f.modified || null, r: f.rev || null }));
+        // Fonts with no name in their file name: read the name from inside the font (a few small files)
+        for (const f of slim.filter(x => NAMELESS_FONT.test(x.p.split('/').pop()) && x.z && x.z < 3 * 1024 * 1024).slice(0, 40)) {
+          try {
+            const src = await dbx.sharedLinkFileUrl(url, f.p);
+            const res = src && await fetch(src, { signal: AbortSignal.timeout(20000) });
+            const fn = res?.ok ? fontNames(Buffer.from(await res.arrayBuffer())) : null;
+            if (fn) f.fn = fn;
+          } catch { /* keeps the file name */ }
+        }
         await db.query(`INSERT INTO studio_brand_index (brand_id, source_id, url, files, folders, truncated, error, indexed_at)
           VALUES ($1,$2,$3,$4,$5,$6,NULL,NOW())
           ON CONFLICT (brand_id, source_id) DO UPDATE SET url = EXCLUDED.url, files = EXCLUDED.files, folders = EXCLUDED.folders,
@@ -263,7 +312,7 @@ async function assets(brandId, sources = [], products = []) {
       const out = { id: fileIdOf(id, f.p), src: id, path: f.p, name, ext: extOf(name), size: f.z || 0, modified: f.m || null, kind: c.kind, ready: c.ready, group: c.group };
       if (c.tags.length) out.tags = c.tags;
       if (prod) out.product = prod.name;
-      if (c.kind === 'font') out.font = fontInfo(name);
+      if (c.kind === 'font') out.font = f.fn || fontInfo(name);
       size += f.z || 0;
       files.push(out);
     }
@@ -448,5 +497,5 @@ async function page(brandId, n) {
 
 module.exports = {
   assets, reindex, maybeReindex, fileFor, thumb, pipe, zipTicket, streamZip, setPages, page, brandToken, verifyToken,
-  classify, productOf, productIndex, fontInfo, zipNames, cleanSourceUrl, sourceIdOf, fileIdOf, skipDir, skipFile, _mem: mem,
+  classify, productOf, productIndex, fontInfo, fontNames, zipNames, cleanSourceUrl, sourceIdOf, fileIdOf, skipDir, skipFile, _mem: mem,
 };

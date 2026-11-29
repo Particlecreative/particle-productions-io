@@ -67,6 +67,29 @@ test('Fonts read their family and style from the file name', () => {
   assert.deepEqual(fontInfo('Helvetica.ttf'), { family: 'Helvetica', style: 'Regular' });
 });
 
+test('A font named "24462414922.ttf" is named from inside the file (its OpenType name table)', () => {
+  const { fontNames } = require('../src/lib/studio/brandAssets');
+  // A minimal font: one table ("name") with Windows UTF-16 family + style, and a Mac family that must lose to it
+  const utf16 = (t) => { const b = Buffer.from(t, 'utf16le'); b.swap16(); return b; };
+  const strs = [utf16('Roboto'), utf16('Bold'), Buffer.from('Roboto Mac', 'latin1')];
+  const recs = [[3, 1, 0x409, 1, strs[0]], [3, 1, 0x409, 2, strs[1]], [1, 0, 0, 1, strs[2]]];
+  const nameHead = Buffer.alloc(6 + recs.length * 12);
+  nameHead.writeUInt16BE(0, 0); nameHead.writeUInt16BE(recs.length, 2); nameHead.writeUInt16BE(nameHead.length, 4);
+  let off = 0;
+  recs.forEach(([pl, enc, lang, id, str], i) => {
+    const r = 6 + i * 12;
+    [pl, enc, lang, id, str.length, off].forEach((v, k) => nameHead.writeUInt16BE(v, r + k * 2));
+    off += str.length;
+  });
+  const nameTable = Buffer.concat([nameHead, ...strs]);
+  const head = Buffer.alloc(12 + 16);
+  head.writeUInt32BE(0x00010000, 0); head.writeUInt16BE(1, 4);
+  head.write('name', 12, 'latin1'); head.writeUInt32BE(28, 20); head.writeUInt32BE(nameTable.length, 24);
+  assert.deepEqual(fontNames(Buffer.concat([head, nameTable])), { family: 'Roboto', style: 'Bold' });
+  assert.equal(fontNames(Buffer.from('not a font at all')), null);
+  assert.equal(fontNames(null), null);
+});
+
 test('Only Dropbox shared-folder links are taken, in one canonical form', () => {
   const { cleanSourceUrl, sourceIdOf } = require('../src/lib/studio/brandAssets');
   const a = cleanSourceUrl('https://www.dropbox.com/scl/fo/abc123/XYZ?rlkey=k1&dl=0');
