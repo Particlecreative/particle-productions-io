@@ -1819,3 +1819,13 @@ html.dark .text-green-700, html.dark .text-green-800 { color: #5ee0a0 !important
 html.dark .text-rose-600, html.dark .text-rose-700, html.dark .text-pink-600 { color: #ff8fa6 !important; }
 /* a deliberately white button (bg-[#fff]) keeps its navy text in dark mode */
 html.dark .bg-\[\#fff\].text-\[\#030b2e\], html.dark .bg-\[\#fff\] .text-\[\#030b2e\], html.dark .cp-keep-ink { color: #030b2e !important; }
+
+/* === Brand kit (29 Nov 2026): transparent-preview checkerboard, scroll rows without a bar === */
+.bk-checker {
+  background-color: #ffffff;
+  background-image: conic-gradient(#eceef4 25%, transparent 0 50%, #eceef4 0 75%, transparent 0);
+  background-size: 18px 18px;
+}
+html.dark .bk-checker { background-color: #c9ccd6; background-image: conic-gradient(#b4b8c4 25%, transparent 0 50%, #b4b8c4 0 75%, transparent 0); }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

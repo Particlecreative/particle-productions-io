@@ -35,6 +35,7 @@ async function call(path, { method = 'GET', body } = {}) {
 const LIVE = !import.meta.env.DEV || import.meta.env.VITE_STUDIO_LIVE === '1';
 const fx = () => import('../components/studio/dev/fixture');
 const hfx = () => import('../components/studio/dev/hotFixture');
+const bkfx = () => import('../components/brandkit/devFixture');
 
 export const studioApi = {
   // Who fits each ticket on "To schedule" (the brain: 6 months of finished tickets)
@@ -72,6 +73,20 @@ export const studioApi = {
   /** Brand kit (29 Nov 2026): per product packshots / logos / fonts / colours + Captain's copy rules */
   brandKit: async () => (LIVE ? call('/brand-kit') : (await fx()).fixtureBrandKit()),
   saveBrandKit: async (kit) => (LIVE ? call('/brand-kit', { method: 'PUT', body: { kit } }) : (await fx()).fixtureSaveBrandKit(kit)),
+  // Brand kit assets (29 Nov 2026): every file under the kit's Dropbox folders, a .zip of several, refresh, the brand book pages
+  brandAssets: async () => (LIVE ? call('/brand-kit/assets') : (await bkfx()).fixtureBrandAssets()),
+  brandZip: async (ids, name) => (LIVE ? call('/brand-kit/zip', { method: 'POST', body: { ids, name } }) : { url: null, count: ids.length, message: 'Demo: the .zip download works on the live site.' }),
+  brandReindex: async () => (LIVE ? call('/brand-kit/reindex', { method: 'POST' }) : { started: true }),
+  uploadBrandPages: async (files) => {
+    if (!LIVE) return { pages: files.length };
+    const fd = new FormData();
+    for (const f of files) fd.append('pages', f, f.name);
+    const t = localStorage.getItem('cp_auth_token');
+    const res = await fetch(`${BASE}/brand-kit/pages`, { method: 'PUT', headers: t ? { Authorization: `Bearer ${t}` } : {}, body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new StudioError(data?.error || `Upload failed (${res.status})`, res.status);
+    return data;
+  },
   saveChecklist: async (itemId, done) => {
     if (LIVE) return call(`/items/${itemId}/checklist`, { method: 'PUT', body: { done } });
     const all = JSON.parse(sessionStorage.getItem('cp_dev_checklists') || '{}'); all[itemId] = done; sessionStorage.setItem('cp_dev_checklists', JSON.stringify(all));

@@ -67,7 +67,9 @@ const CREATIVE_WHATS_NEW = [
     '⏰ Calmer deadlines: red only when you’re a few days late on something that’s yours to do. Long-late shows amber (“Late · since Oct 6”); waiting on someone else (review, paused, stuck) shows grey (“Was due …”).',
     '✅ The delivery checklist ticks itself: when a 9x16, 1x1 (or a “v2”) file lands in the ticket’s Dropbox folder, that box is ticked — with a little folder ✓.',
     '🎞 My reel (left menu): everything you delivered lately, by month, with the finals — filter Video / Design or a product. Home has a My reel card too.',
-    '🎨 Brand kit (left menu): logos, fonts, colours (click to copy the code) and packshots for every product, plus the copy rules Captain Caption checks — exact spellings and house rules.',
+    '🎨 Brand kit (left menu), rebuilt: every logo, 3D product render, motion template (CTAs, lower thirds, logo animations), background and font straight from the studio’s Dropbox — with real previews. One search for everything (press /), tabs, filters by product and file type, and “Ready to use” vs “Everything” (adds the After Effects / Cinema 4D working files).',
+    '⬇️ Brand kit downloads: the download button on any card, or tick several (Shift-click for a range, or “Select folder”) and get them as one .zip. Click a card to see it full size — videos play, fonts show in themselves, logos on any background — and ← → through the rest.',
+    '📘 Brand kit → Guidelines: the brand book made usable — every colour’s HEX, RGB, CMYK and Pantone (click to copy), the typefaces, the logo rules (clear space, minimum size, variations), the taglines and the brand book’s pages.',
     '▶ On Air: rest on a video and it plays in place; click for full size. On “Mine”, your own creatives show their thumb-stop, hold and CTR (last 28 days) — never money.',
     '📺 TV Library: rest on a commercial’s picture and it plays; click to watch it full size.',
     '📊 Team Weekly: each week has a cover made of what the team shipped, past weeks sit in a grid, and “Jump to my slide” opens the deck on your work.',
@@ -221,7 +223,7 @@ const CREATIVE_CATEGORY = {
     {
       id: 'creative-more', icon: '🧭', label: 'Briefs, tickets, productions, On Air, reel, brand kit, Weekly',
       summary: 'Everything else in your CP — all without money.',
-      keywords: ['medium', 'brief', 'ticket', 'productions', 'library', 'on air', 'afterlife', 'weekly', 'reel', 'portfolio', 'brand kit', 'logo', 'font', 'colour', 'color', 'packshot', 'copy rules', 'safe zone'],
+      keywords: ['medium', 'brief', 'ticket', 'productions', 'library', 'on air', 'afterlife', 'weekly', 'reel', 'portfolio', 'brand kit', 'logo', 'font', 'colour', 'color', 'packshot', 'copy rules', 'safe zone', '3d', 'render', 'cta', 'lower third', 'zip', 'download', 'pantone', 'cmyk', 'brand book'],
       content: [
         { type: 'guide', title: 'Pages', steps: [
           'New ticket — ask for work; it’s created on Monday as you.',
@@ -230,7 +232,7 @@ const CREATIVE_CATEGORY = {
           'On Air — what runs on Meta (live since, ended on, yours first) and on TV (spots, first airing, what’s booked). Rest on a video to play it; click for full size (with safe zones). On “Mine” your own creatives show thumb-stop, hold and CTR for the last 28 days. No money.',
           'TV Library — rest on a commercial’s picture to play it, click to watch it full size.',
           'My reel — everything you delivered lately, by month, with the finals; filter Video / Design or a product.',
-          'Brand kit — logos, fonts, colours (click a colour to copy its code) and packshots per product, plus Captain Caption’s copy rules: exact spellings and house rules. The studio keeps it up to date.',
+          'Brand kit — every logo, 3D render, motion template, background and font from the studio’s Dropbox, with previews. Search (press /), pick a tab, filter by product or file type; click a card to see it full size, tick several for one .zip. Guidelines has the colour codes (HEX / RGB / CMYK / Pantone — click to copy), the typefaces, the logo rules and the brand book’s pages; Copy rules has what Captain Caption checks. The studio adds the Dropbox folders (Manage the kit) and the kit re-reads them every day.',
           'My AfterLife — your own AfterLife page; “Open in a new tab” for the full screen.',
           'Team Weekly — the team’s Sunday deck, to watch: each week has a cover of what the team shipped, past weeks sit in a grid, and “Jump to my slide” / “My slide” opens it on your work.',
         ]},

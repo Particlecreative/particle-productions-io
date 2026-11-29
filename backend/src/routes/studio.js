@@ -90,6 +90,43 @@ router.get('/v/:itemId/:fileId/:variant', async (req, res) => {
   }
 });
 
+// ── Brand kit files (29 Nov 2026) — public by the page's brand token (lib/studio/brandAssets.js) ──────────────────
+router.get('/brand/f/:fileId/:variant', async (req, res) => {
+  const BA = require('../lib/studio/brandAssets');
+  const tok = BA.verifyToken(req.query.bt);
+  if (!tok || !['thumb', 'view', 'download'].includes(req.params.variant)) return res.status(403).end();
+  try {
+    const file = await BA.fileFor(tok.brandId, req.params.fileId);
+    if (!file) return res.status(404).end();
+    if (req.params.variant === 'thumb') {
+      const out = await BA.thumb(file);
+      if (!out) return res.status(404).end();
+      return res.set('Content-Type', out.type).set('Cache-Control', 'private, max-age=86400').send(out.bytes);
+    }
+    await BA.pipe(file, req, res, { download: req.params.variant === 'download' });
+  } catch (e) {
+    console.warn('[brand kit file]', e.message);
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+router.get('/brand/zip/:ticket', async (req, res) => {
+  if (!/^[0-9a-f]{36}$/.test(req.params.ticket)) return res.status(404).end();
+  try { await require('../lib/studio/brandAssets').streamZip(req.params.ticket, req, res); } catch (e) {
+    console.warn('[brand kit zip]', e.message);
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+router.get('/brand/page/:n', async (req, res) => {
+  const BA = require('../lib/studio/brandAssets');
+  const tok = BA.verifyToken(req.query.bt);
+  if (!tok || !/^\d{1,2}$/.test(req.params.n)) return res.status(403).end();
+  try {
+    const p = await BA.page(tok.brandId, req.params.n);
+    if (!p) return res.status(404).end();
+    res.set('Content-Type', p.content_type).set('Cache-Control', 'private, max-age=86400').send(p.bytes);
+  } catch (e) { if (!res.headersSent) res.status(502).end(); }
+});
+
 router.use(verifyJWT);
 router.use((req, res, next) => {
   // Growth reaches only what middleware/auth.js lists for it (dashboard, campaigns, the ticket creator)
@@ -164,6 +201,34 @@ router.put('/brand-kit', async (req, res) => {
   try {
     if ((RANK[req.user?.role] ?? -1) < RANK.Editor) return res.status(403).json({ error: 'The studio (Editors and Admins) keeps the brand kit' });
     res.json(await require('../lib/studio/brandKit').save(req.brandId, req.body?.kit || {}, req.user));
+  } catch (err) { errorJson(res, err); }
+});
+/** Every file under the kit's Dropbox links (classified, product-matched) + the token their previews / downloads use. */
+router.get('/brand-kit/assets', async (req, res) => {
+  try {
+    const kit = await require('../lib/studio/brandKit').get(req.brandId);
+    res.json(await require('../lib/studio/brandAssets').assets(req.brandId, kit.kit.sources, kit.products));
+  } catch (err) { errorJson(res, err); }
+});
+/** Several files at once → a one-off link that streams them as a .zip. */
+router.post('/brand-kit/zip', async (req, res) => {
+  try { res.json(await require('../lib/studio/brandAssets').zipTicket(req.brandId, req.body?.ids, req.body?.name)); } catch (err) { errorJson(res, err); }
+});
+router.post('/brand-kit/reindex', async (req, res) => {
+  try {
+    if ((RANK[req.user?.role] ?? -1) < RANK.Editor) return res.status(403).json({ error: 'The studio (Editors and Admins) keeps the brand kit' });
+    const kit = await require('../lib/studio/brandKit').get(req.brandId);
+    require('../lib/studio/brandAssets').reindex(req.brandId, kit.kit.sources).catch(e => console.warn('[brand kit] reindex', e.message));
+    res.json({ started: true });
+  } catch (err) { errorJson(res, err); }
+});
+const pagesUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 60 } });
+router.put('/brand-kit/pages', pagesUpload.array('pages', 60), async (req, res) => {
+  try {
+    if ((RANK[req.user?.role] ?? -1) < RANK.Editor) return res.status(403).json({ error: 'The studio (Editors and Admins) keeps the brand kit' });
+    const files = (req.files || []).sort((a, b) => a.originalname.localeCompare(b.originalname, undefined, { numeric: true }));
+    const n = await require('../lib/studio/brandAssets').setPages(req.brandId, files.map(f => ({ bytes: f.buffer, type: f.mimetype })));
+    res.json({ pages: n });
   } catch (err) { errorJson(res, err); }
 });
 

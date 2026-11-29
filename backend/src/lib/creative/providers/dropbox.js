@@ -134,8 +134,45 @@ async function sharedFileEntry(url) {
   }];
 }
 
-/** JPEG thumbnail bytes for an image inside a shared link (or a shared file link when relPath is ''). */
-async function thumbnail(url, relPath, { size = 'w640h480' } = {}) {
+/**
+ * Every file under a shared folder link, breadth-first (the brand kit's asset index, 29 Nov 2026).
+ * list_folder can't recurse through a shared link, so each folder is one call (4 at a time). `skipDir(relPath, name)`
+ * prunes folders (After Effects auto-saves, render logs…). → [{ path, name, size, modified, rev, hash }]
+ */
+async function walkSharedFolder(url, { maxDepth = 8, maxFiles = 4000, maxFolders = 600, skipDir = () => false, concurrency = 4 } = {}) {
+  const files = [];
+  const queue = [{ path: '', depth: 0 }];
+  let folders = 0;
+  let truncated = false;
+  const listOne = async ({ path, depth }) => {
+    let res = await rpc('files/list_folder', { path, shared_link: { url }, limit: 1000 }, { timeoutMs: 30000 });
+    const entries = [...(res.entries || [])];
+    while (res.has_more && entries.length < 5000) {
+      res = await rpc('files/list_folder/continue', { cursor: res.cursor }, { timeoutMs: 30000 });
+      entries.push(...(res.entries || []));
+    }
+    for (const e of entries) {
+      const rel = `${path}/${e.name}`;
+      if (e['.tag'] === 'folder') {
+        if (depth + 1 > maxDepth || skipDir(rel, e.name)) continue;
+        if (folders >= maxFolders) { truncated = true; continue; }
+        folders++;
+        queue.push({ path: rel, depth: depth + 1 });
+      } else if (e['.tag'] === 'file') {
+        if (files.length >= maxFiles) { truncated = true; continue; }
+        files.push({ path: rel, name: e.name, size: e.size || 0, modified: e.server_modified || e.client_modified || null, rev: e.rev || null, hash: e.content_hash || null });
+      }
+    }
+  };
+  while (queue.length) {
+    const batch = queue.splice(0, concurrency);
+    await Promise.all(batch.map(listOne));
+  }
+  return { files, folders, truncated };
+}
+
+/** Thumbnail bytes for an image inside a shared link (or a shared file link when relPath is ''). PNG keeps transparency. */
+async function thumbnail(url, relPath, { size = 'w640h480', format = 'jpeg' } = {}) {
   const tk = await token();
   if (!tk) throw Object.assign(new Error('Dropbox is not connected'), { code: 'NO_TOKEN' });
   const resource = { '.tag': 'link', url };
@@ -144,7 +181,7 @@ async function thumbnail(url, relPath, { size = 'w640h480' } = {}) {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${tk}`,
-      'Dropbox-API-Arg': headerJson({ resource, format: 'jpeg', size, mode: 'fitone_bestfit' }),
+      'Dropbox-API-Arg': headerJson({ resource, format, size, mode: 'fitone_bestfit' }),
     },
     signal: AbortSignal.timeout(15000),
   });
@@ -214,4 +251,4 @@ async function health(sampleFolderUrl) {
 // Test hook: inject a token source without the DB-backed drive router
 function _setTokenSource(fn) { tokenFn = fn; rootNs = null; }
 
-module.exports = { listSharedFolder, sharedFileEntry, thumbnail, temporaryLink, sharedLinkFileUrl, mimeOf, health, kindOf, extOf, b64url, unb64url, THUMBABLE, _setTokenSource };
+module.exports = { walkSharedFolder, listSharedFolder, sharedFileEntry, thumbnail, temporaryLink, sharedLinkFileUrl, mimeOf, health, kindOf, extOf, b64url, unb64url, THUMBABLE, _setTokenSource };

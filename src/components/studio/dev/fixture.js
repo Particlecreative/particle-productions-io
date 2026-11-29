@@ -1,3 +1,4 @@
+import { DEMO_GUIDE, DEMO_SOURCES } from '../../brandkit/devFixture';
 // Offline dev data for the Studio (only used by `npm run dev` without VITE_STUDIO_LIVE=1).
 // Synthetic people — the repo is public. Shapes mirror backend/src/lib/studio/data.js.
 const VIDEO_ST = [['Completed', '#037f4c', 'delivered'], ['Approved', '#00c875', 'delivered'], ['Review', '#9cd326', 'review'], ['For Approval', '#cab641', 'review'], ['Fixes Round', '#fdab3d', 'fixes'], ['Working', '#579bfc', 'in_progress'], ['Pending', '#e2445c', 'queued'], ['Ready for Assignment', '#c4c4c4', 'queued'], ['Paused', '#9d99b9', 'paused'], ['Stuck', '#333333', 'stuck']];
@@ -369,16 +370,21 @@ export function fixtureVersions(itemId) {
 export function fixtureBrandKit() {
   let kit = null;
   try { kit = JSON.parse(sessionStorage.getItem('cp_dev_brandkit') || 'null'); } catch { kit = null; }
+  if (kit && !kit.sources) kit.sources = DEMO_SOURCES;
   kit = kit || {
     general: { links: { logos: 'https://www.dropbox.com/scl/fo/demo/Logos', fonts_link: 'https://www.dropbox.com/scl/fo/demo/Fonts', guide: 'https://www.figma.com/design/DEMOdemo1234/Brand-guide' }, fonts: 'Sofia Sans Extra Condensed (titles) · Sofia Sans (text)', colors: [{ name: 'Navy', hex: '#030b2e' }, { name: 'Electric', hex: '#0808f8' }, { name: 'Ice', hex: '#e8ecff' }], notes: 'Logo always on navy or white. Never stretch it.' },
     products: {
       'Face Cream': { links: { packshots: 'https://www.dropbox.com/scl/fo/demo/FaceCream', figma: 'https://www.figma.com/design/DEMOdemo1234/Face-Cream' }, fonts: '', colors: [{ name: 'Jar blue', hex: '#1f3a93' }], notes: 'Use the 2026 jar (silver lid).' },
       NeoRoot: { links: { packshots: 'https://www.dropbox.com/scl/fo/demo/NeoRoot' }, fonts: '', colors: [{ name: 'NeoRoot green', hex: '#1e7a4c' }], notes: '' },
     },
+    sources: DEMO_SOURCES,
   };
+  const guideDefault = !kit.guide;
+  if (guideDefault) kit = { ...kit, guide: DEMO_GUIDE };
   return {
-    kit, updated_by: 'Demo Admin', updated_at: new Date(Date.now() - 2 * 86400000).toISOString(),
-    products: [['Face Cream', '#e2445c'], ['Anti Gray Serum', '#a25ddc'], ['NeoRoot', '#00c875'], ['Gravité', '#579bfc'], ['Hand Cream', '#ff7a00'], ['Shampoo', '#0808f8']].map(([name, color]) => ({ name, color })),
+    kit, guide_default: guideDefault, updated_by: 'Demo Admin', updated_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+    products: [['Face Cream', '#e2445c'], ['Anti Gray Serum', '#a25ddc'], ['NeoRoot', '#00c875'], ['Gravité', '#579bfc'], ['Hand Cream', '#ff7a00'], ['Shampoo', '#0808f8'],
+      ['Neck Cream', '#00a37a'], ['Body Wash', '#1f6feb'], ['Sunscreen', '#ffb000'], ['Face Wash Cleanser', '#00c875'], ['Instant Eye Firming Cream', '#ff7a00']].map(([name, color]) => ({ name, color })),
     copy: {
       terms: [{ text: 'Gravité', brand: 'Particle' }, { text: 'NeoRoot', brand: 'Particle' }, { text: 'Clearstep', brand: 'Clearstep' }, { text: 'particleformen.com', brand: 'Particle' }],
       rules: [{ text: 'Prices end in .99 on Meta, never round numbers.', brand: null }, { text: 'Say “men 45+”, never “old men”.', brand: 'Particle' }, { text: 'One CTA per frame.', brand: null }],
