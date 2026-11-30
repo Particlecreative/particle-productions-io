@@ -22,9 +22,15 @@ function RichTextDisplay({ html, className }) {
 }
 
 // Editable rich text cell for share page edit mode — renders HTML instead of showing raw tags
-function EditableRichText({ html, onChange, className, placeholder }) {
+function EditableRichText({ html, onChange, className, placeholder, autoFocus = false }) {
   const ref = useRef(null);
   const lastHtml = useRef(html);
+
+  useEffect(() => {   // opened by a click on the clean text: caret at the end, ready to type
+    if (!autoFocus || !ref.current) return;
+    ref.current.focus();
+    try { const r = document.createRange(); r.selectNodeContents(ref.current); r.collapse(false); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch { /* old browser */ }
+  }, [autoFocus]);
 
   useEffect(() => {
     if (ref.current && html !== lastHtml.current) {
@@ -55,6 +61,26 @@ function EditableRichText({ html, onChange, className, placeholder }) {
       className={`${className} outline-none min-h-[60px] whitespace-pre-wrap`}
       data-placeholder={placeholder}
     />
+  );
+}
+
+// Edit-enabled links (30 Nov 2026): the text reads clean (reflowed, no stray <br>, no "WE SEE:") like everywhere else,
+// and turns into the editor on click; selecting text to comment on it doesn't open the editor.
+function ClickToEdit({ html, onChange, field, className, placeholder, clamp }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <div onBlur={() => setEditing(false)}>
+        <EditableRichText html={html || ''} onChange={onChange} className={`${className} rounded-lg -mx-1 px-1 bg-white ring-2 ring-indigo-200`} placeholder={placeholder} autoFocus />
+      </div>
+    );
+  }
+  const open = () => { if (!String(window.getSelection?.() || '').trim()) setEditing(true); };
+  return (
+    <div role="button" tabIndex={0} title="Click to edit" onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setEditing(true); } }}
+      className="cursor-text rounded-lg -mx-1 px-1 transition-colors hover:bg-gray-50 hover:ring-1 hover:ring-gray-200">
+      <SceneText html={html} field={field} clamp={clamp} className={`${className} select-text`} empty={<span className="text-gray-300 italic">{placeholder}</span>} />
+    </div>
   );
 }
 
@@ -753,16 +779,16 @@ export default function ScriptSharePage() {
                         {readOnly ? (
                           <SceneText html={scene.what_we_see} field="see" className="text-[14px] leading-relaxed text-gray-800 select-text" empty={<span className="text-gray-300">—</span>} />
                         ) : (
-                          <EditableRichText html={scene.what_we_see || ''} onChange={v => handleCellChange(scene.id, 'what_we_see', v)}
-                            className="w-full text-sm text-gray-700" placeholder="What we see…" />
+                          <ClickToEdit html={scene.what_we_see} field="see" onChange={v => handleCellChange(scene.id, 'what_we_see', v)}
+                            className="w-full text-[14px] leading-relaxed text-gray-800" placeholder="What we see…" />
                         )}
                       </td>
                       <td className="px-3 py-3" onMouseUp={() => handleTextMouseUp(scene.id, 'what_we_hear')}>
                         {readOnly ? (
                           <SceneText html={scene.what_we_hear} field="hear" className="text-[14px] leading-relaxed text-indigo-900/80 select-text" empty={<span className="text-gray-300">—</span>} />
                         ) : (
-                          <EditableRichText html={scene.what_we_hear || ''} onChange={v => handleCellChange(scene.id, 'what_we_hear', v)}
-                            className="w-full text-sm text-indigo-700 italic" placeholder="What we hear…" />
+                          <ClickToEdit html={scene.what_we_hear} field="hear" onChange={v => handleCellChange(scene.id, 'what_we_hear', v)}
+                            className="w-full text-[14px] leading-relaxed text-indigo-900/80" placeholder="What we hear…" />
                         )}
                         {scene.what_we_hear?.trim() && (
                           <button onClick={(e) => { e.stopPropagation(); handlePlayScene(scene.id); }}
@@ -902,12 +928,12 @@ export default function ScriptSharePage() {
               onOpenScene={(i) => { setPresentIndex(i); setPresentMode(true); }}
               onOpenImage={(si, ii) => setLightbox(itemIndex(imageItems, si, ii))}
               renderSee={readOnly ? undefined : (scene) => (
-                <EditableRichText html={scene.what_we_see || ''} onChange={v => handleCellChange(scene.id, 'what_we_see', v)}
-                  className="text-[14px] leading-relaxed text-gray-700 min-h-[48px] rounded-lg -mx-1 px-1 hover:bg-gray-50 focus:bg-gray-50" placeholder="What we see…" />
+                <ClickToEdit html={scene.what_we_see} field="see" clamp={6} onChange={v => handleCellChange(scene.id, 'what_we_see', v)}
+                  className="text-[14px] leading-[1.6] text-gray-700" placeholder="What we see…" />
               )}
               renderHear={readOnly ? undefined : (scene) => (
-                <EditableRichText html={scene.what_we_hear || ''} onChange={v => handleCellChange(scene.id, 'what_we_hear', v)}
-                  className="text-[13.5px] leading-relaxed text-gray-700 min-h-[40px]" placeholder="What we hear…" />
+                <ClickToEdit html={scene.what_we_hear} field="hear" clamp={4} onChange={v => handleCellChange(scene.id, 'what_we_hear', v)}
+                  className="text-[13.5px] leading-[1.55] text-gray-700" placeholder="What we hear…" />
               )}
               renderActions={canComment ? (scene) => {
                 const n = getSceneCommentCount(scene.id);
