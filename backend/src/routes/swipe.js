@@ -148,20 +148,21 @@ router.get('/runs', admin, wrap(async (req, res) => {
 }));
 
 // files
-router.get('/files', admin, wrap(async (req, res) => res.json({ files: (await db.query('SELECT * FROM swipe_files ORDER BY role, year DESC')).rows })));
+router.get('/files', admin, wrap(async (req, res) => res.json({ files: (await db.query(`SELECT * FROM swipe_files ORDER BY (lane <> 'Particle'), lane, role, year DESC`)).rows })));
 router.post('/files', admin, wrap(async (req, res) => {
   const b = req.body || {};
   const key = String(b.file_key || '').match(/figma\.com\/(?:design|file)\/([A-Za-z0-9]+)/)?.[1] || String(b.file_key || '').trim();
   if (!/^[0-9a-zA-Z]{20,64}$/.test(key)) return res.status(400).json({ error: 'Paste a Figma file link or key' });
   if (!['products', 'holidays'].includes(b.role)) return res.status(400).json({ error: 'role is products or holidays' });
-  await db.query(`INSERT INTO swipe_files (file_key, name, role, year, active_from, active_to, rehearsal_target) VALUES ($1, $2, $3, $4, $5, $6, $7)
-    ON CONFLICT (file_key) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role, year = EXCLUDED.year, active_from = EXCLUDED.active_from, active_to = EXCLUDED.active_to, rehearsal_target = EXCLUDED.rehearsal_target`,
-  [key, b.name || null, b.role, Number(b.year) || null, b.active_from || null, b.active_to || null, !!b.rehearsal_target]);
-  res.json({ files: (await db.query('SELECT * FROM swipe_files ORDER BY role, year DESC')).rows });
+  const lane = ['Particle', 'GT', 'SFY', 'WAC'].includes(b.lane) ? b.lane : 'Particle';
+  await db.query(`INSERT INTO swipe_files (file_key, name, role, year, active_from, active_to, rehearsal_target, lane) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    ON CONFLICT (file_key) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role, year = EXCLUDED.year, active_from = EXCLUDED.active_from, active_to = EXCLUDED.active_to, rehearsal_target = EXCLUDED.rehearsal_target, lane = EXCLUDED.lane`,
+  [key, b.name || null, b.role, Number(b.year) || null, b.active_from || null, b.active_to || null, !!b.rehearsal_target, lane]);
+  res.json({ files: (await db.query(`SELECT * FROM swipe_files ORDER BY (lane <> 'Particle'), lane, role, year DESC`)).rows });
 }));
 router.delete('/files/:key', admin, wrap(async (req, res) => {
   await db.query('DELETE FROM swipe_files WHERE file_key = $1', [req.params.key]);
-  res.json({ files: (await db.query('SELECT * FROM swipe_files ORDER BY role, year DESC')).rows });
+  res.json({ files: (await db.query(`SELECT * FROM swipe_files ORDER BY (lane <> 'Particle'), lane, role, year DESC`)).rows });
 }));
 
 // aliases — admin edits are locked against the learner

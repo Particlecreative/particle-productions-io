@@ -72,7 +72,7 @@ export default function Tickets({ overview }) {
             return (
               <button key={t.id} type="button" role="listitem" className="sw-row" style={{ viewTransitionName: `sw-t-${t.id}` }}
                 onClick={() => go(`/swipe/t/${t.id}`, { state: { row: t } })}>
-                <div className="sw-row-title" title={t.name}>{(t.products || []).join(' + ') || '—'} · {d?.parts?.concept || d?.concept || t.name}</div>
+                <div className="sw-row-title" title={t.name}>{t.lane && t.lane !== 'Particle' && <span className="sw-chip mr-2 align-middle">{t.lane}</span>}{(t.products || []).join(' + ') || '—'} · {d?.parts?.concept || d?.concept || t.name}</div>
                 <div className="sw-row-meta">{d?.parts?.creator && d.parts.creator !== 'SWIPE' ? d.parts.creator : '—'} · {d?.variants || t.versions || 1} cop{(d?.variants || t.versions || 1) === 1 ? 'y' : 'ies'}</div>
                 <div className="sw-row-dest flex items-center gap-1"><ArrowRight size={12} className="flex-none" /> {destLine(d)}</div>
                 <div className={`sw-conf ${low ? 'low' : ''}`}>{d?.route && !d.route.inbox ? `${Math.round(conf * 100)}%` : <span className="inline-flex items-center gap-1"><AlertTriangle size={12} /> check</span>}</div>

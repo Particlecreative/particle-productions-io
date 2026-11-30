@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS swipe_files (
   last_modified     TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE swipe_files ADD COLUMN IF NOT EXISTS lane TEXT NOT NULL DEFAULT 'Particle';  -- Particle | GT | SFY | WAC
 CREATE TABLE IF NOT EXISTS swipe_crawls (
   version      SERIAL PRIMARY KEY,
   status       TEXT NOT NULL DEFAULT 'running',     -- running | done | failed
@@ -174,9 +175,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS swipe_jobs_dedupe ON swipe_jobs (dedupe_key) W
 `;
 
 // The two 2026 MEDIA files the audit read (30 Nov 2026). More are registered in the backpanel (Files & routing).
+// The lane files (Tomer, 30 Nov 2026) share one layout: 🧴 PRODUCTS › ↪ product pages; seasonal ads sit on the product page.
 const SEED_FILES = [
-  { file_key: 'LKvGdgYJ7LT5UHqa69i6Uy', name: 'MEDIA-Products-2026', role: 'products', year: 2026 },
-  { file_key: 'yr9hN9LC0enNvAYEktPk2L', name: 'MEDIA-Holidays-2026', role: 'holidays', year: 2026 },
+  { file_key: 'LKvGdgYJ7LT5UHqa69i6Uy', name: 'MEDIA-Products-2026', role: 'products', year: 2026, lane: 'Particle' },
+  { file_key: 'yr9hN9LC0enNvAYEktPk2L', name: 'MEDIA-Holidays-2026', role: 'holidays', year: 2026, lane: 'Particle' },
+  { file_key: 'gUM75a0bdBgJDc76oSbevm', name: 'MEDIA-GT-2026', role: 'products', year: 2026, lane: 'GT' },
+  { file_key: 'REyFvzgAK3tEAtFnD1tjWH', name: 'SCIENCE4U-2026', role: 'products', year: 2026, lane: 'SFY' },
+  { file_key: 'ccS9qNHa6I7pJ8ep3FEZGU', name: 'WE-ARE-COLOGNES-2026', role: 'products', year: 2026, lane: 'WAC' },
 ];
 
 let ready = null;
@@ -185,7 +190,7 @@ function ensure() {
     ready = (async () => {
       await db.query(SQL);
       for (const f of SEED_FILES) {
-        await db.query('INSERT INTO swipe_files (file_key, name, role, year) VALUES ($1, $2, $3, $4) ON CONFLICT (file_key) DO NOTHING', [f.file_key, f.name, f.role, f.year]);
+        await db.query('INSERT INTO swipe_files (file_key, name, role, year, lane) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (file_key) DO NOTHING', [f.file_key, f.name, f.role, f.year, f.lane]);
       }
       await db.query(`INSERT INTO swipe_settings (id, config) VALUES (1, '{}'::jsonb) ON CONFLICT (id) DO NOTHING`);
     })().catch((e) => { ready = null; throw e; });

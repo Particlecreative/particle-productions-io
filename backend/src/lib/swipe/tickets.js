@@ -55,6 +55,7 @@ function shape(item, cols) {
   const figmaUrl = (() => { const raw = v('figma'); try { return JSON.parse(raw?.value || '{}').url || null; } catch { return raw?.text || null; } })();
   return {
     id: String(item.id), name: G.clean(item.name), url: item.url, group: item.group?.title || null, created_at: item.created_at,
+    lane: G.laneOfTitle(item.name),
     status: t('status') || null,
     products: list(t('product')), campaigns: list(t('campaign')), holiday: holiday && !/^(none|-)$/i.test(holiday) ? holiday : null,
     platform: t('platform') || null, brand: t('brand') || null, department: t('department') || null,
@@ -115,7 +116,7 @@ async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
   cfg = cfg || await getConfig();
   model = model || await structure.latest();
   tabs = tabs || await tables();
-  const files = model.files.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, pages: f.pages }));
+  const files = model.files.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, lane: f.lane || 'Particle', pages: f.pages }));
   let route = routeTicket(ticket, { files, aliases: tabs.aliases, rules: tabs.rules, min: cfg.confidence_min });
   const ov = await override(ticket.id);
   if (ov?.after?.page_id) {
@@ -132,13 +133,14 @@ async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
   const pg = await structure.page(route.file_key, route.page_id);
   if (!pg) return out;
   const role = files.find(f => f.file_key === route.file_key)?.role;
+  const fileLane = files.find(f => f.file_key === route.file_key)?.lane || 'Particle';
   const grid = { padding: pg.grid?.padding ?? cfg.grid.padding, pitch: pg.grid?.pitch ?? cfg.grid.pitch, rowGap: cfg.grid.rowGap };
   const sized = sectionLayout(variants, cfg.sizes, grid);
   const { rows: [prev] } = await db.query('SELECT * FROM swipe_placements WHERE monday_item_id = $1 AND mode = $2 AND file_key = $3', [ticket.id, cfg.mode, route.file_key]);
   const slot = ov?.after?.slot && ov.after.page_id === route.page_id
     ? { ...ov.after.slot, w: sized.width, h: sized.height, reason: `Placed by ${ov.by_user || 'an admin'}` }
     : nextSlot(pg.nodes || [], { w: sized.width, h: sized.height }, { existing: prev?.page_id === route.page_id ? prev.bounds : null });
-  const parts = sectionParts(ticket, { ...pg, role }, { creators: tabs.creators, fallback: cfg.creator_fallback, aliases: tabs.aliases });
+  const parts = { ...sectionParts(ticket, { ...pg, role }, { creators: tabs.creators, fallback: cfg.creator_fallback, aliases: tabs.aliases }), lane: fileLane !== 'Particle' ? fileLane : null };
   const style = { channelCase: pg.grammar?.channel_case, frameCreator: pg.grammar?.frame_creator, sep: pg.grammar?.sep, vPad: pg.grammar?.v_pad };
   const section = G.formatSection(parts, style);
   const frames = sized.frames.map(f => ({ ...f, name: G.formatFrame(parts, f.w, f.h, f.v, style) }));

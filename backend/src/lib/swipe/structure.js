@@ -161,7 +161,7 @@ async function crawl({ by = 'nightly' } = {}) {
   const { getConfig } = require('./config');
   const cfg = await getConfig();
   const R = reader();
-  const { rows: files } = await db.query(`SELECT * FROM swipe_files WHERE (active_to IS NULL OR active_to >= CURRENT_DATE) ORDER BY role, year DESC`);
+  const { rows: files } = await db.query(`SELECT * FROM swipe_files WHERE (active_to IS NULL OR active_to >= CURRENT_DATE) ORDER BY (lane <> 'Particle'), lane, role, year DESC`);
   const { rows: [crawlRow] } = await db.query('INSERT INTO swipe_crawls (started_by) VALUES ($1) RETURNING version', [by]);
   const version = crawlRow.version;
   const known = await knownCreators();
@@ -213,7 +213,7 @@ async function crawl({ by = 'nightly' } = {}) {
 async function latest({ withNodes = false } = {}) {
   await ensure();
   const { rows: [c] } = await db.query(`SELECT * FROM swipe_crawls WHERE status = 'done' ORDER BY version DESC LIMIT 1`);
-  const { rows: files } = await db.query('SELECT * FROM swipe_files ORDER BY role, year DESC');
+  const { rows: files } = await db.query(`SELECT * FROM swipe_files ORDER BY (lane <> 'Particle'), lane, role, year DESC`);
   if (!c) return { version: null, crawl: null, files: files.map(f => ({ ...f, pages: [] })) };
   const { rows: pages } = await db.query(
     `SELECT file_key, page_id, page_name, label, grp, position, grid, grammar, sections${withNodes ? ', nodes' : ''} FROM swipe_structure WHERE version = $1 ORDER BY file_key, position`, [c.version]);

@@ -198,3 +198,52 @@ test('settings: the mode can’t be changed through a settings save; access leve
   assert.equal(mayUse({ role: 'Editor' }, { access: 'editor' }), true);
   assert.equal(mayUse({ role: 'Accounting' }, { access: 'everyone' }), false);
 });
+
+// ── lanes (Tomer, 30 Nov 2026: the GT, SCIENCE4U and WE-ARE-COLOGNES files) ──
+test('lane sections: the lane (and an AI tool) after the channel aren’t the concept', () => {
+  const a = G.parseSection('Gravité | Meta | WAC | TOP 5 LADY-KILLER COLOGNES FOR MEN | NATALIE');
+  assert.equal(a.lane, 'WAC'); assert.equal(a.concept, 'TOP 5 LADY-KILLER COLOGNES FOR MEN'); assert.equal(a.creator, 'NATALIE');
+  const b = G.parseSection('Gravité | Meta | ChatGPT | WAC | Make Her Lean In | Kerry');
+  assert.equal(b.tool, 'ChatGPT'); assert.equal(b.lane, 'WAC'); assert.equal(b.concept, 'Make Her Lean In');
+  assert.equal(G.parseSection('Gravité | Meta | WAC | Over 35? It&#39;s Time to Retire the Cologne | DAN').concept, 'Over 35? It\'s Time to Retire the Cologne');
+  assert.equal(G.formatSection({ product: 'Gravité', channel: 'Meta', lane: 'WAC', concept: 'Make Her Lean In', creator: 'Kerry' }), 'Gravité | Meta | WAC | Make Her Lean In | Kerry');
+  assert.equal(G.formatSection({ product: 'Face Cream', channel: 'Meta', lane: 'Particle', concept: 'X', creator: 'DAN' }), 'Face Cream | Meta | X | DAN');
+  assert.equal(G.laneOfTitle('Gravité | WAC | Meta | Make Her Lean In'), 'WAC');
+  assert.equal(G.laneOfTitle('Neck Cream | Science For You | Meta | Tech neck'), 'SFY');
+  assert.equal(G.laneOfTitle('Face Cream | Meta | GTX Hero'), 'Particle');   // "GT" only as a whole part
+  assert.equal(G.conceptFromTitle('Gravité | WAC | Meta | Claude | Make Her Lean In', { product: 'Gravité' }), 'Make Her Lean In');
+});
+
+test('routing by lane: a lane ticket goes to its lane’s file; seasonal lane ads stay on the product page', () => {
+  const lanes = [...FILES.map(f => ({ ...f, lane: 'Particle' })),
+    { file_key: 'W', name: 'WE-ARE-COLOGNES-2026', role: 'products', lane: 'WAC', pages: [{ page_id: '3001:99', label: 'Gravité', group: '🧴 PRODUCTS' }] },
+    { file_key: 'S', name: 'SCIENCE4U-2026', role: 'products', lane: 'SFY', pages: [{ page_id: '3001:285', label: 'Neck Cream', group: '🧴 PRODUCTS' }] }];
+  const t = (over) => ({ id: '1', products: [], campaigns: [], holiday: null, brand: 'Particle', ...over });
+  const wac = routeTicket(t({ name: 'Gravité | WAC | Meta | Make Her Lean In', products: ['Gravite'] }), { files: lanes, aliases: ALIASES });
+  assert.equal(wac.file_key, 'W'); assert.equal(wac.page_label, 'Gravité'); assert.equal(wac.lane, 'WAC');
+  // a WAC Christmas ad: WAC has no Holidays file, so it lands on WAC › Gravité
+  const xmas = routeTicket(t({ name: 'Gravité | WAC | Meta | The 5 Colognes Men Want This Christmas', products: ['Gravité'] }), { files: lanes, aliases: ALIASES });
+  assert.equal(xmas.file_key, 'W'); assert.equal(xmas.rule, 5);
+  // Particle tickets still go to the Particle files
+  assert.equal(routeTicket(t({ name: 'Gravité | Meta | Gold', products: ['Gravité'] }), { files: lanes, aliases: ALIASES }).file_key, 'P');
+  // a lane with no file registered → Inbox, saying so
+  const gt = routeTicket(t({ name: 'Face Cream | GT | Meta | Top 5', products: ['Face Cream'] }), { files: lanes, aliases: ALIASES });
+  assert.equal(gt.inbox, true); assert.match(gt.reason, /GT lane/);
+  // a product the lane file doesn't have → Inbox in that file
+  const miss = routeTicket(t({ name: 'Face Cream | SFY | Meta | Article', products: ['Face Cream'] }), { files: lanes, aliases: ALIASES });
+  assert.equal(miss.inbox, true); assert.equal(miss.file_key, 'S');
+});
+
+test('placement on lane pages: month headers side by side → after the newest section under the rightmost header', () => {
+  const page = [
+    { id: '7367:47', type: 'FRAME', name: '3', x: 10574, y: 0, w: 18300, h: 572 },
+    { id: '11127:2', type: 'FRAME', name: '4', x: 29374, y: 0, w: 40901, h: 572 },
+    { id: '11048:498', type: 'SECTION', name: 'G | Meta | WAC | A | N', x: 10574, y: 1050, w: 18300, h: 3122 },
+    { id: '11127:4', type: 'SECTION', name: 'G | Meta | WAC | B | D', x: 29374, y: 1050, w: 6600, h: 3122 },
+    { id: '11226:2', type: 'SECTION', name: 'G | Meta | WAC | C | K', x: 63709, y: 1050, w: 5300, h: 3100 },
+    { id: '11048:1086', type: 'FRAME', name: 'Frame 15', x: 9374, y: 1050, w: 1016, h: 2445 },
+  ];
+  const s = P.nextSlot(page, { w: 4000, h: 4550 });
+  assert.equal(s.y, 1050); assert.equal(s.x, 63709 + 5300 + 500);
+  assert.match(s.reason, /“4”/);
+});

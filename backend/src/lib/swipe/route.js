@@ -5,7 +5,7 @@
  * Swipe never creates a page by itself: no confident page → the Inbox, and an admin decides.
  * Ticket text is data: it can only match against pages that exist and rules an admin wrote.
  */
-const { fold } = require('./grammar');
+const { fold, laneOfTitle } = require('./grammar');
 
 // Sales and holidays → words that find the event's page in the Holidays file
 const EVENTS = [
@@ -74,17 +74,21 @@ function matchesRule(rule, ticket) {
  * → { rule, file_key, file_name, page_id, page_label, group, confidence, reason, inbox }
  */
 function routeTicket(ticket, { files = [], aliases = [], rules = [], min = 0.8 } = {}) {
-  const products = files.filter(f => f.role === 'products');
-  const holidays = files.filter(f => f.role === 'holidays');
+  // the lane picks the set of files: Particle → MEDIA-Products / MEDIA-Holidays, GT / SFY / WAC → that lane's MEDIA file
+  const lane = ticket.lane || laneOfTitle(ticket.name);
+  const mine = files.filter(f => (f.lane || 'Particle') === lane);
+  const products = mine.filter(f => f.role === 'products');
+  const holidays = mine.filter(f => f.role === 'holidays');
   const P = products[0] || null;
   const H = holidays[0] || null;
   const out = (rule, file, page, confidence, reason) => ({
     rule, file_key: file?.file_key || null, file_name: file?.name || null, page_id: page?.page_id || null, page_label: page?.label || null,
-    group: page?.group || null, confidence, reason, inbox: !page,
+    group: page?.group || null, confidence, reason, inbox: !page, lane,
   });
   const inbox = (file, reason, rule = 6) => out(rule, file, null, 0, reason);
 
   if (ticket.brand && fold(ticket.brand) !== 'particle') return inbox(P, `${ticket.brand} isn't in the MEDIA files — Swipe places Particle ads for now`);
+  if (!P && !H) return inbox(null, `No MEDIA file is registered for the ${lane} lane yet`);
 
   // 1 · pinned rules, in priority order
   for (const r of [...rules].sort((a, b) => (b.pinned - a.pinned) || (a.priority - b.priority))) {
@@ -96,7 +100,7 @@ function routeTicket(ticket, { files = [], aliases = [], rules = [], min = 0.8 }
 
   // 2 · sale or holiday → the event's page in the Holidays file
   const ev = eventOf(ticket);
-  if (ev) {
+  if (ev && H) {
     const pages = H?.pages || [];
     const page = pages.find(p => ev.words.some(w => has(p.label, w)) || has(p.label, ev.key));
     if (page) return out(2, H, page, 0.96, `Sale / holiday: “${ev.from}”`);

@@ -77,7 +77,8 @@ function nextSlot(nodes, size, { existing = null } = {}) {
   if (existing && existing.w != null) return { x: existing.x, y: existing.y, w: size.w, h: size.h, reason: 'rebuild', row: null };
   const m = measure(nodes);
   const sections = nodes.filter(n => n.type === 'SECTION');
-  const bands = nodes.filter(isBand).sort((a, b) => a.y - b.y);
+  // lowest band row first, then the rightmost header in it (lane files put month headers side by side)
+  const bands = nodes.filter(isBand).sort((a, b) => (Math.round(a.y / 50) - Math.round(b.y / 50)) || (a.x - b.x));
 
   const finish = (start, why, row = null) => {
     const slot = { x: Math.round(start.x), y: Math.round(start.y), w: size.w, h: size.h };

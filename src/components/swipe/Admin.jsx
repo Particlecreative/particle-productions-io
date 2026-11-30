@@ -134,7 +134,7 @@ function FilesSection({ notify }) {
   const [rules, setRules] = useState([]);
   const [pages, setPages] = useState([]);
   const [inbox, setInbox] = useState(null);
-  const [nf, setNf] = useState({ file_key: '', role: 'products', year: new Date().getFullYear() + 1, active_from: '' });
+  const [nf, setNf] = useState({ file_key: '', role: 'products', lane: 'Particle', year: new Date().getFullYear() + 1, active_from: '' });
   const [nr, setNr] = useState({ kind: 'product', value: '', target: '', note: '' });
   useEffect(() => {
     swipeApi.files().then(r => setFiles(r.files)).catch(e => notify(e.message, true));
@@ -155,17 +155,18 @@ function FilesSection({ notify }) {
   };
   return (
     <>
-      <Panel title="Registered files" note="New year, new file: register MEDIA-Products-2027 here with the date it takes over. The learner crawls it at night.">
+      <Panel title="Registered files" note="One set per lane: Particle (Products + Holidays), GT, SFY and WAC. A ticket goes to its lane’s file — the lane comes from the ticket name (“Gravité | WAC | Meta | …”). New year, new file: register the 2027 files with the date they take over.">
         {!files ? <Loader2 className="animate-spin" size={16} /> : (
-          <table className="sw-table-list"><thead><tr><th>File</th><th>Holds</th><th>Year</th><th>From</th><th>Last change in Figma</th><th /></tr></thead>
+          <table className="sw-table-list"><thead><tr><th>File</th><th>Lane</th><th>Holds</th><th>Year</th><th>From</th><th>Last change in Figma</th><th /></tr></thead>
             <tbody>{files.map(f => (
               <tr key={f.file_key}><td><a href={`https://www.figma.com/design/${f.file_key}/`} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{f.name || f.file_key}</a>{f.rehearsal_target ? <span className="sw-chip ml-2">dress rehearsal</span> : null}</td>
-                <td>{f.role === 'products' ? 'Products' : 'Holidays & sales'}</td><td>{f.year || '—'}</td><td>{f.active_from || '—'}</td><td>{fmt(f.last_modified)}</td>
+                <td>{f.lane || 'Particle'}</td><td>{f.role === 'products' ? 'Products' : 'Holidays & sales'}</td><td>{f.year || '—'}</td><td>{f.active_from || '—'}</td><td>{fmt(f.last_modified)}</td>
                 <td><button type="button" className="sw-btn ghost small" title="Unregister" onClick={async () => { if (window.confirm(`Stop reading ${f.name || f.file_key}?`)) { try { setFiles((await swipeApi.deleteFile(f.file_key)).files); } catch (e) { notify(e.message, true); } } }}><Trash2 size={12} /></button></td></tr>
             ))}</tbody></table>
         )}
         <div className="flex flex-wrap items-end gap-2">
           <input className="sw-input flex-1 min-w-[240px]" placeholder="Figma file link" value={nf.file_key} onChange={e => setNf({ ...nf, file_key: e.target.value })} />
+          <select className="sw-input" value={nf.lane} onChange={e => setNf({ ...nf, lane: e.target.value })} aria-label="Lane">{['Particle', 'GT', 'SFY', 'WAC'].map(l => <option key={l}>{l}</option>)}</select>
           <select className="sw-input" value={nf.role} onChange={e => setNf({ ...nf, role: e.target.value })}><option value="products">Products</option><option value="holidays">Holidays & sales</option></select>
           <input className="sw-input w-24" type="number" value={nf.year} onChange={e => setNf({ ...nf, year: e.target.value })} aria-label="Year" />
           <input className="sw-input" type="date" value={nf.active_from} onChange={e => setNf({ ...nf, active_from: e.target.value })} aria-label="Takes over on" />
@@ -173,7 +174,7 @@ function FilesSection({ notify }) {
         </div>
       </Panel>
 
-      <Panel title="Routing rules" note="Swipe decides in this order: your pinned rules, then sale / holiday, bundle, several products, one product — else the Swipe Inbox.">
+      <Panel title="Routing rules" note="Swipe decides in this order: the lane (from the ticket name) picks the file set, then your pinned rules, sale / holiday (Particle’s Holidays file), bundle, several products, one product — else the Swipe Inbox.">
         <ol className="flex flex-col gap-1.5">
           {rules.map((r, i) => (
             <li key={r.id} className="flex items-center gap-2 text-[13px] px-3 py-2 rounded-lg" style={{ background: 'var(--sw-card)' }}>

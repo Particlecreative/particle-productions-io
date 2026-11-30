@@ -14,6 +14,15 @@ const CHANNEL_RE = new RegExp(`^(?:${CHANNELS.join('|')})$`, 'i');
 // words that are never a creator even when they sit last ("… | Meta", "… | V2")
 const NOT_CREATOR = /^(?:v\d+|static|gif|video|draft|final|copy|test|new|old|meta|google|ads?)$/i;
 
+// Particle's lanes (same as the Captain's / Medium's lane registry). A lane ticket goes to that lane's MEDIA file and its
+// sections carry the lane after the channel: "Gravité | Meta | WAC | Concept | DAN". Particle is the default (no part).
+const LANES = [
+  { name: 'SFY', match: ['sfy', 'science for you', 'scienceforyou', 'science4u', 'science 4 u', 'science4you'] },
+  { name: 'GT', match: ['gt', 'gentleman today', 'gentlemantoday'] },
+  { name: 'WAC', match: ['wac', 'we are colognes', 'wearecolognes'] },
+];
+const TOOL_RE = /^(?:claude|chatgpt|gpt|adge|upspring|motion|higgsfield|midjourney|arcads|ai|gemini|nano banana)$/i;
+
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const splitParts = (name) => clean(name).split(/\s*\|\s*/).map(clean).filter(Boolean);
 const unescape = (s) => String(s ?? '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -21,6 +30,17 @@ const unescape = (s) => String(s ?? '').replace(/&amp;/g, '&').replace(/&lt;/g, 
 /** Fold case, accents and ™/® so "Gravite", "GRAVITÉ" and "Gravité" meet. */
 function fold(s) {
   return clean(unescape(s)).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[™®©]/g, '').replace(/[’']/g, "'").toLowerCase().trim();
+}
+
+/** The lane a name part means ("WAC", "We Are Colognes" → 'WAC'), or null. */
+function laneOf(part) {
+  const f = fold(part).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return LANES.find(l => l.match.includes(f))?.name || null;
+}
+/** A ticket title's lane: a whole " | " part that names one (CP and Medium write it there). Default Particle. */
+function laneOfTitle(title) {
+  for (const p of splitParts(title)) { const l = laneOf(p); if (l) return l; }
+  return 'Particle';
 }
 
 /** Does this part look like a person's name tag (DAN, NATALIE, Kerry)? */
@@ -38,7 +58,7 @@ function looksLikeCreator(part, known = []) {
 function parseSection(name, { known = [] } = {}) {
   const raw = clean(unescape(name));
   const parts = splitParts(raw);
-  const out = { raw, parts, product: null, campaign: null, channel: null, concept: null, creator: null, shape: 'free', ok: false };
+  const out = { raw, parts, product: null, campaign: null, channel: null, lane: null, tool: null, concept: null, creator: null, shape: 'free', ok: false };
   if (parts.length < 3) return out;
   const ch = parts.findIndex((p, i) => i > 0 && CHANNEL_RE.test(p));
   if (ch < 1) return out;
@@ -46,6 +66,11 @@ function parseSection(name, { known = [] } = {}) {
   out.channel = parts[ch];
   if (ch >= 2) { out.campaign = parts.slice(1, ch).join(' | '); out.shape = 'campaign'; } else out.shape = 'evergreen';
   let rest = parts.slice(ch + 1);
+  // lane and AI-tool parts right after the channel ("Meta | ChatGPT | WAC | …") aren't the concept
+  while (rest.length > 1 && (laneOf(rest[0]) || TOOL_RE.test(rest[0]))) {
+    const head = rest.shift();
+    if (laneOf(head)) out.lane = laneOf(head); else out.tool = head;
+  }
   if (rest.length >= 2 && looksLikeCreator(rest[rest.length - 1], known)) out.creator = rest.pop();
   out.concept = rest.join(' | ') || null;
   out.ok = !!out.concept;
@@ -72,7 +97,7 @@ function conceptFromTitle(title, { product = null, campaign = null, channel = nu
     if (product && f === fold(product)) return false;
     if (campaign && f === fold(campaign)) return false;
     if (channel && f === fold(channel)) return false;
-    return !CHANNEL_RE.test(p) && !TOOL_TOKENS.test(p);
+    return !CHANNEL_RE.test(p) && !TOOL_TOKENS.test(p) && !laneOf(p);
   });
   const last = parts.length ? parts[parts.length - 1] : clean(title);
   const tidy = clean(last
@@ -92,9 +117,10 @@ const namePart = (s) => clean(String(s ?? '').replace(/\|/g, '/').replace(/[\r\n
  * A section name in the page's own style.
  * style: { channelCase: 'Meta'|'META'|'meta' } (learned per page)
  */
-function formatSection({ product, campaign = null, channel = 'Meta', concept, creator }, style = {}) {
+function formatSection({ product, campaign = null, channel = 'Meta', lane = null, concept, creator }, style = {}) {
   const ch = style.channelCase === 'upper' ? String(channel).toUpperCase() : style.channelCase === 'lower' ? String(channel).toLowerCase() : channel;
-  return [product, campaign, ch, concept, creator].filter(Boolean).map(namePart).join(' | ');
+  const ln = lane && lane !== 'Particle' ? lane : null;
+  return [product, campaign, ch, ln, concept, creator].filter(Boolean).map(namePart).join(' | ');
 }
 
 /**
@@ -125,4 +151,4 @@ function idKey(id) {
   return m ? Number(m[1]) * 1e7 + Number(m[2]) : 0;
 }
 
-module.exports = { CHANNELS, fold, clean, unescape, splitParts, parseSection, parseFrame, conceptFromTitle, formatSection, formatFrame, creatorTag, looksLikeCreator, idKey, namePart };
+module.exports = { CHANNELS, LANES, laneOf, laneOfTitle, fold, clean, unescape, splitParts, parseSection, parseFrame, conceptFromTitle, formatSection, formatFrame, creatorTag, looksLikeCreator, idKey, namePart };

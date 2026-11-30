@@ -26,6 +26,13 @@ const PAGES = {
     { id: '3:1', type: 'FRAME', name: '11', x: 0, y: 0, w: 30000, h: 572, band: true },
     ...row(1072, [['3:10', 'Neck Cream | Meta | Tech Neck Chart | SAM', 4000], ['3:44', 'Neck Cream | Meta | Model + Slogan | ALEX', 2700]]),
   ] },
+  '3001:99': { label: 'Gravité', group: '🧴 PRODUCTS', nodes: [
+    { id: '7367:47', type: 'FRAME', name: '3', x: 0, y: 0, w: 18300, h: 572, band: true },
+    { id: '11127:2', type: 'FRAME', name: '4', x: 18800, y: 0, w: 30000, h: 572, band: true },
+    { id: '11048:498', type: 'SECTION', name: 'Gravité | Meta | WAC | Top 5 Date-Night Colognes | ALEX', x: 0, y: 1050, w: 18300, h: 3100 },
+    { id: '11127:4', type: 'SECTION', name: 'Gravité | Meta | WAC | Retire Your College Cologne | SAM', x: 18800, y: 1050, w: 6600, h: 3100 },
+    { id: '11226:2', type: 'SECTION', name: 'Gravité | Meta | WAC | Five Bottles One Choice | Rae', x: 25900, y: 1050, w: 5300, h: 3100 },
+  ] },
   '9:1': { label: 'BFCM SALE', group: null, nodes: [
     { id: '9:2', type: 'FRAME', name: '11', x: 0, y: 0, w: 30000, h: 572, band: true },
     ...row(1072, [['9:20', 'Neck Cream | Black Friday 2026 | Meta | Extra 25 | ALEX', 4000], ['9:31', 'Gravité | Black Friday 2026 | Meta | Sale Hero Gold | SAM', 4000], ['9:47', 'Face Cream | Black Friday 2026 | Meta | Receipt Offer | Rae', 2700]]),
@@ -38,6 +45,10 @@ const FILES = [
     { page_id: '242:48', label: 'Gravité', group: '🧴 Single Products', sections: 31 },
     { page_id: '1:23', label: 'NeoRoot', group: '🧴 Single Products', sections: 22 },
     { page_id: '7353:1285', label: 'Multiple Products', group: '📦 Bundles', sections: 9 },
+  ] },
+  { file_key: 'FAKEWAC000000000000000', name: 'WE-ARE-COLOGNES-2026', role: 'products', lane: 'WAC', year: 2026, pages: [
+    { page_id: '3001:99', label: 'Gravité', group: '🧴 PRODUCTS', sections: 3 },
+    { page_id: '3001:285', label: 'Neck Cream', group: '🧴 PRODUCTS', sections: 4 },
   ] },
   { file_key: 'FAKEHOLIDAYS0000000000', name: 'MEDIA-Holidays-2026', role: 'holidays', year: 2026, pages: [
     { page_id: '9:1', label: 'BFCM SALE', group: null, sections: 3 },
@@ -54,10 +65,12 @@ function layout(variants) {
 const TICKETS = [
   { id: '19000000001', name: 'Face Cream | Meta | Claude | Crow’s Feet Funnel Static', products: ['Face Cream'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['11'], names: ['Alex Rivers'] }, requested_by: ['Jordan Lee'], versions: 3, status: 'Ready for Assignment', deadline: '2026-12-04', page: '1:6', file: 0, confidence: 0.98, rule: 5, reason: 'Product “Face Cream” → alias', concept: 'Crow’s Feet Funnel', creator: 'ALEX', arch: ['before_after', 'Before & after'],
     supporting: 'V1: Most face creams do nothing.\nV2: Your crow’s feet called. They’re leaving.\nV3: 8 minutes a day. 30 days. Look.', briefText: 'Static for Meta, 3 copy versions. Use the before & after split from the reference, warm light, product bottom right. Sizes 1x1, 4x5, 9x16.' },
-  { id: '19000000002', name: 'Neck Cream | Black Friday 2026 | Meta | Extra 25', products: ['Neck Cream'], campaigns: ['Black Friday 2026'], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: [], names: [] }, requested_by: ['Jordan Lee'], versions: 2, status: 'Ready for Assignment', deadline: '2026-12-01', page: '9:1', file: 1, confidence: 0.96, rule: 2, reason: 'Sale / holiday: “Black Friday 2026”', concept: 'Extra 25', creator: 'SWIPE', campaign: 'Black Friday 2026', arch: ['sale_hero', 'Sale hero'],
+  { id: '19000000002', name: 'Neck Cream | Black Friday 2026 | Meta | Extra 25', products: ['Neck Cream'], campaigns: ['Black Friday 2026'], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: [], names: [] }, requested_by: ['Jordan Lee'], versions: 2, status: 'Ready for Assignment', deadline: '2026-12-01', page: '9:1', file: 2, confidence: 0.96, rule: 2, reason: 'Sale / holiday: “Black Friday 2026”', concept: 'Extra 25', creator: 'SWIPE', campaign: 'Black Friday 2026', arch: ['sale_hero', 'Sale hero'],
     supporting: 'V1: Extra 25% off — today only\nV2: The neck cream everyone’s gifting. Extra 25% off.', briefText: 'BFCM sale static, gold accents, extra 25% off on top of the bundle price.' },
   { id: '19000000003', name: 'Recovery Gel | Meta | Gym Bag Hero', products: ['Recovery Gel'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['12'], names: ['Rae Morgan'] }, requested_by: ['Sam Cole'], versions: 4, status: 'Pending', deadline: null, page: null, file: 0, confidence: 0, rule: 6, reason: 'No page for “Recovery Gel” in MEDIA-Products-2026', concept: 'Gym Bag Hero', creator: 'Rae',
     supporting: '', briefText: 'Product hero in a gym bag, 4 hooks.' },
+  { id: '19000000005', name: 'Gravité | WAC | Meta | Claude | Make Her Lean In', lane: 'WAC', products: ['Gravité'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['13'], names: ['Sam Cole'] }, requested_by: ['Jordan Lee'], versions: 2, status: 'Ready for Assignment', deadline: '2026-12-05', page: '3001:99', file: 1, confidence: 0.98, rule: 5, reason: 'WAC lane · product “Gravité” → page name', concept: 'Make Her Lean In', creator: 'SAM', laneTag: 'WAC',
+    supporting: 'V1: Make her lean in.\nV2: The cologne she asks about.', briefText: 'WAC listicle teaser, page link first, WAC look and feel.' },
   { id: '19000000004', name: 'Neck Cream | Meta | Upspring | Tech Neck Chart V2', products: ['Neck Cream'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['13'], names: ['Sam Cole'] }, requested_by: ['Jordan Lee'], versions: 1, status: 'Working', deadline: '2026-12-09', page: '1:7', file: 0, confidence: 0.97, rule: 5, reason: 'Product “Neck Cream” → page name', concept: 'Tech Neck Chart', creator: 'SAM',
     supporting: 'Your phone weighs 60 lbs to your neck.', briefText: 'Chart static, one version.' },
 ];
@@ -84,15 +97,15 @@ function destination(t, withMap) {
   if (route.inbox) return base;
   const pg = PAGES[pageId] || { label: route.page_label, group: null, nodes: [] };
   const slot = ov?.slot ? { ...ov.slot, w: lay.width, h: lay.height, reason: 'Placed by Tomer Demo' } : nextSlot(pg.nodes, lay.width, lay.height);
-  const parts = { product: t.campaign ? t.products[0] : pg.label, campaign: t.campaign || null, channel: 'Meta', concept: t.concept, creator: t.creator };
-  const section = [parts.product, parts.campaign, parts.channel, parts.concept, parts.creator].filter(Boolean).join(' | ');
+  const parts = { product: t.campaign ? t.products[0] : pg.label, campaign: t.campaign || null, channel: 'Meta', lane: t.laneTag || null, concept: t.concept, creator: t.creator };
+  const section = [parts.product, parts.campaign, parts.channel, parts.lane, parts.concept, parts.creator].filter(Boolean).join(' | ');
   return {
     ...base, slot, parts, section_name: section,
     frames: lay.frames.map(fr => ({ ...fr, name: `${section} ${fr.w}x${fr.h} V${fr.v}` })),
     figma_url: '#', page: withMap ? { label: pg.label, group: pg.group, nodes: pg.nodes, grid: { padding: 100, pitch: 1300, gap: 500 } } : { label: pg.label, group: pg.group }, rebuild: false,
   };
 }
-const listRow = (t) => ({ id: t.id, name: t.name, url: '#', status: t.status, requested_by: t.requested_by, products: t.products, campaigns: t.campaigns, platform: t.platform, brand: t.brand, designer: t.designer, versions: t.versions, deadline: t.deadline, created_at: '2026-11-29T10:00:00Z', destination: destination(t, false) });
+const listRow = (t) => ({ id: t.id, name: t.name, lane: t.lane || 'Particle', url: '#', status: t.status, requested_by: t.requested_by, products: t.products, campaigns: t.campaigns, platform: t.platform, brand: t.brand, designer: t.designer, versions: t.versions, deadline: t.deadline, created_at: '2026-11-29T10:00:00Z', destination: destination(t, false) });
 
 const ARCH = [['comparison', 'Comparison', 41], ['social_proof', 'Social proof', 37], ['before_after', 'Before & after', 29], ['bold', 'Bold statement', 26], ['model_slogan', 'Model + slogan', 22], ['sale_hero', 'Sale hero', 19], ['quote', 'Quote card', 14], ['text_led', 'Text-led', 12], ['annotated', 'Annotated face', 9], ['chart', 'Chart', 7], ['receipt', 'Receipt offer', 5], ['partner', 'Partner proof', 4], ['amazon', 'Amazon badge', 3]];
 
