@@ -222,10 +222,12 @@ async function ticket(itemId) {
   const updates = up?.items?.[0]?.updates || [];
   const first = [...updates].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0] || null;
   const assets = (up?.items?.[0]?.assets || []).filter(a => isImage(a)).slice(0, 8).map(a => ({ id: String(a.id), name: a.name, url: a.public_url }));
+  const upIds = upspringIds(t.supporting, t.concept, first?.text_body);
+  const upspring = upIds.length ? await upspringRefs(upIds) : [];
   const dest = await destination(t, { cfg, withMap: true });
   const evidence = { match: await archetypeMatch(dest, t).catch(() => null) };
   const { rows: runs } = await db.query('SELECT id, mode, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
-  return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, destination: dest, evidence, runs, mode: cfg.mode };
+  return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, upspring, destination: dest, evidence, runs, mode: cfg.mode };
 }
 
 /** Monday writes file_extension with a dot (".jpg") — the name is the fallback. (pure) */
@@ -234,25 +236,72 @@ function isImage(a) {
   return /^(png|jpe?g|webp|gif)$/.test(ext);
 }
 
-/**
- * The ticket's reference images as base64 for Claude / Higgsfield (fresh public URLs — they expire after about an hour).
- * Big files are skipped (Claude takes images up to ~5 MB). → [{ name, mimeType, base64 }]
- */
-async function referenceImages(refs = [], { max = 3 } = {}) {
-  const ids = refs.map(r => r.id).filter(Boolean).slice(0, max);
-  if (!ids.length) return [];
-  const fresh = await monday.assetsByIds(ids).catch(() => []);
+/** Upspring ad links in the brief ("Reference: https://app.upspring.ai/public/intelligence/ad/b583bacb13e6") → ids. (pure) */
+function upspringIds(...texts) {
+  const ids = [];
+  for (const t of texts) for (const m of String(t || '').matchAll(/https?:\/\/[^\s)"'<>]*upspring\.ai\/[^\s)"'<>]*/gi)) {
+    const id = require('../medium/upspring').upspringAdId(m[0].replace(/[.,;:]+$/, ''));
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids.slice(0, 4);
+}
+
+const upCache = new Map();
+/** The Upspring ads a brief links to: advertiser, hook, a description, the image (a still for videos). Cached a day. */
+async function upspringRefs(ids) {
+  const up = require('../medium/upspring');
   const out = [];
-  for (const a of fresh.filter(isImage)) {
+  for (const id of ids) {
+    const hit = upCache.get(id);
+    if (hit && hit.at > Date.now() - 86400000) { out.push(hit.v); continue; }
+    const link = `https://app.upspring.ai/public/intelligence/ad/${id}`;
     try {
-      const r = await fetch(a.public_url, { signal: AbortSignal.timeout(30000) });
-      if (!r.ok) continue;
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (buf.length > 3.6 * 1024 * 1024) continue;
-      const ext = String(a.file_extension || '').replace(/^\./, '').toLowerCase();
-      const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
-      out.push({ name: a.name, mimeType, base64: buf.toString('base64') });
-    } catch { /* a reference that can't be read is skipped */ }
+      let a = await up.ad(id, 'full');
+      if (!a?.media) a = { ...a, media: (await up.ad(id, 'media').catch(() => null))?.media };
+      const m = a?.media || {};
+      const v = { id, link, advertiser: a?.advertiser?.name || null, title: a?.one_line || a?.hook_text || null, hook: a?.hook_text || null, media_type: a?.media_type || null,
+        image_url: m.image_url || m.thumbnail_url || null, thumbnail_url: m.thumbnail_url || m.image_url || null, width: m.width || null, height: m.height || null,
+        about: up.adAsReference(a).slice(0, 1500) };
+      upCache.set(id, { at: Date.now(), v });
+      out.push(v);
+    } catch (e) { out.push({ id, link, error: e.message }); }
+  }
+  return out;
+}
+
+async function download(url, name) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 3.6 * 1024 * 1024) return null;
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim();
+    const mimeType = ['image/png', 'image/webp', 'image/gif', 'image/jpeg'].includes(type) ? type : /\.png(\?|$)/i.test(url) ? 'image/png' : /\.webp(\?|$)/i.test(url) ? 'image/webp' : 'image/jpeg';
+    return { name, mimeType, base64: buf.toString('base64') };
+  } catch { return null; }
+}
+
+/**
+ * The ticket's reference images as base64 for Claude / Higgsfield: files attached on Monday first (fresh public URLs —
+ * they expire after about an hour), then Upspring ads the brief links to. Files over ~3.6 MB are skipped.
+ * ticket: { references, upspring } (or a bare list of Monday assets). → [{ name, mimeType, base64, from, about? }]
+ */
+async function referenceImages(ticket = {}, { max = 3 } = {}) {
+  const mondayRefs = Array.isArray(ticket) ? ticket : (ticket.references || []);
+  const out = [];
+  const ids = mondayRefs.map(r => r.id).filter(Boolean).slice(0, max);
+  if (ids.length) {
+    const fresh = await monday.assetsByIds(ids).catch(() => []);
+    for (const a of fresh.filter(isImage)) {
+      if (out.length >= max) break;
+      const img = await download(a.public_url, a.name);
+      if (img) out.push({ ...img, from: 'monday' });
+    }
+  }
+  for (const u of (Array.isArray(ticket) ? [] : ticket.upspring || [])) {
+    if (out.length >= max || !u.image_url) continue;
+    const img = await download(u.image_url, `Upspring · ${u.advertiser || u.id}`);
+    if (img) out.push({ ...img, from: 'upspring', about: u.about });
   }
   return out;
 }
@@ -285,4 +334,4 @@ async function clearOverride(itemId) {
   await db.query(`DELETE FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin'`, [String(itemId)]);
 }
 
-module.exports = { WANT, columns, shape, queue, itemIdFrom, isImage, referenceImages, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };
+module.exports = { WANT, columns, shape, queue, itemIdFrom, isImage, upspringIds, upspringRefs, referenceImages, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };

@@ -14,6 +14,7 @@ const TEMPLATES = {
   sale: 'Sale hero — the offer huge, product hero',
   model_slogan: 'Model + slogan — image area with a slogan band',
   before_after: 'Before & after — two panels, labels',
+  reference: 'Reference mesh — the reference’s structure (layout_spec) in Particle’s fonts and colours',
 };
 
 const LOGOS = { Particle: 'PARTICLE', GT: 'GENTLEMAN TODAY', SFY: 'SCIENCE FOR YOU', WAC: 'WE ARE COLOGNES' };
@@ -64,7 +65,34 @@ function frameLayers(card, { w, h }, { safe = {}, lane = 'Particle' } = {}) {
     return { kind: 'rect', name: 'Product', x, y, w: pw, h: ph, fill: soft, opacity: 0.12, radius: Math.round(pw * 0.06), label: 'Product cutout' };
   };
 
-  if (tpl === 'comparison' || tpl === 'before_after') {
+  if (tpl === 'reference') {
+    // the reference's structure, rebuilt with our type and colours (Tomer: "stick more to the reference … a mesh")
+    const sp = { text_pos: 'top', align: 'left', headline_size: 'l', product_pos: 'right', product_size: 'medium', band: 'none', band_text: '', ...(card.layout_spec || {}) };
+    const align = sp.align === 'center' ? 'CENTER' : sp.align === 'right' ? 'RIGHT' : 'LEFT';
+    const bandH = sp.band !== 'none' ? Math.round(Math.max(h * (tall ? 0.075 : 0.1), w * 0.11)) : 0;
+    const ctaH = card.cta || CTA_DEFAULT[lane] ? Math.round(w * 0.085) + Math.round(pad * 0.5) : 0;
+    if (bandH) {
+      const by = sp.band === 'top' ? top : bottom - ctaH - bandH;
+      L.push({ kind: 'rect', name: 'Callouts', x: 0, y: by, w, h: bandH, fill: accent });
+      if (sp.band_text) L.push({ kind: 'text', name: 'Subhead', x: left, y: by + Math.round(bandH * 0.28), w: textW, text: sp.band_text, font: BODY, size: Math.round(Math.min(bandH * 0.32, w * 0.036)), color: lum(accent) > 0.55 ? '#030B2E' : '#FFFFFF', align: 'CENTER' });
+    }
+    const pScale = { small: 0.28, medium: 0.4, large: 0.55, hero: 0.72 }[sp.product_size] || 0.4;
+    if (sp.product_pos !== 'none' && card.product !== 'none') {
+      const pw = Math.round(w * pScale);
+      const ph = Math.round(Math.min(pw * 1.25, h * 0.6));
+      const px = sp.product_pos === 'left' ? left : sp.product_pos === 'right' ? right - pw : Math.round((w - pw) / 2);
+      const py = sp.product_pos === 'bottom' || sp.text_pos === 'top' ? bottom - ctaH - (sp.band === 'bottom' ? bandH : 0) - ph : Math.round((h - ph) / 2);
+      L.push({ kind: 'rect', name: 'Product', x: px, y: Math.max(top, py), w: pw, h: ph, fill: soft, opacity: 0.12, radius: Math.round(pw * 0.06), label: 'Product cutout' });
+    }
+    const max = Math.round(w * ({ xl: tall ? 0.16 : 0.14, l: tall ? 0.12 : 0.105, m: 0.08 }[sp.headline_size] || 0.105));
+    const hs = fitSize(card.headline, textW, { max });
+    const lines = Math.max(1, Math.ceil(String(card.headline).length / Math.max(8, Math.round(textW / (hs * 0.42)))));
+    const blockH = hs * 0.95 * lines + (card.subhead ? w * 0.06 : 0);
+    const topY = sp.band === 'top' ? top + bandH + pad * 0.5 : headTop;
+    const botY = bottom - ctaH - (sp.band === 'bottom' ? bandH + pad * 0.4 : 0) - blockH;
+    const y = sp.text_pos === 'bottom' ? Math.max(topY, botY) : sp.text_pos === 'middle' ? Math.max(topY, Math.round((h - blockH) / 2)) : topY;
+    L.push({ kind: 'text', name: 'Headline', x: left, y, w: textW, text: card.headline, font: FONT, size: hs, color: ink, align });
+  } else if (tpl === 'comparison' || tpl === 'before_after') {
     const half = Math.round(w / 2);
     L.push({ kind: 'rect', name: 'Callouts', x: 0, y: 0, w: half, h, fill: soft, opacity: 0.06 });
     const labels = tpl === 'comparison' ? ['THEM', 'US'] : ['BEFORE', 'AFTER'];
@@ -102,7 +130,7 @@ function frameLayers(card, { w, h }, { safe = {}, lane = 'Particle' } = {}) {
   if (card.subhead && tpl !== 'sale') {
     const ss = Math.round(w * 0.034);
     const est = head ? head.y + head.size * 1.05 * Math.ceil(String(head.text).length / Math.max(8, Math.round(head.w / (head.size * 0.42)))) + ss : headTop + w * 0.25;
-    L.push({ kind: 'text', name: 'Subhead', x: left, y: Math.round(Math.min(est, bottom - ss * 4)), w: head?.w || textW, text: card.subhead, font: BODY, size: ss, color: tpl === 'model_slogan' ? '#FFFFFF' : soft, align: 'LEFT', opacity: 0.9 });
+    L.push({ kind: 'text', name: 'Subhead', x: head?.x ?? left, y: Math.round(Math.min(est, bottom - ss * 4)), w: head?.w || textW, text: card.subhead, font: BODY, size: ss, color: tpl === 'model_slogan' ? '#FFFFFF' : soft, align: head?.align || 'LEFT', opacity: 0.9 });
   }
   if (card.badge && tpl !== 'sale') {
     const d = Math.round(w * 0.2);

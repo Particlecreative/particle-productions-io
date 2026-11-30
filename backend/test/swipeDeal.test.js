@@ -88,3 +88,41 @@ test('Monday file types come with a dot (".jpg") — references are still found'
   assert.equal(isImage({ file_extension: '.pdf', name: 'brief.pdf' }), false);
   assert.equal(isImage({ file_extension: '.mp4' }), false);
 });
+
+test('reference mesh: the reference’s structure in our type — every spec keeps text out of Meta’s bands', () => {
+  const safe = DEFAULTS.safe_zones['900x1600'];
+  for (const text_pos of ['top', 'middle', 'bottom']) {
+    for (const band of ['none', 'top', 'bottom']) {
+      for (const product_size of ['small', 'hero']) {
+        const spec = { text_pos, align: 'center', headline_size: 'xl', product_pos: 'center', product_size, band, band_text: band === 'none' ? '' : 'Men 40+: natural testosterone support' };
+        const L = frameLayers({ ...card, template: 'reference', layout_spec: spec, headline: 'BRING BACK THE MAN SHE CAN’T RESIST.' }, { w: 900, h: 1600 }, { safe });
+        const head = L.find(l => l.name === 'Headline');
+        assert.equal(head.align, 'CENTER');
+        for (const l of L.filter(x => x.kind === 'text' && x.name !== 'Logo')) {
+          assert.ok(l.y >= safe.top, `${text_pos}/${band}: ${l.name} at ${l.y} is in the top band`);
+          assert.ok(l.y + l.size <= 1600 - safe.bottom + 2, `${text_pos}/${band}: ${l.name} at ${l.y} is in the bottom band`);
+        }
+        if (band !== 'none') assert.ok(L.some(l => l.name === 'Subhead' && /Men 40\+/.test(l.text)));
+      }
+    }
+  }
+  const top = frameLayers({ ...card, template: 'reference', layout_spec: { text_pos: 'top', align: 'left', headline_size: 'l', product_pos: 'right', product_size: 'large', band: 'none', band_text: '' } }, { w: 1200, h: 1200 }, {});
+  const bot = frameLayers({ ...card, template: 'reference', layout_spec: { text_pos: 'bottom', align: 'left', headline_size: 'l', product_pos: 'right', product_size: 'large', band: 'none', band_text: '' } }, { w: 1200, h: 1200 }, {});
+  assert.ok(bot.find(l => l.name === 'Headline').y > top.find(l => l.name === 'Headline').y);
+});
+
+test('the deal reads the reference first (new format → stick to it) and gives every card a layout spec', () => {
+  const { LAYOUT_SPEC } = require('../src/lib/swipe/deal');
+  assert.ok(DEAL_SCHEMA.required.includes('reference_read'));
+  assert.ok(DEAL_SCHEMA.properties.reference_read.required.includes('looks_like_past'));
+  assert.ok(DEAL_SCHEMA.properties.concepts.items.required.includes('layout_spec'));
+  assert.ok(LAYOUT_SPEC.properties.band.enum.includes('top'));
+  assert.ok(TEMPLATES.reference);
+});
+
+test('Upspring ad links in a brief become references', () => {
+  const { upspringIds } = require('../src/lib/swipe/tickets');
+  assert.deepEqual(upspringIds('Reference: https://app.upspring.ai/public/intelligence/ad/b583bacb13e6 . 3 versions'), ['b583bacb13e6']);
+  assert.deepEqual(upspringIds('a https://app.upspring.ai/public/intelligence/ad/82748e8ded61.', 'and https://app.upspring.ai/public/intelligence/ad/82748e8ded61'), ['82748e8ded61']);
+  assert.deepEqual(upspringIds('no links here, https://figma.com/x'), []);
+});

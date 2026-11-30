@@ -97,7 +97,21 @@ export default function Ticket({ notify, isAdmin }) {
               <div className="flex flex-wrap gap-2">
                 {t.references.map(r => <a key={r.id} href={r.url} target="_blank" rel="noopener noreferrer" title={r.name}><img src={r.url} alt={r.name} className="w-24 h-24 object-cover rounded-[2px]" /></a>)}
               </div>
-            ) : <div className="sw-note flex items-center gap-1.5"><ImageOff size={14} /> No image on the ticket.</div>}
+            ) : !t.upspring?.length ? <div className="sw-note flex items-center gap-1.5"><ImageOff size={14} /> No image on the ticket.</div> : null}
+            {t.upspring?.length > 0 && (
+              <div className="flex flex-col gap-2">
+                {t.upspring.map(u => (
+                  <a key={u.id} href={u.link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 rounded-xl p-2 hover:bg-[var(--sw-card)]">
+                    {u.thumbnail_url ? <img src={u.thumbnail_url} alt={u.title || u.id} className="w-14 h-20 object-cover rounded-[2px] flex-none" /> : <span className="w-14 h-20 rounded-[2px] flex-none" style={{ background: 'var(--sw-card)' }} />}
+                    <span className="min-w-0">
+                      <span className="sw-chip">Upspring{u.media_type === 'video' ? ' · video' : ''}</span>
+                      <span className="block text-[13px] font-semibold mt-1 truncate">{u.advertiser || u.id}</span>
+                      <span className="block sw-note text-[12px] line-clamp-2">{u.error ? `Couldn’t read it: ${u.error}` : u.title || u.hook || ''}</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
             {t.evidence?.match ? (
               <>
                 <div className="sw-label">2026 archetype it matches</div>

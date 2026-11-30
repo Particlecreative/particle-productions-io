@@ -30,7 +30,7 @@ async function generateFor(runId, conceptId, prompt, { by = null } = {}) {
   let refs = [];
   if (c.card.use_reference) {
     const { rows: [r] } = await db.query('SELECT ticket FROM swipe_runs WHERE id = $1', [runId]);
-    refs = await require('./tickets').referenceImages(r?.ticket?.references || [], { max: 2 }).catch(() => []);
+    refs = await require('./tickets').referenceImages(r?.ticket || {}, { max: 2 }).catch(() => []);
   }
   const img = await higgsfield.generateImage(fullPrompt(scene) + (refs.length ? '\nFollow the attached reference for composition and mood only — do not copy its text, logos or product.' : ''), refs, { aspect: '9:16', context: `Swipe — ${c.card.name}` });
   const { rows: [saved] } = await db.query('INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
