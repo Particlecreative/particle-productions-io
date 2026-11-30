@@ -70,19 +70,23 @@ async function directory(c) {
       const [a, b, m] = await Promise.allSettled([
         call(c, 'GET', '/employees/directory', { prefer: 'doc', fallback: false }),
         call(c, 'GET', '/employees/directory', { prefer: 'gateway', fallback: false }),
-        call(c, 'GET', '/meta/users'),
+        // BambooHR's employee report: people the directory leaves out (Dan, 30 Nov 2026). (/meta/users is refused to this key.)
+        call(c, 'POST', '/reports/custom', { prefer: 'gateway', fallback: false, query: { format: 'JSON', onlyCurrent: 'true' },
+          body: { title: 'CP people', fields: ['id', 'displayName', 'firstName', 'lastName', 'preferredName', 'workEmail', 'jobTitle', 'department'] } }),
       ]);
       if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
       const seen = new Map();
       for (const r of [b, a]) for (const e of (r.status === 'fulfilled' ? r.value?.employees || [] : [])) if (e?.id != null && !seen.has(String(e.id))) seen.set(String(e.id), { ...e });
-      // BambooHR user accounts (their login e-mail + employee id): fill a missing work e-mail (Doron had none) and add
-      // people the directory leaves out (Dan) — still matched only by exact e-mail, never by a name someone typed
-      for (const u of (m.status === 'fulfilled' ? Object.values(m.value || {}) : [])) {
-        if (!u || u.employeeId == null || u.status === 'disabled' || !u.email) continue;
-        const id = String(u.employeeId);
+      // The employee report: add people the directory leaves out and fill a work e-mail it lacks — still matched only by
+      // exact e-mail, never by a name someone typed
+      for (const r of (m.status === 'fulfilled' ? m.value?.employees || [] : [])) {
+        if (!r || r.id == null) continue;
+        const id = String(r.id);
         const e = seen.get(id);
-        if (e && !e.workEmail) e.workEmail = u.email;
-        else if (!e) seen.set(id, { id, firstName: u.firstName || null, lastName: u.lastName || null, displayName: [u.firstName, u.lastName].filter(Boolean).join(' '), workEmail: u.email });
+        if (e) { if (!e.workEmail && r.workEmail) e.workEmail = r.workEmail; continue; }
+        seen.set(id, { id, firstName: r.firstName || null, lastName: r.lastName || null, preferredName: r.preferredName || null,
+          displayName: r.displayName || [r.preferredName || r.firstName, r.lastName].filter(Boolean).join(' '), workEmail: r.workEmail || null,
+          jobTitle: r.jobTitle || null, department: r.department || null });
       }
       const d = { employees: [...seen.values()] };
       return (d?.employees || []).map(e => ({

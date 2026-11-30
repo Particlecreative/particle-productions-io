@@ -413,7 +413,7 @@ test('team panel: today board, week grid, pending requests and connections from 
   // approve → BambooHR, then the person hears about it in CP
   const a = await T.approve('77', { note: 'Enjoy!', actor: 'Tomer' });
   assert.deepEqual(a, { ok: true, id: '77', status: 'approved' });
-  assert.deepEqual(calls.find(c => c.method === 'POST').body, { managerNote: 'Enjoy!' });
+  assert.deepEqual(calls.find(c => c.method === 'POST' && !/reports\/custom/.test(String(c.url))).body, { managerNote: 'Enjoy!' });   // not the directory's employee report
   assert.equal(notes.length, 1);
   assert.deepEqual(notes[0].userIds, [U2]);
   assert.equal(notes[0].dedupe, 'hr:req:77:approve');
