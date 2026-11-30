@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, Sparkles, Loader2, RotateCcw, CheckCircle2, ExternalLink, AlertTriangle, X, Film, PenTool, Plus, Paperclip, FileText, FileVideo, Image as ImageIcon, File as FileIcon, Link2, UploadCloud, Scissors, Copy, Trash2, Layers } from 'lucide-react';
+import { Send, Sparkles, Loader2, RotateCcw, CheckCircle2, ExternalLink, AlertTriangle, X, Film, PenTool, Plus, Paperclip, FileText, FileVideo, Image as ImageIcon, File as FileIcon, Link2, UploadCloud, Scissors, Copy, Trash2, Layers, Maximize2, Minimize2, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { studioApi } from '../../lib/studioService';
 import { useAuth } from '../../context/AuthContext';
 import RequestLink from './RequestLink';
@@ -84,14 +84,34 @@ function Chips({ value, options, onChange, max, free }) {
           {rest.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
       ) : (
-        <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-[#0808f8] hover:text-[#0808f8]"><Plus size={12} /> Add</button>
+        <button type="button" data-add onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-[#0808f8] hover:text-[#0808f8]"><Plus size={12} /> Add</button>
       ))}
     </div>
   );
 }
 
-function Field({ f, value, onChange, missing }) {
-  const base = `w-full text-sm px-3 py-2 rounded-xl border outline-none focus:border-[#4a55ff] ${missing ? 'border-amber-400 bg-amber-50/40' : 'border-gray-200 bg-white'}`;
+/** A textarea that grows with its text — in full screen the whole brief shows, no scrollbars inside the field. */
+function AutoTextarea({ value, minRows = 4, className = '', ...rest }) {
+  const ref = useRef(null);
+  const fit = () => { const el = ref.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
+  useLayoutEffect(fit, [value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    let w = el.offsetWidth;
+    const ro = new ResizeObserver(() => { if (el.offsetWidth !== w) { w = el.offsetWidth; fit(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return <textarea ref={ref} rows={minRows} value={value} className={`${className} resize-none overflow-hidden`} {...rest} />;
+}
+
+const wordCount = (v) => String(v || '').trim().split(/\s+/).filter(Boolean).length;
+
+/** One form field. big = the full-screen editor: larger text, briefs that grow, "Needed" and word counts on the label. */
+function Field({ f, value, onChange, missing, big = false, id, flash = false }) {
+  const base = `w-full ${big ? 'text-[15px] px-3.5 py-2.5' : 'text-sm px-3 py-2'} rounded-xl border outline-none focus:border-[#4a55ff] ${missing ? 'border-amber-400 bg-amber-50/40' : 'border-gray-200 bg-white'}`;
+  const chips = f.type === 'dropdown' || f.type === 'people';
   let input;
   if (f.type === 'status') {
     input = (
@@ -100,24 +120,56 @@ function Field({ f, value, onChange, missing }) {
         {(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
       </select>
     );
-  } else if (f.type === 'dropdown' || f.type === 'people') {
+  } else if (chips) {
     input = <Chips value={Array.isArray(value) ? value : []} options={f.options} onChange={onChange} free={f.free} />;
   } else if (f.type === 'long_text') {
-    input = <textarea rows={['concept', 'script', 'supporting_text'].includes(f.key) ? 6 : 3} value={value || ''} onChange={e => onChange(e.target.value)} onKeyDown={e => e.stopPropagation()} className={`${base} leading-relaxed`} />;
+    const rows = ['concept', 'script', 'supporting_text'].includes(f.key) ? 6 : 3;
+    input = big
+      ? <AutoTextarea minRows={rows + 2} value={value || ''} onChange={e => onChange(e.target.value)} onKeyDown={e => e.stopPropagation()} dir="auto" className={`${base} leading-relaxed`} />
+      : <textarea rows={rows} value={value || ''} onChange={e => onChange(e.target.value)} onKeyDown={e => e.stopPropagation()} className={`${base} leading-relaxed`} />;
   } else if (f.type === 'date') {
     input = <input type="date" value={value || ''} onChange={e => onChange(e.target.value)} className={base} />;
   } else if (f.type === 'number') {
     input = <input type="number" min={0} value={value || ''} onChange={e => onChange(e.target.value)} className={`${base} max-w-[140px]`} />;
   } else {
-    input = <input value={value || ''} onChange={e => onChange(e.target.value)} onKeyDown={e => e.stopPropagation()} className={base} />;
+    input = <input value={value || ''} onChange={e => onChange(e.target.value)} onKeyDown={e => e.stopPropagation()} dir={big ? 'auto' : undefined} className={base} />;
   }
+  // a <label> around chips would forward clicks on its text to the first chip's ✕ — so chips get a <div>
+  const Wrap = chips ? 'div' : 'label';
+  if (!big) {
+    return (
+      <Wrap className="block">
+        <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">{f.label}{f.required && <span className="text-red-500"> *</span>}</span>
+        {input}
+      </Wrap>
+    );
+  }
+  const words = f.type === 'long_text' ? wordCount(value) : 0;
   return (
-    <label className="block">
-      <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">{f.label}{f.required && <span className="text-red-500"> *</span>}</span>
+    <Wrap id={id} className={`block rounded-xl transition-shadow duration-300 ${flash ? 'ring-2 ring-amber-400 ring-offset-4' : ''}`}>
+      <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 min-h-[18px]">
+        <span>{f.label}{f.required && <span className="text-red-500"> *</span>}</span>
+        {missing && <span className="normal-case tracking-normal text-[10px] font-semibold px-1.5 py-px rounded bg-amber-100 text-amber-800">Needed</span>}
+        {words > 0 && (
+          <span className="ml-auto normal-case tracking-normal font-medium text-gray-400 tabular-nums">
+            {words} word{words === 1 ? '' : 's'}{f.key === 'script' ? ` · ~${Math.max(1, Math.round((words / 130) * 60))}s read aloud` : ''}
+          </span>
+        )}
+      </span>
       {input}
-    </label>
+    </Wrap>
   );
 }
+
+// Full screen (Tomer, 30 Nov 2026): the brief big on the left, the details in cards on the right.
+// Fields not listed here land in "More"; long texts always go to the brief.
+const FS_GROUPS = [
+  { title: 'Brand & product', keys: ['department', 'brand', 'product', 'type', 'website_task', 'platform', 'campaign'] },
+  { title: 'Delivery', keys: ['sizes', 'other_sizes', 'versions', 'duration', 'deadline', 'priority', 'ai_assist'] },
+  { title: 'People', keys: ['requested_by', 'assignee'] },
+];
+const FS_GROUP_KEYS = new Set(FS_GROUPS.flatMap(g => g.keys));
+const wideField = (f) => ['dropdown', 'people', 'long_text'].includes(f.type);
 
 const BOARD_LABEL = { video: 'Video Projects', design: 'Design Projects 2.0' };
 // What a new hand-added ticket takes over from the one you're on (the brief itself starts empty)
@@ -191,7 +243,13 @@ export default function TicketCreator({ api = studioApi, share = null }) {
   const [confirmIds, setConfirmIds] = useState([]); // the tickets in the confirm dialog, fixed when it opens
   const [submitting, setSubmitting] = useState(false);
   const [files, setFiles] = useState([]); // { key, id, name, size, kind, readable, read, attach, uploading, error, preview }
-  const [dragOver, setDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState(false); // false | 'chat' | 'full' — where the files would land
+  const [full, setFull] = useState(false);          // the form in full screen
+  const [fullChat, setFullChat] = useState(() => { try { return localStorage.getItem('cp_ticket_full_chat') === '1'; } catch { return false; } });
+  const [flash, setFlash] = useState(null);         // the field "Still needed" just jumped to
+  const flashTimer = useRef(null);
+  const fsScroll = useRef(null);
+  const confirmRef = useRef(false);
   const fileInput = useRef(null);
   const sentFiles = useRef(new Set());
   const scroller = useRef(null);
@@ -202,7 +260,20 @@ export default function TicketCreator({ api = studioApi, share = null }) {
   useEffect(() => {
     api.ticketForm().then(f => { const t = blank(f); setForm(f); setTickets([t]); setActiveId(t.id); }).catch(e => setError(e.message));
   }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }, [messages, busy]);
+  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }, [messages, busy, full, fullChat]);
+  // full screen: the page behind doesn't scroll, Esc closes (not while the submit dialog is open)
+  confirmRef.current = confirm;
+  useEffect(() => {
+    if (!full) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape' && !confirmRef.current) setFull(false); };
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [full]);
+  useEffect(() => { try { localStorage.setItem('cp_ticket_full_chat', fullChat ? '1' : '0'); } catch { /* private window */ } }, [fullChat]);
+  useEffect(() => { fsScroll.current?.scrollTo({ top: 0 }); }, [activeId, full]);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   const patch = (id, p) => setTickets(ts => ts.map(t => (t.id === id ? { ...t, ...(typeof p === 'function' ? p(t) : p) } : t)));
   const cur = tickets.find(t => t.id === activeId) || tickets[0];
@@ -226,7 +297,17 @@ export default function TicketCreator({ api = studioApi, share = null }) {
     files.forEach(f => f.preview && URL.revokeObjectURL(f.preview));
     setFiles([]); sentFiles.current = new Set();
     const t = blank(form);
-    setMessages([]); setTickets([t]); setActiveId(t.id); setInput(''); setConfirm(false);
+    setMessages([]); setTickets([t]); setActiveId(t.id); setInput(''); setConfirm(false); setFull(false);
+  };
+  /** Full screen: "Still needed" → scroll to the field, focus it and flash it. */
+  const jumpTo = (key) => {
+    const el = document.getElementById(`tcfs-${key}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector('input,select,textarea,[data-add]')?.focus({ preventScroll: true });
+    setFlash(key);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1600);
   };
   // Files: uploaded right away; by default read for the brief (when readable) and attached to the ticket
   const addFiles = (list) => {
@@ -381,6 +462,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
     const left = ticketsRef.current.filter(t => !t.created);
     if (failed) { setActiveId(failed.id); setError(`Couldn’t create “${nameOf(failed)}” — ${ticketsRef.current.find(x => x.id === failed.id)?.error || 'try again'}`); }
     else if (left.length) setActiveId(left[0].id);
+    else setFull(false);
   };
 
   if (error && !form) return <div className="my-4 px-4 py-3 rounded-2xl bg-red-50 text-red-700 text-sm flex items-center gap-2"><AlertTriangle size={16} /> {error}</div>;
@@ -439,135 +521,392 @@ export default function TicketCreator({ api = studioApi, share = null }) {
       : `${openReady.length} of ${open.length} ready${writingCount ? ` · writing ${writingCount}…` : ''}${!cur.created && stillMissing.length && cur.status !== 'writing' ? ` · this one needs: ${stillMissing.map(label).join(', ')}` : ''}`)
     : (stillMissing.length ? `Missing: ${stillMissing.map(label).join(', ')}` : 'Ready — review and submit');
   const lastIdx = messages.length - 1;
+  const curIdx = tickets.indexOf(cur);
+  const reqCount = fields.filter(f => f.required).length;
+  const showMissing = (k) => stillMissing.includes(k) && (cur.missing.includes(k) || multi);
+  const setField = (k) => (v) => setDraft(d => ({ ...d, [k]: v }));
+
+  // ── pieces used by both the side panel and full screen ──
+  const tabsRow = (cls) => (
+    <div className={`flex flex-wrap items-center gap-1.5 ${cls}`} role="tablist" aria-label="Tickets">
+      {tickets.map((t, i) => (
+        <TicketTab key={t.id} t={t} i={i} name={nameOf(t)} active={t.id === cur.id} missing={missingOf(t).length}
+          onClick={() => setActiveId(t.id)} onRemove={!t.created && open.length > 1 && !submitting ? () => removeTicket(t) : null} />
+      ))}
+      <button type="button" onClick={() => addTicket()} disabled={submitting} title="Add a ticket by hand (takes the brand, product, deadline and requester from this one)"
+        className="w-8 h-8 rounded-xl border border-dashed border-gray-300 text-gray-500 hover:border-[#0808f8] hover:text-[#0808f8] flex items-center justify-center flex-none"><Plus size={14} /></button>
+    </div>
+  );
+  const banners = (
+    <>
+      {cur.status === 'writing' && (
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#0808f8] bg-[#0808f8]/5 rounded-xl px-3 py-2"><Loader2 size={13} className="animate-spin" /> Writing this ticket{cur.title ? ` — ${cur.title}` : ''}…</div>
+      )}
+      {cur.status === 'error' && (
+        <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 rounded-xl px-3 py-2">
+          <AlertTriangle size={13} className="flex-none" /> <span className="flex-1">{cur.error || 'Something went wrong'}</span>
+          {!submitting && <button type="button" onClick={() => redraft(cur)} disabled={!messages.length} className="font-semibold underline flex-none">Try again</button>}
+        </div>
+      )}
+      {multi && cur.note && cur.status === 'idle' && stillMissing.length > 0 && (
+        <div className="text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2" dir="auto">{cur.note}</div>
+      )}
+    </>
+  );
+  const ticketFiles = curFiles.length > 0 && (
+    <div className="flex flex-wrap gap-1.5">
+      {curFiles.map(f => {
+        const on = !cur.files || cur.files.includes(f.id);
+        const toggle = () => patch(cur.id, t => {
+          const all = curFiles.map(x => x.id);
+          const set = new Set(t.files || all);
+          if (set.has(f.id)) set.delete(f.id); else set.add(f.id);
+          return { files: set.size === all.length ? null : [...set] };
+        });
+        return multi ? (
+          <button key={f.key} type="button" onClick={toggle} title={on ? 'Goes with this ticket — click to leave it off' : 'Left off this ticket — click to add it'}
+            className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border ${on ? 'bg-gray-100 border-gray-100 text-gray-700' : 'border-dashed border-gray-300 text-gray-400 line-through'}`}>
+            <Paperclip size={11} /> {f.name}
+          </button>
+        ) : <span key={f.key} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700"><Paperclip size={11} /> {f.name}</span>;
+      })}
+    </div>
+  );
+  const submitButtons = (
+    <>
+      {multi && !cur.created && open.length > 1 && (
+        <button type="button" disabled={!!stillMissing.length || cur.status !== 'idle' || submitting} onClick={() => askToSubmit('one')}
+          className="text-xs font-semibold px-3 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-40 flex-none">{share ? 'Send this one' : 'Submit this one'}</button>
+      )}
+      <button type="button"
+        disabled={submitting || (open.length > 1 ? !allReady : (cur.created || !!stillMissing.length || cur.status === 'writing'))}
+        onClick={() => askToSubmit(open.length > 1 ? 'all' : 'one')}
+        className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>
+        {open.length > 1 ? `${share ? 'Send' : 'Submit'} all ${open.length}` : (share ? 'Send to the studio' : 'Submit to Monday')}
+      </button>
+    </>
+  );
+  const boardSwitch = (cls) => (
+    <div className={`flex p-1 rounded-xl bg-gray-100 ${cls}`}>
+      {[['video', 'Video Projects', 'Video', Film], ['design', 'Design Projects 2.0', 'Design', PenTool]].map(([k, lbl, short, Icon]) => (
+        <button key={k} type="button" onClick={() => setBoard(k)} title={lbl}
+          className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 px-3 rounded-lg whitespace-nowrap ${board === k ? 'bg-white shadow text-[#030b2e]' : 'text-gray-500 hover:text-gray-800'}`}>
+          <Icon size={13} /> {cls.includes('compact') ? short : lbl}
+        </button>
+      ))}
+    </div>
+  );
+  const createdCard = cur.created && (
+    <div className="m-auto text-center py-10">
+      <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
+      <div className="font-bold text-[#030b2e] mt-2">Created on {BOARD_LABEL[cur.board]}</div>
+      <div className="text-sm text-gray-600 mt-0.5">{cur.created.name}</div>
+      {cur.created.url && <a href={cur.created.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-4 text-sm font-semibold px-4 py-2 rounded-xl text-white" style={{ background: '#0808f8' }}>Open in Monday <ExternalLink size={13} /></a>}
+    </div>
+  );
+
+  /** The chat — in the page, or as the assistant panel beside the full-screen form. */
+  const chatPanel = (inFull) => (
+    <div className={`relative bg-white flex flex-col ${inFull ? 'h-full' : 'rounded-2xl border border-gray-200'}`} style={inFull ? undefined : { height: 'calc(100vh - 260px)', minHeight: 520 }}
+      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); e.stopPropagation(); setDragOver('chat'); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false); }}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
+      {dragOver === 'chat' && (
+        <div className="absolute inset-2 z-10 rounded-2xl border-2 border-dashed border-[#0808f8] bg-[#0808f8]/5 flex flex-col items-center justify-center text-[#0808f8] pointer-events-none">
+          <UploadCloud size={30} /><div className="font-semibold mt-1">Drop files to add them</div><div className="text-xs opacity-70">I’ll read them for the brief and attach them to the ticket</div>
+        </div>
+      )}
+      <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
+        <Sparkles size={16} className="text-[#0808f8]" />
+        <span className="text-sm font-bold text-[#030b2e]">Ticket assistant</span>
+        {!inFull && <span className="text-xs text-gray-400 hidden sm:inline">· one ticket or several — I’ll fill the forms</span>}
+        <span className="ml-auto flex items-center gap-3">
+          {messages.length > 0 && <button type="button" onClick={reset} className="text-xs font-semibold text-gray-500 hover:text-gray-800 flex items-center gap-1"><RotateCcw size={12} /> Start over</button>}
+          {inFull
+            ? <button type="button" onClick={() => setFullChat(false)} title="Hide the assistant" className="p-1 rounded-md text-gray-400 hover:text-gray-800 hover:bg-gray-100"><PanelLeftClose size={15} /></button>
+            : share ? <button type="button" onClick={share.onChangeRequester} className="text-xs text-gray-500 hover:text-[#0808f8]" title="Change who the request is from">as <b className="text-gray-800">{share.requester?.name}</b></button> : <RequestLink />}
+        </span>
+      </div>
+      <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3">
+        {!messages.length && (
+          <div className="m-auto max-w-lg text-center">
+            <div className="text-2xl font-black text-[#030b2e] uppercase" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>What do you need made, {firstName || 'there'}?</div>
+            <p className="text-sm text-gray-500 mt-1">Write it like you’d tell the team. Paste links (Google Docs, Dropbox, references) and add files or screenshots — I’ll read them, pick the board, fill every field and ask only if something essential is missing.</p>
+            <p className="text-sm text-gray-500 mt-2"><Layers size={13} className="inline -mt-0.5 text-[#0808f8]" /> <b className="text-gray-700">Several things at once?</b> List them in one message — I’ll make a ticket for each (and ask if it isn’t clear).</p>
+            <div className="flex flex-col gap-2 mt-5">
+              {STARTERS.map(s => <button key={s} type="button" onClick={() => send(s)} className="text-left whitespace-pre-line text-sm px-4 py-2.5 rounded-xl border border-gray-200 hover:border-[#0808f8] hover:bg-[#0808f8]/5 text-gray-700">{s}</button>)}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`flex flex-col gap-1.5 max-w-[85%] ${m.role === 'user' ? 'self-end items-end' : 'self-start items-start'}`}>
+            <div className={`text-sm leading-relaxed px-4 py-2.5 rounded-2xl whitespace-pre-wrap ${m.role === 'user' ? 'bg-[#030b2e] text-white rounded-br-md' : m.error ? 'bg-red-50 text-red-700 rounded-bl-md' : 'bg-gray-100 text-gray-900 rounded-bl-md'}`} dir="auto">
+              {m.content}
+              {m.files?.length > 0 && <div className="mt-1.5 text-[11px] opacity-70 flex items-center gap-1"><Paperclip size={11} /> {m.files.join(', ')}</div>}
+            </div>
+            {m.batch?.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {m.batch.map((b, j) => {
+                  const live = tickets.find(t => t.id === b.id);
+                  return (
+                    <button key={b.id} type="button" disabled={!live} onClick={() => setActiveId(b.id)}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold pl-1 pr-2.5 py-1 rounded-full border transition-colors disabled:opacity-40 ${live && live.id === cur.id ? 'border-[#030b2e] bg-[#030b2e] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#0808f8]'}`}>
+                      <span className="w-4 h-4 rounded-full bg-gray-100 text-gray-500 text-[9px] font-bold flex items-center justify-center">{j + 1}</span>
+                      <span className="truncate max-w-[180px]">{live ? nameOf(live) : b.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {m.choices?.length > 0 && i === lastIdx && !busy && (
+              <div className="flex flex-wrap gap-1.5">
+                {m.choices.map(c => (
+                  <button key={c} type="button" onClick={() => send(c)}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-full border border-[#0808f8]/30 text-[#0808f8] bg-[#0808f8]/5 hover:bg-[#0808f8] hover:text-white transition-colors">{c}</button>
+                ))}
+              </div>
+            )}
+            {m.sources?.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {m.sources.map((s, j) => (
+                  <span key={j} title={s.note || (s.type === 'link' ? s.url : s.name)}
+                    className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${s.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                    {s.type === 'link' ? <Link2 size={10} /> : <Paperclip size={10} />}
+                    {s.ok ? 'Read' : 'Couldn’t read'} · {s.type === 'link' ? (s.title || shortUrl(s.url)).slice(0, 40) : s.name}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {busy && <div className="self-start bg-gray-100 text-gray-500 text-sm px-4 py-2.5 rounded-2xl rounded-bl-md flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> {busyLabel || 'Writing the ticket…'}</div>}
+      </div>
+      {files.length > 0 && (
+        <div className="px-3 pt-3 border-t border-gray-100 flex flex-wrap gap-2">
+          {files.map(f => (
+            <FileChip key={f.key} f={f}
+              onToggle={(k) => setFiles(fs => fs.map(x => (x.key === f.key ? { ...x, [k]: !x[k] } : x)))}
+              onRemove={() => { if (f.preview) URL.revokeObjectURL(f.preview); setFiles(fs => fs.filter(x => x.key !== f.key)); }} />
+          ))}
+        </div>
+      )}
+      <form className={`p-3 flex items-end gap-2 ${files.length ? '' : 'border-t border-gray-100'}`} onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+        <button type="button" onClick={() => fileInput.current?.click()} title="Add files or images (or drop / paste them)"
+          className="w-11 h-11 rounded-full border border-gray-200 text-gray-500 hover:text-[#0808f8] hover:border-[#0808f8] flex items-center justify-center flex-none"><Paperclip size={17} /></button>
+        <textarea value={input} onChange={e => setInput(e.target.value)} rows={2} dir="auto"
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+          onPaste={(e) => { const pasted = Array.from(e.clipboardData?.files || []); if (pasted.length) { e.preventDefault(); addFiles(pasted); } }}
+          placeholder={multi ? 'Tell me what to change — name a ticket (“the NeoRoot one…”) or say “all”' : messages.length ? 'Reply, or tell me what to change…' : 'e.g. Gravité static for Meta, 3 versions, 1x1 + 4x5, Natalie, due Sunday — or list several tickets, one per line'}
+          className="flex-1 resize-none text-sm px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
+        <button type="submit" disabled={busy || uploading || (!input.trim() && !files.some(f => f.id && !sentFiles.current.has(f.id)))} title={uploading ? 'Waiting for uploads…' : 'Send'}
+          className="w-11 h-11 rounded-full text-white flex items-center justify-center disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>{uploading ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}</button>
+      </form>
+    </div>
+  );
+
+  // ── full screen layout ──
+  const taskField = fields.find(f => f.key === 'task_name');
+  const briefFields = fields.filter(f => f.key !== 'task_name' && f.type === 'long_text');
+  const sideGroups = [
+    ...FS_GROUPS.map(g => ({ title: g.title, fields: g.keys.map(k => fields.find(f => f.key === k)).filter(Boolean) })),
+    { title: 'More', fields: fields.filter(f => f.key !== 'task_name' && f.type !== 'long_text' && !FS_GROUP_KEYS.has(f.key)) },
+  ].filter(g => g.fields.length);
+  const bigField = (f) => (
+    <Field key={f.key} big id={`tcfs-${f.key}`} flash={flash === f.key} f={f} value={draft[f.key]} missing={showMissing(f.key)} onChange={setField(f.key)} />
+  );
+  const pct = reqCount ? Math.round(((reqCount - stillMissing.length) / reqCount) * 100) : 100;
+  const taskMissing = showMissing('task_name');
+
+  const fullScreen = full && createPortal(
+    <div className="fixed inset-0 z-[92] flex flex-col bg-[#f4f5f9]" role="dialog" aria-modal="true" aria-label="Ticket — full screen"
+      onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver('full'); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false); }}
+      onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
+      {/* top bar */}
+      <header className="bg-white border-b border-gray-200 flex-none">
+        <div className="px-4 sm:px-6 py-2.5 flex items-center gap-2 sm:gap-3">
+          <button type="button" onClick={() => setFullChat(v => !v)} title={fullChat ? 'Hide the assistant' : 'Show the assistant — ask it to change the ticket while you look at it'}
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border flex-none ${fullChat ? 'border-[#030b2e] bg-[#030b2e] text-white' : 'border-gray-200 text-gray-700 hover:border-[#0808f8] hover:text-[#0808f8]'}`}>
+            {fullChat ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+            <span className="hidden sm:inline">Assistant</span>
+            {busy && <Loader2 size={12} className="animate-spin" />}
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-gray-400 truncate">{multi ? `Ticket ${curIdx + 1} of ${tickets.length}` : (share ? 'Request' : 'New ticket')} · {BOARD_LABEL[board]}</div>
+            <div className="text-[15px] font-bold text-[#030b2e] truncate leading-tight" dir="auto">{nameOf(cur)}</div>
+          </div>
+          {!cur.created && boardSwitch('compact hidden md:flex flex-none')}
+          {!cur.created && reqCount > 0 && (
+            <div className="hidden lg:flex items-center gap-2 text-xs text-gray-500 flex-none" title={stillMissing.length ? `Still needed: ${stillMissing.map(label).join(', ')}` : 'Every required field is filled'}>
+              <div className="w-24 h-1.5 rounded-full bg-gray-100 overflow-hidden">
+                <div className={`h-full rounded-full transition-all ${stillMissing.length ? 'bg-amber-400' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} />
+              </div>
+              <span><b className="text-gray-800 tabular-nums">{reqCount - stillMissing.length}/{reqCount}</b> required</span>
+            </div>
+          )}
+          {!multi ? (
+            <span className="hidden sm:flex items-center gap-0.5 flex-none">
+              <button type="button" onClick={splitWithAI} disabled={busy || !messages.length} title="Ask the assistant to split this request into separate tickets"
+                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-2 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-gray-500"><Scissors size={13} /> <span className="hidden xl:inline">Split</span></button>
+              <button type="button" onClick={() => addTicket()} title="Add another ticket by hand"
+                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-2 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5"><Plus size={13} /> <span className="hidden xl:inline">Add ticket</span></button>
+            </span>
+          ) : !cur.created && (
+            <span className="flex items-center gap-0.5 flex-none">
+              <button type="button" onClick={() => addTicket(true)} title="Duplicate this ticket" className="p-2 rounded-lg text-gray-400 hover:text-gray-800 hover:bg-gray-100"><Copy size={14} /></button>
+              {open.length > 1 && <button type="button" onClick={() => removeTicket(cur)} title="Remove this ticket" className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 size={14} /></button>}
+            </span>
+          )}
+          <button type="button" onClick={() => setFull(false)} title="Exit full screen (Esc)"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 flex-none">
+            <Minimize2 size={14} /> <span className="hidden sm:inline">Exit full screen</span>
+            <kbd className="hidden lg:inline text-[10px] font-mono font-semibold px-1 rounded bg-gray-100 text-gray-500">Esc</kbd>
+          </button>
+        </div>
+        {multi && <div className="px-4 sm:px-6 border-t border-gray-100">{tabsRow('pt-2.5 pb-2.5 max-sm:flex-nowrap max-sm:overflow-x-auto')}</div>}
+        {!cur.created && <div className="md:hidden px-4 pb-2.5">{boardSwitch('')}</div>}
+      </header>
+
+      {/* assistant + form */}
+      <div className="flex-1 min-h-0 flex">
+        {fullChat && <aside className="w-full md:w-[380px] xl:w-[420px] flex-none border-r border-gray-200 min-h-0">{chatPanel(true)}</aside>}
+        <main ref={fsScroll} className={`flex-1 min-w-0 overflow-y-auto ${fullChat ? 'hidden md:block' : ''}`}>
+          <div className={`mx-auto px-4 sm:px-6 py-5 sm:py-7 ${fullChat ? 'max-w-[1180px]' : 'max-w-[1320px]'}`}>
+            {cur.created ? <div className="bg-white rounded-2xl border border-gray-200 flex">{createdCard}</div> : (
+              <>
+                {(cur.status !== 'idle' || (multi && cur.note && stillMissing.length > 0)) && <div className="flex flex-col gap-2 mb-4">{banners}</div>}
+                <div className={`grid gap-5 items-start ${fullChat ? 'xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px]' : 'lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_440px]'} ${cur.status === 'writing' ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {/* the brief */}
+                  <section className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-8 flex flex-col gap-6 min-w-0">
+                    {taskField && (
+                      <div id="tcfs-task_name" className={`rounded-xl transition-shadow duration-300 ${flash === 'task_name' ? 'ring-2 ring-amber-400 ring-offset-4' : ''}`}>
+                        <label htmlFor="tcfs-task-input" className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                          {taskField.label}{taskField.required && <span className="text-red-500">*</span>}
+                          {taskMissing && <span className="normal-case tracking-normal text-[10px] font-semibold px-1.5 py-px rounded bg-amber-100 text-amber-800">Needed</span>}
+                        </label>
+                        {/* a title that wraps (long names stay readable); Enter doesn't add a line — a Monday name is one line */}
+                        <AutoTextarea id="tcfs-task-input" minRows={1} value={draft.task_name || ''} dir="auto"
+                          onChange={e => setField('task_name')(e.target.value.replace(/\s*\n+\s*/g, ' '))}
+                          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.preventDefault(); }}
+                          placeholder="What’s being made — e.g. Gravité static, BF sale"
+                          className={`w-full text-[24px] sm:text-[30px] leading-tight font-bold text-[#030b2e] placeholder:text-gray-300 placeholder:font-semibold bg-transparent outline-none border-b-2 pb-2 transition-colors ${taskMissing ? 'border-amber-400' : 'border-gray-100 focus:border-[#4a55ff]'}`} />
+                        <div className="mt-2 text-xs text-gray-500 truncate" title={itemName(draft)}>Monday name: <b className="text-gray-800">{itemName(draft) || '—'}</b></div>
+                      </div>
+                    )}
+                    {briefFields.map(bigField)}
+                    {!briefFields.length && <div className="text-sm text-gray-400">This board has no brief fields.</div>}
+                  </section>
+
+                  {/* the details */}
+                  <div className="flex flex-col gap-4 min-w-0">
+                    {sideGroups.map(g => {
+                      const need = g.fields.filter(f => stillMissing.includes(f.key)).length;
+                      return (
+                        <section key={g.title} className="bg-white rounded-2xl border border-gray-200 p-5">
+                          <h3 className="flex items-center justify-between text-[13px] font-bold text-[#030b2e] mb-4">
+                            {g.title}
+                            {need > 0 && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">{need} needed</span>}
+                          </h3>
+                          {/* two fields a row where the card is wide enough to keep product names readable; one when the assistant takes the room */}
+                          <div className={`grid grid-cols-1 gap-x-3 gap-y-4 ${fullChat ? '' : 'sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2'}`}>
+                            {g.fields.map(f => <div key={f.key} className={`min-w-0 ${wideField(f) && !fullChat ? 'sm:col-span-2 lg:col-span-1 xl:col-span-2' : ''}`}>{bigField(f)}</div>)}
+                          </div>
+                        </section>
+                      );
+                    })}
+                    <section className="bg-white rounded-2xl border border-gray-200 p-5">
+                      <h3 className="flex items-center justify-between text-[13px] font-bold text-[#030b2e] mb-3">
+                        Files
+                        <button type="button" onClick={() => fileInput.current?.click()} className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:border-[#0808f8] hover:text-[#0808f8]"><Paperclip size={12} /> Add files</button>
+                      </h3>
+                      {files.length > 0 ? (
+                        <div className="flex flex-col gap-2">
+                          {files.map(f => (
+                            <FileChip key={f.key} f={f}
+                              onToggle={(k) => setFiles(fs => fs.map(x => (x.key === f.key ? { ...x, [k]: !x[k] } : x)))}
+                              onRemove={() => { if (f.preview) URL.revokeObjectURL(f.preview); setFiles(fs => fs.filter(x => x.key !== f.key)); }} />
+                          ))}
+                          {multi && ticketFiles && (
+                            <div className="mt-2 pt-3 border-t border-gray-100">
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">On this ticket</div>
+                              {ticketFiles}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <button type="button" onClick={() => fileInput.current?.click()}
+                          className="w-full rounded-xl border-2 border-dashed border-gray-200 hover:border-[#0808f8] hover:bg-[#0808f8]/5 text-gray-400 hover:text-[#0808f8] py-6 flex flex-col items-center gap-1 transition-colors">
+                          <UploadCloud size={22} />
+                          <span className="text-xs font-semibold">Drop files anywhere on this screen, or click</span>
+                          <span className="text-[11px] opacity-80">References, scripts, screenshots — read for the brief and attached</span>
+                        </button>
+                      )}
+                    </section>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* bottom bar: what's still needed (click → jump there) + submit */}
+      <footer className="bg-white border-t border-gray-200 flex-none px-4 sm:px-6 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex-1 min-w-[220px] flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
+            {cur.created ? <span className="flex items-center gap-1 font-semibold text-emerald-700"><CheckCircle2 size={14} /> Created on Monday</span>
+              : cur.status === 'writing' ? <span className="flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Writing this ticket…</span>
+                : stillMissing.length ? (
+                  <>
+                    <span className="font-semibold text-amber-800 mr-0.5">Still needed:</span>
+                    {stillMissing.map(k => (
+                      <button key={k} type="button" onClick={() => jumpTo(k)} title="Go to this field"
+                        className="px-2.5 py-1 rounded-full border border-amber-200 bg-amber-50 text-amber-900 font-semibold hover:bg-amber-100">{label(k)}</button>
+                    ))}
+                  </>
+                ) : <span className="flex items-center gap-1 font-semibold text-emerald-700"><CheckCircle2 size={14} /> Ready — review and submit</span>}
+            {multi && <span className="text-gray-400 ml-1">· {openReady.length} of {open.length} tickets ready{writingCount ? ` · writing ${writingCount}…` : ''}</span>}
+          </div>
+          <div className="flex items-center gap-2 ml-auto">{submitButtons}</div>
+        </div>
+        {error && <div className="mt-2 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs">{error}</div>}
+      </footer>
+
+      {dragOver === 'full' && (
+        <div className="absolute inset-3 z-10 rounded-3xl border-2 border-dashed border-[#0808f8] bg-[#0808f8]/5 backdrop-blur-[1px] flex flex-col items-center justify-center text-[#0808f8] pointer-events-none">
+          <UploadCloud size={36} /><div className="font-semibold mt-1">Drop files to add them</div><div className="text-xs opacity-70">Read for the brief and attached to {multi ? 'the tickets' : 'the ticket'}</div>
+        </div>
+      )}
+    </div>, document.body);
 
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_460px] gap-5 items-start">
-      {/* Chat */}
-      <div className="relative bg-white rounded-2xl border border-gray-200 flex flex-col" style={{ height: 'calc(100vh - 260px)', minHeight: 520 }}
-        onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false); }}
-        onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
-        {dragOver && (
-          <div className="absolute inset-2 z-10 rounded-2xl border-2 border-dashed border-[#0808f8] bg-[#0808f8]/5 flex flex-col items-center justify-center text-[#0808f8] pointer-events-none">
-            <UploadCloud size={30} /><div className="font-semibold mt-1">Drop files to add them</div><div className="text-xs opacity-70">I’ll read them for the brief and attach them to the ticket</div>
-          </div>
-        )}
-        <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
-          <Sparkles size={16} className="text-[#0808f8]" />
-          <span className="text-sm font-bold text-[#030b2e]">Ticket assistant</span>
-          <span className="text-xs text-gray-400 hidden sm:inline">· one ticket or several — I’ll fill the forms</span>
-          <span className="ml-auto flex items-center gap-3">
-            {messages.length > 0 && <button type="button" onClick={reset} className="text-xs font-semibold text-gray-500 hover:text-gray-800 flex items-center gap-1"><RotateCcw size={12} /> Start over</button>}
-            {share ? <button type="button" onClick={share.onChangeRequester} className="text-xs text-gray-500 hover:text-[#0808f8]" title="Change who the request is from">as <b className="text-gray-800">{share.requester?.name}</b></button> : <RequestLink />}
-          </span>
-        </div>
-        <div ref={scroller} className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3">
-          {!messages.length && (
-            <div className="m-auto max-w-lg text-center">
-              <div className="text-2xl font-black text-[#030b2e] uppercase" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>What do you need made, {firstName || 'there'}?</div>
-              <p className="text-sm text-gray-500 mt-1">Write it like you’d tell the team. Paste links (Google Docs, Dropbox, references) and add files or screenshots — I’ll read them, pick the board, fill every field and ask only if something essential is missing.</p>
-              <p className="text-sm text-gray-500 mt-2"><Layers size={13} className="inline -mt-0.5 text-[#0808f8]" /> <b className="text-gray-700">Several things at once?</b> List them in one message — I’ll make a ticket for each (and ask if it isn’t clear).</p>
-              <div className="flex flex-col gap-2 mt-5">
-                {STARTERS.map(s => <button key={s} type="button" onClick={() => send(s)} className="text-left whitespace-pre-line text-sm px-4 py-2.5 rounded-xl border border-gray-200 hover:border-[#0808f8] hover:bg-[#0808f8]/5 text-gray-700">{s}</button>)}
-              </div>
-            </div>
-          )}
-          {messages.map((m, i) => (
-            <div key={i} className={`flex flex-col gap-1.5 max-w-[85%] ${m.role === 'user' ? 'self-end items-end' : 'self-start items-start'}`}>
-              <div className={`text-sm leading-relaxed px-4 py-2.5 rounded-2xl whitespace-pre-wrap ${m.role === 'user' ? 'bg-[#030b2e] text-white rounded-br-md' : m.error ? 'bg-red-50 text-red-700 rounded-bl-md' : 'bg-gray-100 text-gray-900 rounded-bl-md'}`} dir="auto">
-                {m.content}
-                {m.files?.length > 0 && <div className="mt-1.5 text-[11px] opacity-70 flex items-center gap-1"><Paperclip size={11} /> {m.files.join(', ')}</div>}
-              </div>
-              {m.batch?.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {m.batch.map((b, j) => {
-                    const live = tickets.find(t => t.id === b.id);
-                    return (
-                      <button key={b.id} type="button" disabled={!live} onClick={() => setActiveId(b.id)}
-                        className={`inline-flex items-center gap-1.5 text-xs font-semibold pl-1 pr-2.5 py-1 rounded-full border transition-colors disabled:opacity-40 ${live && live.id === cur.id ? 'border-[#030b2e] bg-[#030b2e] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#0808f8]'}`}>
-                        <span className="w-4 h-4 rounded-full bg-gray-100 text-gray-500 text-[9px] font-bold flex items-center justify-center">{j + 1}</span>
-                        <span className="truncate max-w-[180px]">{live ? nameOf(live) : b.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {m.choices?.length > 0 && i === lastIdx && !busy && (
-                <div className="flex flex-wrap gap-1.5">
-                  {m.choices.map(c => (
-                    <button key={c} type="button" onClick={() => send(c)}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-full border border-[#0808f8]/30 text-[#0808f8] bg-[#0808f8]/5 hover:bg-[#0808f8] hover:text-white transition-colors">{c}</button>
-                  ))}
-                </div>
-              )}
-              {m.sources?.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {m.sources.map((s, j) => (
-                    <span key={j} title={s.note || (s.type === 'link' ? s.url : s.name)}
-                      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${s.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                      {s.type === 'link' ? <Link2 size={10} /> : <Paperclip size={10} />}
-                      {s.ok ? 'Read' : 'Couldn’t read'} · {s.type === 'link' ? (s.title || shortUrl(s.url)).slice(0, 40) : s.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-          {busy && <div className="self-start bg-gray-100 text-gray-500 text-sm px-4 py-2.5 rounded-2xl rounded-bl-md flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> {busyLabel || 'Writing the ticket…'}</div>}
-        </div>
-        {files.length > 0 && (
-          <div className="px-3 pt-3 border-t border-gray-100 flex flex-wrap gap-2">
-            {files.map(f => (
-              <FileChip key={f.key} f={f}
-                onToggle={(k) => setFiles(fs => fs.map(x => (x.key === f.key ? { ...x, [k]: !x[k] } : x)))}
-                onRemove={() => { if (f.preview) URL.revokeObjectURL(f.preview); setFiles(fs => fs.filter(x => x.key !== f.key)); }} />
-            ))}
-          </div>
-        )}
-        <form className={`p-3 flex items-end gap-2 ${files.length ? '' : 'border-t border-gray-100'}`} onSubmit={(e) => { e.preventDefault(); send(); }}>
-          <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-          <button type="button" onClick={() => fileInput.current?.click()} title="Add files or images (or drop / paste them)"
-            className="w-11 h-11 rounded-full border border-gray-200 text-gray-500 hover:text-[#0808f8] hover:border-[#0808f8] flex items-center justify-center flex-none"><Paperclip size={17} /></button>
-          <textarea value={input} onChange={e => setInput(e.target.value)} rows={2} dir="auto"
-            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-            onPaste={(e) => { const pasted = Array.from(e.clipboardData?.files || []); if (pasted.length) { e.preventDefault(); addFiles(pasted); } }}
-            placeholder={multi ? 'Tell me what to change — name a ticket (“the NeoRoot one…”) or say “all”' : messages.length ? 'Reply, or tell me what to change…' : 'e.g. Gravité static for Meta, 3 versions, 1x1 + 4x5, Natalie, due Sunday — or list several tickets, one per line'}
-            className="flex-1 resize-none text-sm px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
-          <button type="submit" disabled={busy || uploading || (!input.trim() && !files.some(f => f.id && !sentFiles.current.has(f.id)))} title={uploading ? 'Waiting for uploads…' : 'Send'}
-            className="w-11 h-11 rounded-full text-white flex items-center justify-center disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>{uploading ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}</button>
-        </form>
-      </div>
+      {/* Chat (in the assistant panel instead while full screen shows it) */}
+      {full && fullChat
+        ? <div className="bg-white rounded-2xl border border-gray-200" style={{ height: 'calc(100vh - 260px)', minHeight: 520 }} />
+        : chatPanel(false)}
 
       {/* Form */}
       <div className="bg-white rounded-2xl border border-gray-200 flex flex-col" style={{ maxHeight: 'calc(100vh - 260px)', minHeight: 520 }}>
         <div className="px-5 py-3 border-b border-gray-100">
-          {multi ? (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 pb-2.5 mb-1" role="tablist" aria-label="Tickets">
-              {tickets.map((t, i) => (
-                <TicketTab key={t.id} t={t} i={i} name={nameOf(t)} active={t.id === cur.id} missing={missingOf(t).length}
-                  onClick={() => setActiveId(t.id)} onRemove={!t.created && open.length > 1 && !submitting ? () => removeTicket(t) : null} />
-              ))}
-              <button type="button" onClick={() => addTicket()} disabled={submitting} title="Add a ticket by hand (takes the brand, product, deadline and requester from this one)"
-                className="w-8 h-8 rounded-xl border border-dashed border-gray-300 text-gray-500 hover:border-[#0808f8] hover:text-[#0808f8] flex items-center justify-center flex-none"><Plus size={14} /></button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">1 ticket</span>
-              <span className="flex items-center gap-1">
-                <button type="button" onClick={splitWithAI} disabled={busy || !messages.length} title="Ask the assistant to split this request into separate tickets"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-gray-500"><Scissors size={12} /> Split into tickets</button>
-                <button type="button" onClick={() => addTicket()} title="Add another ticket by hand"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5"><Plus size={12} /> Add ticket</button>
-              </span>
-            </div>
-          )}
-          {!cur.created && (
-            <div className="flex p-1 rounded-xl bg-gray-100">
-              {[['video', 'Video Projects', Film], ['design', 'Design Projects 2.0', PenTool]].map(([k, lbl, Icon]) => (
-                <button key={k} type="button" onClick={() => setBoard(k)} className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 rounded-lg ${board === k ? 'bg-white shadow text-[#030b2e]' : 'text-gray-500'}`}><Icon size={13} /> {lbl}</button>
-              ))}
-            </div>
-          )}
+          <div className={`flex items-center justify-between gap-2 ${multi ? 'mb-1' : 'mb-2.5'}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{multi ? `${tickets.length} tickets` : '1 ticket'}</span>
+            <span className="flex items-center gap-1">
+              {!multi && (
+                <>
+                  <button type="button" onClick={splitWithAI} disabled={busy || !messages.length} title="Ask the assistant to split this request into separate tickets"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-gray-500"><Scissors size={12} /> Split into tickets</button>
+                  <button type="button" onClick={() => addTicket()} title="Add another ticket by hand"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5"><Plus size={12} /> Add ticket</button>
+                </>
+              )}
+              <button type="button" onClick={() => setFull(true)} title="Open the ticket in full screen — every field big, the brief at full length"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg border border-gray-200 text-gray-600 hover:border-[#0808f8] hover:text-[#0808f8] hover:bg-[#0808f8]/5"><Maximize2 size={12} /> Full screen</button>
+            </span>
+          </div>
+          {multi && tabsRow('pt-1.5 pb-2.5 mb-1')}
+          {!cur.created && boardSwitch('')}
           <div className="mt-3 flex items-center gap-2 text-xs text-gray-500 min-h-[18px]">
             {(draft.product || draft.task_name) && <span className="truncate">Monday name: <b className="text-gray-900">{itemName(draft) || '—'}</b></span>}
             {multi && !cur.created && (
@@ -579,73 +918,29 @@ export default function TicketCreator({ api = studioApi, share = null }) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
-          {cur.created ? (
-            <div className="m-auto text-center py-10">
-              <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
-              <div className="font-bold text-[#030b2e] mt-2">Created on {BOARD_LABEL[cur.board]}</div>
-              <div className="text-sm text-gray-600 mt-0.5">{cur.created.name}</div>
-              {cur.created.url && <a href={cur.created.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-4 text-sm font-semibold px-4 py-2 rounded-xl text-white" style={{ background: '#0808f8' }}>Open in Monday <ExternalLink size={13} /></a>}
-            </div>
-          ) : (
+          {cur.created ? createdCard : (
             <>
-              {cur.status === 'writing' && (
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#0808f8] bg-[#0808f8]/5 rounded-xl px-3 py-2"><Loader2 size={13} className="animate-spin" /> Writing this ticket{cur.title ? ` — ${cur.title}` : ''}…</div>
-              )}
-              {cur.status === 'error' && (
-                <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 rounded-xl px-3 py-2">
-                  <AlertTriangle size={13} className="flex-none" /> <span className="flex-1">{cur.error || 'Something went wrong'}</span>
-                  {!submitting && <button type="button" onClick={() => redraft(cur)} disabled={!messages.length} className="font-semibold underline flex-none">Try again</button>}
-                </div>
-              )}
-              {multi && cur.note && cur.status === 'idle' && stillMissing.length > 0 && (
-                <div className="text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2" dir="auto">{cur.note}</div>
-              )}
+              {banners}
               <div className={cur.status === 'writing' ? 'opacity-50 pointer-events-none flex flex-col gap-3.5' : 'flex flex-col gap-3.5'}>
                 {fields.map(f => (
-                  <Field key={f.key} f={f} value={draft[f.key]} missing={stillMissing.includes(f.key) && (cur.missing.includes(f.key) || multi)}
-                    onChange={(v) => setDraft(d => ({ ...d, [f.key]: v }))} />
+                  <Field key={f.key} f={f} value={draft[f.key]} missing={showMissing(f.key)} onChange={setField(f.key)} />
                 ))}
               </div>
               <div>
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Files for {multi ? 'this ticket' : 'the ticket'}</span>
-                {curFiles.length ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {curFiles.map(f => {
-                      const on = !cur.files || cur.files.includes(f.id);
-                      const toggle = () => patch(cur.id, t => {
-                        const all = curFiles.map(x => x.id);
-                        const set = new Set(t.files || all);
-                        if (set.has(f.id)) set.delete(f.id); else set.add(f.id);
-                        return { files: set.size === all.length ? null : [...set] };
-                      });
-                      return multi ? (
-                        <button key={f.key} type="button" onClick={toggle} title={on ? 'Goes with this ticket — click to leave it off' : 'Left off this ticket — click to add it'}
-                          className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border ${on ? 'bg-gray-100 border-gray-100 text-gray-700' : 'border-dashed border-gray-300 text-gray-400 line-through'}`}>
-                          <Paperclip size={11} /> {f.name}
-                        </button>
-                      ) : <span key={f.key} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700"><Paperclip size={11} /> {f.name}</span>;
-                    })}
-                  </div>
-                ) : <div className="text-xs text-gray-400">None — add files with <Paperclip size={11} className="inline" /> in the chat (or drop / paste them there).</div>}
+                {ticketFiles || <div className="text-xs text-gray-400">None — add files with <Paperclip size={11} className="inline" /> in the chat (or drop / paste them there).</div>}
               </div>
             </>
           )}
         </div>
         <div className="px-5 py-3 border-t border-gray-100 flex items-center gap-2">
           <span className="text-xs text-gray-500 flex-1 min-w-0">{footer}</span>
-          {multi && !cur.created && open.length > 1 && (
-            <button type="button" disabled={!!stillMissing.length || cur.status !== 'idle' || submitting} onClick={() => askToSubmit('one')}
-              className="text-xs font-semibold px-3 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-40 flex-none">{share ? 'Send this one' : 'Submit this one'}</button>
-          )}
-          <button type="button"
-            disabled={submitting || (open.length > 1 ? !allReady : (cur.created || !!stillMissing.length || cur.status === 'writing'))}
-            onClick={() => askToSubmit(open.length > 1 ? 'all' : 'one')}
-            className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>
-            {open.length > 1 ? `${share ? 'Send' : 'Submit'} all ${open.length}` : (share ? 'Send to the studio' : 'Submit to Monday')}
-          </button>
+          {submitButtons}
         </div>
-        {error && <div className="mx-5 mb-3 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs">{error}</div>}
+        {error && !full && <div className="mx-5 mb-3 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs">{error}</div>}
       </div>
+
+      {fullScreen}
 
       {!share && form.recent?.length > 0 && (
         <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-200 px-5 py-3">
@@ -663,7 +958,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
       )}
 
       {confirm && toSubmit.length > 0 && createPortal(
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4" style={{ background: 'rgba(3,11,46,.5)' }} onClick={() => !submitting && setConfirm(false)}>
+        <div className="fixed inset-0 z-[94] flex items-center justify-center p-4" style={{ background: 'rgba(3,11,46,.5)' }} onClick={() => !submitting && setConfirm(false)}>
           <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6" onClick={e => e.stopPropagation()}>
             {toSubmit.length === 1 ? (() => {
               const t = toSubmit[0];

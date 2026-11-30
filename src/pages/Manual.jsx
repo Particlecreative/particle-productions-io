@@ -10,6 +10,7 @@ import clsx from 'clsx';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '30 Nov 2026', items: [
+    '⤢ New ticket in full screen: “Full screen” at the top of the form opens every field big — the task name as a title, the brief at full length on the left (it grows as you type, with a word count), brand / delivery / people in cards on the right. “Still needed” at the bottom jumps to each empty field; “Assistant” opens the chat beside it so you can keep asking for changes; drop files anywhere on the screen. Esc closes it.',
     '🧩 New ticket makes several tickets at once: list what you need in one message (or link a doc that lists it) — you get a tab per ticket, each with its own brief and files. Not sure if it’s one ticket or more? It asks, with buttons. You can also split by hand (“Split into tickets”, “+ Add ticket”), change one ticket by naming it (“make the NeoRoot one 15s”), and send them all with “Submit all”.',
     '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail; your hours are live in CP and only you see yours. Clock in / out and “Ask for time off” open BambooHR — come back and CP has already updated.',
   ] },
@@ -63,6 +64,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '30 Nov 2026', items: [
+    '⤢ New ticket in full screen: “Full screen” on the form shows the whole brief big, the details in cards beside it, and a “Still needed” bar that jumps to each empty field. The assistant can sit beside it; Esc closes.',
     '🧩 New ticket makes several tickets at once: list them in one message — a tab per ticket, each with its own brief and files, then “Submit all”. It asks when it isn’t sure, and you can split or add tickets by hand.',
     '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail. Your hours are live in CP — the timer, today, this week, the month — and only you see yours.',
     '🟢 Clock in / out: the button (top bar, Home or My HR) opens BambooHR — click Clock In there, come back, and CP has already flipped to your running timer.',
@@ -392,6 +394,11 @@ const GROWTH_CATEGORY = {
           'Write what you need like you’d tell the team — paste links, add files or screenshots.',
           'The assistant picks Video or Design, fills the Monday form and asks only what’s missing.',
           'Submit → the ticket is on Monday (as you, when your Monday is connected), with a Dropbox folder for the finished files — and for video a Frame.io folder for the cuts. Both links are on the ticket and in the brief.',
+        ]},
+        { type: 'guide', title: 'Full screen', steps: [
+          '“Full screen” (top right of the form) opens the ticket over the whole screen: the task name big as a title, the brief fields at full length (they grow as you type), and the details in cards — Brand & product, Delivery, People, Files.',
+          'The bar at the top: Video / Design, how many required fields are filled, and — with several tickets — a tab per ticket. The bar at the bottom: “Still needed” — click a field to jump to it — and Submit.',
+          '“Assistant” opens the chat beside the form (it remembers your choice), so you can keep asking for changes while you read. Drop files anywhere on the screen. Esc or “Exit full screen” goes back.',
         ]},
         { type: 'guide', title: 'Several tickets at once', steps: [
           'List them in one message (“1. … 2. … 3. …”, or “a Gravité static, a NeoRoot UGC edit and a BF banner”) — or link a doc that lists them. Each gets its own tab and its own brief, written side by side.',
