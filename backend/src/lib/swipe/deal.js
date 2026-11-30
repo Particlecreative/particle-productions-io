@@ -106,6 +106,9 @@ async function dealConcepts(runId) {
   const t = run.ticket || {};
   const copy = copyFromTicket(t.supporting, t.concept, t.brief?.text);
   await step(copy.length ? `Read ${copy.length} copy variant${copy.length === 1 ? '' : 's'} from the ticket` : 'No V1/V2/V3 lines in the ticket — Claude reads the brief for copy');
+  const refs = await require('./tickets').referenceImages(t).catch(() => []);
+  const linked = (t.references || []).length + (t.upspring || []).length;
+  if (linked) await step(refs.length ? `Showing Claude ${refs.length} reference image${refs.length === 1 ? '' : 's'} (${[...new Set(refs.map(r => (r.from === 'upspring' ? 'Upspring' : 'Monday')))].join(' + ')})` : 'The ticket’s references couldn’t be read (too big or gone) — dealing from the text');
   const evidence = run.target?.evidence || {};
   const user = `<ticket>
 ${JSON.stringify({ name: t.name, lane: t.lane, products: t.products, campaigns: t.campaigns, holiday: t.holiday, versions: t.versions, sizes: t.sizes,
@@ -116,9 +119,6 @@ ${JSON.stringify({ name: t.name, lane: t.lane, products: t.products, campaigns: 
 <evidence>${JSON.stringify(evidence).slice(0, 6000)}</evidence>
 <references>${JSON.stringify(refs.map((r, i) => ({ image: i + 1, from: r.from, name: r.name, about: r.about || undefined })))}</references>
 Deal the cards.`;
-  const refs = await require('./tickets').referenceImages(t).catch(() => []);
-  const linked = (t.references || []).length + (t.upspring || []).length;
-  if (linked) await step(refs.length ? `Showing Claude ${refs.length} reference image${refs.length === 1 ? '' : 's'} (${[...new Set(refs.map(r => (r.from === 'upspring' ? 'Upspring' : 'Monday')))].join(' + ')})` : 'The ticket’s references couldn’t be read (too big or gone) — dealing from the text');
   const content = [
     ...refs.map(r => ({ type: 'image', source: { type: 'base64', media_type: r.mimeType, data: r.base64 } })),
     { type: 'text', text: user },
