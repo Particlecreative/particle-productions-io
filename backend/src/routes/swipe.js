@@ -27,7 +27,8 @@ const { enqueue, recent } = require('../lib/swipe/queue');
 const router = express.Router();
 router.use(verifyJWT);
 
-const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
+// next is passed through: the access check below is a middleware (30 Nov 2026: without it every request failed with "next is not a function")
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => {
   const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
   if (status >= 500) console.error('[swipe]', req.method, req.path, e.message);
   res.status(status).json({ error: e.message || 'Something went wrong' });
@@ -74,6 +75,11 @@ router.get('/overview', wrap(async (req, res) => {
 
 // ── tickets ──
 router.get('/tickets', wrap(async (req, res) => res.json(await tickets.queue())));
+router.get('/resolve', wrap(async (req, res) => {
+  const id = tickets.itemIdFrom(req.query.link);
+  if (!id) return res.status(400).json({ error: 'Paste a Monday ticket link (…/boards/…/pulses/…) or its id' });
+  res.json({ id });
+}));
 router.get('/tickets/:id', wrap(async (req, res) => {
   if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
   res.json(await tickets.ticket(req.params.id));

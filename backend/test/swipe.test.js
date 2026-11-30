@@ -274,3 +274,12 @@ test('concept names lose the product and channel words the title repeats', () =>
   assert.equal(G.conceptFromTitle('Hand Cream | New Year 2027 | Meta | Hero', { product: 'Hand Cream', campaign: 'New Year 2027', channel: 'Meta' }), 'Hero');
   assert.equal(G.conceptFromTitle('Face Cream | Meta | Face Cream', { product: 'Face Cream' }), 'Face Cream');   // never empty
 });
+
+test('a pasted Monday link opens its ticket', () => {
+  const { itemIdFrom } = require('../src/lib/swipe/tickets');
+  assert.equal(itemIdFrom('https://particleformen.monday.com/boards/8036329818/pulses/18412345678'), '18412345678');
+  assert.equal(itemIdFrom('https://particleformen.monday.com/boards/8036329818/views/1/pulses/18412345678?x=1'), '18412345678');
+  assert.equal(itemIdFrom('https://particleformen.monday.com/items/18412345678'), '18412345678');
+  assert.equal(itemIdFrom(' 18412345678 '), '18412345678');
+  assert.equal(itemIdFrom('https://www.figma.com/design/abc'), null);
+});

@@ -105,7 +105,7 @@ function destination(t, withMap) {
     figma_url: '#', page: withMap ? { label: pg.label, group: pg.group, nodes: pg.nodes, grid: { padding: 100, pitch: 1300, gap: 500 } } : { label: pg.label, group: pg.group }, rebuild: false,
   };
 }
-const listRow = (t) => ({ id: t.id, name: t.name, lane: t.lane || 'Particle', url: '#', status: t.status, requested_by: t.requested_by, products: t.products, campaigns: t.campaigns, platform: t.platform, brand: t.brand, designer: t.designer, versions: t.versions, deadline: t.deadline, created_at: '2026-11-29T10:00:00Z', destination: destination(t, false) });
+const listRow = (t) => ({ id: t.id, name: t.name, lane: t.lane || 'Particle', url: '#', status: t.status, group: t.status === 'Pending' ? 'Designer Pending' : 'Form Requests', requested_by: t.requested_by, products: t.products, campaigns: t.campaigns, platform: t.platform, brand: t.brand, designer: t.designer, versions: t.versions, deadline: t.deadline, created_at: '2026-11-29T10:00:00Z', destination: destination(t, false) });
 
 const ARCH = [['comparison', 'Comparison', 41], ['social_proof', 'Social proof', 37], ['before_after', 'Before & after', 29], ['bold', 'Bold statement', 26], ['model_slogan', 'Model + slogan', 22], ['sale_hero', 'Sale hero', 19], ['quote', 'Quote card', 14], ['text_led', 'Text-led', 12], ['annotated', 'Annotated face', 9], ['chart', 'Chart', 7], ['receipt', 'Receipt offer', 5], ['partner', 'Partner proof', 4], ['amazon', 'Amazon badge', 3]];
 
@@ -118,18 +118,18 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     runs: { n: 0, active: 0 },
     connections: { figma: { connected: true, account: 'captain', write: 'plugin', note: 'Reading with the Captain’s Figma account until Swipe has its own' }, monday: { connected: true, mode: 'read only in Rehearsal' }, claude: { connected: true }, higgsfield: { connected: true }, upspring: { connected: true }, afterlife: { connected: true } },
   };
-  if (p === '/tickets') return { items: TICKETS.map(listRow), fallback: true, statuses: ['Ready for Assignment', 'Pending', 'Working'], missing_trigger: ['Ready for Swipe'], model_version: state.version };
+  if (p === '/tickets') return { items: TICKETS.map(listRow), total: TICKETS.length, fallback: true, groups: ['Form Requests'], statuses: ['Pending', 'Ready for Assignment'], missing_trigger: ['Ready for Swipe'], model_version: state.version };
   const tm = p.match(/^\/tickets\/(\d+)(\/destination)?$/);
   if (tm) {
     const t = TICKETS.find(x => x.id === tm[1]);
-    if (!t) throw Object.assign(new Error('That ticket isn’t on the Design board'), { status: 404 });
+    if (!t) throw Object.assign(new Error('No Monday ticket with that id — check the link (sample data here: try 19000000001)'), { status: 404 });
     if (tm[2] && method === 'PUT') state.overrides[t.id] = body;
     if (tm[2] && method === 'DELETE') delete state.overrides[t.id];
     return { ...listRow(t), sizes: ['1x1', '4x5', '9x16'], other_sizes: null, supporting: t.supporting, concept: '', brief: { text: t.briefText, by: t.requested_by[0], at: '2026-11-29T10:00:00Z' }, references: [], destination: destination(t, true), evidence: { match: t.arch ? { key: t.arch[0], name: t.arch[1], example: { page: 'Face Cream', name: `Face Cream | Meta | ${t.arch[1]} Slogan | Rae` }, seen: 29 } : null }, runs: [], mode: state.mode };
   }
   if (p === '/library') return { version: state.version, sections: 412, unclassified: 184, archetypes: ARCH.map(([key, name, count]) => ({ key, name, count, share: count / 412, status: 'learning', win_rate: null, examples: [1, 2, 3].map(i => ({ file_key: FILES[0].file_key, file: 'MEDIA-Products-2026', page: 'Face Cream', page_id: '1:6', id: `${key}:${i}`, name: `Face Cream | Meta | ${name} ${i} | ALEX`, concept: `${name} ${i}` })) })) };
   if (p === '/thumbs') return { thumbs: Object.fromEntries((qs.get('ids') || '').split(',').map(id => [id, null])) };
-  if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_fallback_statuses: ['Ready for Assignment', 'Pending', 'Working'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };
+  if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_groups: ['Form Requests'], queue_statuses: ['Pending', 'Ready for Assignment'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };
   if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; return fixtureCall('/settings'); }
   if (p === '/mode' || p === '/kill') {
     const to = p === '/kill' ? 'rehearsal' : body.to;

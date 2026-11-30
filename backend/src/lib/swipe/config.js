@@ -16,9 +16,9 @@ const DEFAULTS = {
   access: 'admin',                                   // swipe.access — admin (pilot) · editor · everyone
   test_file_key: 'qTzVZh3p4cEXc6OiK24sUY',           // Captain Caption's test file (Rehearsal writes only here)
   design_board: '8036329818',                        // Design Projects 2.0
-  trigger_statuses: ['Ready for Swipe'],             // the queue: Design items in these statuses
-  // until a "Ready for Swipe" status exists on the board, show Particle · Meta tickets waiting for a designer
-  queue_fallback_statuses: ['Ready for Assignment', 'Ready For Assigment', 'Pending', 'Working'],
+  trigger_statuses: ['Ready for Swipe'],             // the queue: Design items in these statuses (once the label exists)…
+  queue_groups: ['Form Requests'],                   // …and in these groups (where CP's New ticket lands)…
+  queue_statuses: ['Pending', 'Ready for Assignment', 'Ready For Assigment'],   // …and these statuses (Tomer, 30 Nov 2026)
   handoff_status: 'Draft Ready',                     // On Air: where a built ticket moves (must not trigger the Captain)
   sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true },
   safe_zones: {                                      // px inside each frame Meta's UI may cover
@@ -47,14 +47,14 @@ async function getConfig() {
 }
 
 // Mode changes go through setMode (logged, confirmed) — never through a plain settings save
-const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_fallback_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback'];
+const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_groups', 'queue_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback'];
 
 function cleanPatch(patch) {
   const out = {};
   for (const k of EDITABLE) if (patch && k in patch) out[k] = patch[k];
   if ('access' in out && !ACCESS.includes(out.access)) throw Object.assign(new Error('access must be admin, editor or everyone'), { status: 400 });
   if ('test_file_key' in out && !/^[0-9a-zA-Z]{20,64}$/.test(String(out.test_file_key || ''))) throw Object.assign(new Error('That doesn’t look like a Figma file key'), { status: 400 });
-  for (const k of ['trigger_statuses', 'queue_fallback_statuses', 'layers']) if (k in out) out[k] = (Array.isArray(out[k]) ? out[k] : []).map(s => String(s).trim()).filter(Boolean).slice(0, 30);
+  for (const k of ['trigger_statuses', 'queue_groups', 'queue_statuses', 'layers']) if (k in out) out[k] = (Array.isArray(out[k]) ? out[k] : []).map(s => String(s).trim()).filter(Boolean).slice(0, 30);
   if ('handoff_status' in out) out.handoff_status = String(out.handoff_status || '').trim().slice(0, 60);
   if ('confidence_min' in out) out.confidence_min = Math.min(Math.max(Number(out.confidence_min) || 0.8, 0.5), 0.99);
   if ('sizes' in out) out.sizes = Object.fromEntries(Object.entries(out.sizes || {}).filter(([k]) => /^\d{3,4}x\d{3,4}$/.test(k)).map(([k, v]) => [k, !!v]));

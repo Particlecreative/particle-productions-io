@@ -152,22 +152,42 @@ async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
   };
 }
 
-/** The queue: Design items in the trigger status — or, while that status doesn't exist yet, Particle · Meta tickets waiting. */
-async function queue({ limit = 40 } = {}) {
+const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Items in some groups of a board (newest first), with the same fields as fetchAllItems. */
+async function itemsInGroups(boardId, groupIds, cols) {
+  if (!groupIds.length) return [];
+  const d = await monday.mondayQuery(
+    `query ($board: [ID!], $groups: [String], $cols: [String!]) { boards(ids: $board) { groups(ids: $groups) { id items_page(limit: 100) { items { ${monday.ITEM_FIELDS} } } } } }`,
+    { board: [String(boardId)], groups: groupIds, cols });
+  return (d?.boards?.[0]?.groups || []).flatMap(g => g.items_page?.items || []);
+}
+
+/**
+ * The queue (Tomer, 30 Nov 2026: "tickets on Form Requests / Pending, or paste a Monday ticket link"):
+ * Design items in the queue groups (Form Requests) or the queue statuses (Ready for Swipe once it exists, Pending,
+ * Ready for Assignment), Particle-brand Meta work, newest first. Any other ticket opens by pasting its link.
+ */
+async function queue({ limit = 60 } = {}) {
   const cfg = await getConfig();
   const { meta, cols } = await columns(cfg.design_board);
   if (!cols.status) throw new Error('The Design board has no Status column');
-  const trigger = cfg.trigger_statuses.map(l => ({ label: l, idx: hasLabel(meta, cols.status, l) })).filter(x => x.idx != null);
-  const fallback = !trigger.length;
-  const use = fallback ? cfg.queue_fallback_statuses.map(l => ({ label: l, idx: hasLabel(meta, cols.status, l) })).filter(x => x.idx != null) : trigger;
-  if (!use.length) return { items: [], fallback, statuses: [], missing_trigger: cfg.trigger_statuses };
-  const { items } = await monday.fetchAllItems(cfg.design_board, {
-    cols: Object.values(cols),
-    queryParams: { rules: [{ column_id: cols.status, compare_value: use.map(x => x.idx), operator: 'any_of' }], order_by: [{ column_id: '__creation_log__', direction: 'desc' }] },
-    limit: 100, maxPages: 2,
-  });
-  let rows = items.map(i => shape(i, cols));
-  if (fallback) rows = rows.filter(r => (!r.brand || /particle/i.test(r.brand)) && (!r.platform || /meta/i.test(r.platform)));
+  const wantStatuses = [...cfg.trigger_statuses, ...(cfg.queue_statuses || cfg.queue_fallback_statuses || [])];
+  const statuses = [...new Map(wantStatuses.map(l => [norm(l), { label: l, idx: hasLabel(meta, cols.status, l) }])).values()].filter(x => x.idx != null);
+  const groups = (cfg.queue_groups || []).map(t => meta.groups.find(g => norm(g.title) === norm(t))).filter(Boolean);
+  const [byStatus, byGroup] = await Promise.all([
+    statuses.length ? monday.fetchAllItems(cfg.design_board, {
+      cols: Object.values(cols),
+      queryParams: { rules: [{ column_id: cols.status, compare_value: statuses.map(x => x.idx), operator: 'any_of' }], order_by: [{ column_id: '__creation_log__', direction: 'desc' }] },
+      limit: 100, maxPages: 2,
+    }).then(r => r.items) : [],
+    itemsInGroups(cfg.design_board, groups.map(g => g.id), Object.values(cols)),
+  ]);
+  const seen = new Set();
+  let rows = [...byGroup, ...byStatus].filter(i => !seen.has(String(i.id)) && seen.add(String(i.id))).map(i => shape(i, cols));
+  rows = rows.filter(r => (!r.brand || /particle/i.test(r.brand)) && (!r.platform || /meta/i.test(r.platform)));
+  rows.sort((x, y) => String(y.created_at || '').localeCompare(String(x.created_at || '')));
+  const total = rows.length;
   rows = rows.slice(0, limit);
   const model = await structure.latest();
   const tabs = await tables();
@@ -176,7 +196,18 @@ async function queue({ limit = 40 } = {}) {
     const d = await destination(r, { cfg, model, tabs }).catch(e => ({ error: e.message }));
     out.push({ ...r, supporting: undefined, concept: undefined, destination: d });
   }
-  return { items: out, fallback, statuses: use.map(x => x.label), missing_trigger: fallback ? cfg.trigger_statuses : [], model_version: model.version };
+  const triggerOn = cfg.trigger_statuses.some(l => hasLabel(meta, cols.status, l) != null);
+  return {
+    items: out, total, groups: groups.map(g => g.title), statuses: statuses.map(x => x.label),
+    missing_trigger: triggerOn ? [] : cfg.trigger_statuses, fallback: !triggerOn, model_version: model.version,
+  };
+}
+
+/** "https://….monday.com/boards/8036329818/pulses/123" · "…/items/123" · "123" → item id (pure). */
+function itemIdFrom(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/\/(?:pulses|items)\/(\d{5,20})/) || t.match(/[?&]item(?:_id)?=(\d{5,20})/) || t.match(/^(\d{5,20})$/);
+  return m ? m[1] : null;
 }
 
 /** One ticket: the brief (columns + the first update), and where it lands, with the page mini-map. */
@@ -184,7 +215,8 @@ async function ticket(itemId) {
   const cfg = await getConfig();
   const { cols } = await columns(cfg.design_board);
   const items = await monday.itemsByIds([String(itemId)], { cols: Object.values(cols) });
-  if (!items[0]) throw Object.assign(new Error('That ticket isn’t on the Design board'), { status: 404 });
+  if (!items[0]) throw Object.assign(new Error('No Monday ticket with that id — check the link'), { status: 404 });
+  if (items[0].board?.id && String(items[0].board.id) !== String(cfg.design_board)) throw Object.assign(new Error('That ticket is on another board — Swipe works on Design Projects 2.0 tickets'), { status: 400 });
   const t = shape(items[0], cols);
   const up = await monday.mondayQuery(`query ($ids: [ID!]) { items(ids: $ids) { updates(limit: 50) { id text_body created_at creator { id name } } assets { id name public_url file_extension } } }`, { ids: [String(itemId)] }).catch(() => null);
   const updates = up?.items?.[0]?.updates || [];
@@ -224,4 +256,4 @@ async function clearOverride(itemId) {
   await db.query(`DELETE FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin'`, [String(itemId)]);
 }
 
-module.exports = { WANT, columns, shape, queue, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };
+module.exports = { WANT, columns, shape, queue, itemIdFrom, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };

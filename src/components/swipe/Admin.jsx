@@ -328,7 +328,7 @@ function OutputSection({ settings, save }) {
   const [sizes, setSizes] = useState(settings.sizes);
   const [zone, setZone] = useState(settings.safe_zones?.['900x1600'] || { top: 224, bottom: 560, left: 54, right: 54 });
   const [layers, setLayers] = useState((settings.layers || []).join(', '));
-  const [st, setSt] = useState({ trigger: (settings.trigger_statuses || []).join(', '), fallback: (settings.queue_fallback_statuses || []).join(', '), handoff: settings.handoff_status || '' });
+  const [st, setSt] = useState({ trigger: (settings.trigger_statuses || []).join(', '), groups: (settings.queue_groups || []).join(', '), statuses: (settings.queue_statuses || settings.queue_fallback_statuses || []).join(', '), handoff: settings.handoff_status || '' });
   const tall = sizes['1080x1350'] ? (sizes['900x1600'] && sizes['1200x1200'] ? 4550 : null) : 3100;
   const risky = CAPTAIN_TRIGGERS.includes(st.handoff.trim().toLowerCase());
   const W = 150; const k = W / 900;
@@ -358,9 +358,10 @@ function OutputSection({ settings, save }) {
       <Panel title="Layer names" note="The fixed vocabulary inside every frame." right={<button type="button" className="sw-btn small" onClick={() => save({ layers: layers.split(',') })}>Save</button>}>
         <input className="sw-input w-full" value={layers} onChange={e => setLayers(e.target.value)} />
       </Panel>
-      <Panel title="Statuses" note="The queue reads the trigger status; On Air moves a built ticket to the hand-off status." right={<button type="button" className="sw-btn small" onClick={() => save({ trigger_statuses: st.trigger.split(','), queue_fallback_statuses: st.fallback.split(','), handoff_status: st.handoff })}>Save</button>}>
-        <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Trigger status</span><input className="sw-input" value={st.trigger} onChange={e => setSt({ ...st, trigger: e.target.value })} /></label>
-        <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Until the trigger status exists, show tickets in</span><input className="sw-input" value={st.fallback} onChange={e => setSt({ ...st, fallback: e.target.value })} /></label>
+      <Panel title="Queue & statuses" note="The Tickets list shows Particle · Meta work in these groups and statuses (any other ticket opens by pasting its link). On Air moves a built ticket to the hand-off status." right={<button type="button" className="sw-btn small" onClick={() => save({ trigger_statuses: st.trigger.split(','), queue_groups: st.groups.split(','), queue_statuses: st.statuses.split(','), handoff_status: st.handoff })}>Save</button>}>
+        <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Groups</span><input className="sw-input" value={st.groups} onChange={e => setSt({ ...st, groups: e.target.value })} placeholder="Form Requests" /></label>
+        <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Statuses</span><input className="sw-input" value={st.statuses} onChange={e => setSt({ ...st, statuses: e.target.value })} placeholder="Pending, Ready for Assignment" /></label>
+        <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Trigger status (once it exists on the board)</span><input className="sw-input" value={st.trigger} onChange={e => setSt({ ...st, trigger: e.target.value })} /></label>
         <label className="text-[13px] flex flex-col gap-1"><span className="sw-label">Hand-off status</span><input className="sw-input" value={st.handoff} onChange={e => setSt({ ...st, handoff: e.target.value })} /></label>
         {risky && <div className="sw-panel px-3 py-2 text-[13px] sw-warn" style={{ border: 0 }}>“{st.handoff}” starts a Captain Caption review — pick a status that doesn’t, so the Captain only proofs the designer’s finished version.</div>}
       </Panel>
