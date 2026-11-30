@@ -247,3 +247,30 @@ test('placement on lane pages: month headers side by side → after the newest s
   assert.equal(s.y, 1050); assert.equal(s.x, 63709 + 5300 + 500);
   assert.match(s.reason, /“4”/);
 });
+
+test('placement from the real holiday pages: wrapped rows fill up, then a new row; an empty new header is used', () => {
+  // Easter: one header, rows of five 9200-wide sections; the newest section sits in a short last row
+  const easter = [{ id: '5001:64', type: 'FRAME', name: '3', x: -604, y: -9349, w: 48000, h: 572 }];
+  const rowY = [-7889, -4289, -689, 2911];
+  let id = 100;
+  for (const y of rowY) for (let i = 0; i < 5; i++) easter.push({ id: `5${id++}:2`, type: 'SECTION', name: `P${id} | META | Easter | DAN`, x: -604 + i * 9700, y, w: 9200, h: 3100 });
+  easter.push({ id: '5548:2', type: 'SECTION', name: 'Face Cream | META | Easter | DAN', x: -604, y: 6511, w: 15700, h: 3100 });
+  const s1 = P.nextSlot(easter, { w: 4000, h: 3100 });
+  assert.equal(s1.y, 6511); assert.equal(s1.x, -604 + 15700 + 500);   // fits in the last row
+  const s2 = P.nextSlot(easter, { w: 40000, h: 3100 });                 // doesn't fit → a new row below
+  assert.equal(s2.x, -604); assert.equal(s2.y, 6511 + 3100 + 500); assert.match(s2.reason, /new row/);
+  // the New Year's page: only an empty "1" header → first section under it
+  const ny = P.nextSlot([{ id: '5001:29', type: 'FRAME', name: '1', x: -9007, y: -8115, w: 34953, h: 572 }], { w: 4000, h: 3100 });
+  assert.equal(ny.x, -9007); assert.equal(ny.y, -8115 + 572 + 500);
+  // the team opened December under November's row → Swipe starts December
+  const dec = [...PAGE, { id: '19600:1', type: 'FRAME', name: '9', x: 0, y: 21000, w: 31509, h: 572 }];
+  const d = P.nextSlot(dec, { w: 4000, h: 3100 });
+  assert.equal(d.y, 21000 + 572 + 500); assert.match(d.reason, /“9”/);
+});
+
+test('concept names lose the product and channel words the title repeats', () => {
+  assert.equal(G.conceptFromTitle('Infinite Male | Meta | Claude | Infinite Male Meta Static — Premium Lifestyle Metaphor', { product: 'Infinite Male', channel: 'Meta' }), 'Premium Lifestyle Metaphor');
+  assert.equal(G.conceptFromTitle('Infinite Male | Meta | Claude | Infinite Male Meta Static Product As Face', { product: 'Infinite Male', channel: 'Meta' }), 'Product As Face');
+  assert.equal(G.conceptFromTitle('Hand Cream | New Year 2027 | Meta | Hero', { product: 'Hand Cream', campaign: 'New Year 2027', channel: 'Meta' }), 'Hero');
+  assert.equal(G.conceptFromTitle('Face Cream | Meta | Face Cream', { product: 'Face Cream' }), 'Face Cream');   // never empty
+});

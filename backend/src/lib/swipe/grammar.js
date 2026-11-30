@@ -99,14 +99,22 @@ function conceptFromTitle(title, { product = null, campaign = null, channel = nu
     if (channel && f === fold(channel)) return false;
     return !CHANNEL_RE.test(p) && !TOOL_TOKENS.test(p) && !laneOf(p);
   });
-  const last = parts.length ? parts[parts.length - 1] : clean(title);
+  let last = parts.length ? parts[parts.length - 1] : (product || splitParts(title).pop() || clean(title));
+  // "Infinite Male Meta Static — Premium Lifestyle Metaphor" → "Premium Lifestyle Metaphor"
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const w of [product, campaign, channel, ...CHANNELS].filter(Boolean)) {
+    const re = new RegExp(`(^|[\\s—–-])${esc(w)}(?=$|[\\s—–:-])`, 'gi');
+    const next = clean(last.replace(re, '$1'));
+    if (next.replace(/^[\s—–:-]+/, '')) last = next;
+  }
   const tidy = clean(last
     .replace(/\b(?:static|statics|design|designs)\b/gi, ' ')
     .replace(/\bV\d+\b/gi, ' ')
     .replace(/\b\d{3,4}\s*[x×]\s*\d{3,4}\b/gi, ' ')
     .replace(/\b\d{1,2}\s*[x×:]\s*\d{1,2}\b/g, ' ')
-    .replace(/\s+[-–—]\s*$/, '')
-    .replace(/^[-–—]\s+/, ''));
+    .replace(/\s+[-–—:]\s*$/, '')
+    .replace(/^[\s\-–—:]+/, '')
+    .replace(/\s+[-–—]\s+(?=[-–—])/g, ' '));
   return tidy || clean(last) || 'Untitled';
 }
 

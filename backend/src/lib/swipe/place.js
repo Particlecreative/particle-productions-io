@@ -66,19 +66,32 @@ function measure(nodes) {
   return { gap: median(gaps) ?? DEFAULT_GRID.gap, headerGap: median(headerGaps.filter(d => d >= 0 && d < 3000)) ?? DEFAULT_GRID.headerGap, rows: byRow.size, bands: bands.length };
 }
 
+/** Cluster sections into rows (a row's tops can differ by a few hundred px). (pure) */
+function rowsOf(sections) {
+  const rows = [];
+  for (const s of [...sections].sort((p, q) => p.y - q.y || p.x - q.x)) {
+    const row = rows[rows.length - 1];
+    if (row && s.y - row.top < 1200) { row.items.push(s); row.bottom = Math.max(row.bottom, s.y + s.h); }
+    else rows.push({ top: s.y, bottom: s.y + s.h, items: [s] });
+  }
+  for (const r of rows) { r.left = Math.min(...r.items.map(s => s.x)); r.right = Math.max(...r.items.map(s => s.x + s.w)); }
+  return rows;
+}
+
 /**
  * Next free slot for a section of size {w, h} on a page whose top-level nodes are given (absolute x/y/w/h, type, id).
- * 1. The newest row: the band (month header) lowest on the page, else the row holding the newest sections (highest ids).
- * 2. Right of the rightmost node in that row, with the page's own gap.
- * 3. Nudged right past anything it would touch.
- * existing = Swipe's own earlier section for this ticket → reused in place (re-runs never add a duplicate).
+ * Reads the arrangement around the newest sections (highest ids), the way the team works:
+ *   · the month header the newest section sits under — or a newer, still empty header after it (next month started)
+ *   · one row under that header → the row grows to the right (lane files, most product pages)
+ *   · several rows under it → rows are filled up to the widest row, then a new row starts below (holiday pages)
+ * Then nudged right past anything it would touch. existing = Swipe's own earlier spot for this ticket (re-runs reuse it).
  */
 function nextSlot(nodes, size, { existing = null } = {}) {
   if (existing && existing.w != null) return { x: existing.x, y: existing.y, w: size.w, h: size.h, reason: 'rebuild', row: null };
   const m = measure(nodes);
   const sections = nodes.filter(n => n.type === 'SECTION');
-  // lowest band row first, then the rightmost header in it (lane files put month headers side by side)
-  const bands = nodes.filter(isBand).sort((a, b) => (Math.round(a.y / 50) - Math.round(b.y / 50)) || (a.x - b.x));
+  const bands = nodes.filter(isBand);
+  const label = (b) => `month header “${String(b.name).trim()}”`;
 
   const finish = (start, why, row = null) => {
     const slot = { x: Math.round(start.x), y: Math.round(start.y), w: size.w, h: size.h };
@@ -93,24 +106,40 @@ function nextSlot(nodes, size, { existing = null } = {}) {
   };
 
   if (!sections.length && !bands.length) return finish({ x: 0, y: 0 }, 'empty page');
-  const newest = [...sections].sort((a, b) => idKey(b.id) - idKey(a.id))[0];
-  const lastBand = bands[bands.length - 1];
-  let rowNodes; let why;
-  if (lastBand && (!newest || newest.y >= lastBand.y)) {
-    const top = lastBand.y + lastBand.h;
-    const label = String(lastBand.name).trim();
-    rowNodes = sections.filter(s => s.y >= top);
-    if (!rowNodes.length) return finish({ x: lastBand.x, y: top + m.headerGap }, `first section under month header “${label}”`, { y: top + m.headerGap, left: lastBand.x });
-    why = `after the newest section under month header “${label}”`;
-  } else {
-    const k = Math.round(newest.y / 50);
-    rowNodes = sections.filter(s => Math.round(s.y / 50) === k);
-    why = 'after the newest section on the page';
+  const newest = sections.length ? [...sections].sort((a, b) => idKey(b.id) - idKey(a.id))[0] : null;
+  const covers = (b, s) => b.y <= s.y && b.x <= s.x + s.w / 2 && s.x + s.w / 2 <= b.x + b.w;
+  // the header over the newest section (lowest one above it that spans it)
+  let band = newest ? bands.filter(b => covers(b, newest)).sort((a, b) => b.y - a.y)[0] || null : null;
+  // a header after it with nothing under it yet = the team already opened the next month
+  const later = bands.filter(b => !band || b.y > band.y + 50 || (Math.abs(b.y - band.y) <= 50 && b.x > band.x))
+    .filter(b => !sections.some(s => covers(b, s) && s.y >= b.y + b.h))
+    .sort((a, b) => (b.y - a.y) || (b.x - a.x))[0];
+  if (later && (!newest || later.y > newest.y || later.x > newest.x)) return finish({ x: later.x, y: later.y + later.h + m.headerGap }, `first section under ${label(later)}`, null);
+  if (!newest) { const b = bands.sort((p, q) => (q.y - p.y) || (q.x - p.x))[0]; return finish({ x: b.x, y: b.y + b.h + m.headerGap }, `first section under ${label(b)}`); }
+
+  // the sections in that header's area (to the next header below it), else the newest section's own row neighbours
+  let area;
+  if (band) {
+    const below = bands.filter(b => b.y > band.y + band.h && b.x < band.x + band.w && b.x + b.w > band.x).sort((p, q) => p.y - q.y)[0];
+    area = sections.filter(s => covers(band, s) && s.y >= band.y + band.h && (!below || s.y < below.y));
+  } else area = sections;
+  const rows = rowsOf(area.length ? area : [newest]);
+  const row = rows.find(r => r.items.includes(newest)) || rows[rows.length - 1];
+  const where = band ? `under ${label(band)}` : 'on the page';
+  const widest = Math.max(...rows.map(r => r.right));
+  let x = row.right + m.gap;
+  let y = row.top;
+  let why = `after the newest section ${where}`;
+  if (rows.length > 1 && x + size.w > widest + m.gap) {
+    // this page fills rows up to its widest one, then starts a new row below
+    const gaps = rows.slice(1).map((r, i) => r.top - rows[i].bottom).filter(d => d > 0 && d < 3000);
+    const rowGap = gaps.length ? gaps.sort((p, q) => p - q)[Math.floor(gaps.length / 2)] : m.gap;
+    const last = rows[rows.length - 1];
+    x = Math.min(...rows.map(r => r.left));
+    y = last.bottom + rowGap;
+    why = `new row ${where} — this page wraps its rows`;
   }
-  const y = Math.min(...rowNodes.map(s => s.y));
-  const left = Math.min(...rowNodes.map(s => s.x));
-  const right = Math.max(...rowNodes.map(s => s.x + s.w));
-  return finish({ x: right + m.gap, y }, why, { y, left });
+  return finish({ x, y }, why, { y: row.top, left: row.left });
 }
 
 /** After writing: the new section touches nothing and sits where planned (±2 px). */
@@ -122,4 +151,4 @@ function verify(nodes, placed, planned) {
   return { ok: true };
 }
 
-module.exports = { SIZE_ORDER, DEFAULT_GRID, rowsFor, sectionLayout, nextSlot, measure, verify, overlaps, isBand, dims };
+module.exports = { SIZE_ORDER, DEFAULT_GRID, rowsFor, rowsOf, sectionLayout, nextSlot, measure, verify, overlaps, isBand, dims };
