@@ -67,13 +67,23 @@ async function directory(c) {
   return memo(`hrteam:${c.subdomain}|dir`, 6 * 3600 * 1000, async () => {
     try {
       // Both BambooHR bases, merged (30 Nov 2026): the doc base listed 10 people, the gateway 41 — the same key
-      const [a, b] = await Promise.allSettled([
+      const [a, b, m] = await Promise.allSettled([
         call(c, 'GET', '/employees/directory', { prefer: 'doc', fallback: false }),
         call(c, 'GET', '/employees/directory', { prefer: 'gateway', fallback: false }),
+        call(c, 'GET', '/meta/users'),
       ]);
       if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
       const seen = new Map();
-      for (const r of [b, a]) for (const e of (r.status === 'fulfilled' ? r.value?.employees || [] : [])) if (e?.id != null && !seen.has(String(e.id))) seen.set(String(e.id), e);
+      for (const r of [b, a]) for (const e of (r.status === 'fulfilled' ? r.value?.employees || [] : [])) if (e?.id != null && !seen.has(String(e.id))) seen.set(String(e.id), { ...e });
+      // BambooHR user accounts (their login e-mail + employee id): fill a missing work e-mail (Doron had none) and add
+      // people the directory leaves out (Dan) — still matched only by exact e-mail, never by a name someone typed
+      for (const u of (m.status === 'fulfilled' ? Object.values(m.value || {}) : [])) {
+        if (!u || u.employeeId == null || u.status === 'disabled' || !u.email) continue;
+        const id = String(u.employeeId);
+        const e = seen.get(id);
+        if (e && !e.workEmail) e.workEmail = u.email;
+        else if (!e) seen.set(id, { id, firstName: u.firstName || null, lastName: u.lastName || null, displayName: [u.firstName, u.lastName].filter(Boolean).join(' '), workEmail: u.email });
+      }
       const d = { employees: [...seen.values()] };
       return (d?.employees || []).map(e => ({
         id: String(e.id), name: e.displayName || [e.preferredName || e.firstName, e.lastName].filter(Boolean).join(' '),

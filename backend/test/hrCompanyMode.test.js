@@ -143,19 +143,24 @@ test('Access: the link endpoint is admins only; the person’s own reads stay op
   assert.equal(creativeMay('GET', '/api/hr/team/person/155'), false);
 });
 
-test('The directory merges both BambooHR addresses — one listed 10 people, the other 41 (30 Nov 2026)', async () => {
+test('The directory merges both BambooHR addresses and BambooHR logins — missing e-mails filled, left-out people added (30 Nov 2026)', async () => {
   const keep = global.fetch;
   bamboo.resetForTests();
   global.fetch = async (url) => {
     const u = new URL(String(url));
     const gateway = u.hostname === 'api.bamboohr.com';
+    if (u.pathname.endsWith('/meta/users')) {
+      return new Response(JSON.stringify({ 9: { id: 9, employeeId: 4, firstName: 'Doron', lastName: 'S', email: 'doron.s@x.com', status: 'enabled' }, 10: { id: 10, employeeId: 5, firstName: 'Dan', lastName: 'X', email: 'dan@x.com', status: 'enabled' }, 11: { id: 11, employeeId: 6, firstName: 'Gone', email: 'gone@x.com', status: 'disabled' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     const emps = gateway
-      ? [{ id: 1, displayName: 'Isaac Y', workEmail: 'isaac@x.com' }, { id: 2, displayName: 'Natalie A', workEmail: 'natalie.a@x.com' }, { id: 3, displayName: 'Omri T', workEmail: 'omri@x.com' }]
+      ? [{ id: 1, displayName: 'Isaac Y', workEmail: 'isaac@x.com' }, { id: 2, displayName: 'Natalie A', workEmail: 'natalie.a@x.com' }, { id: 3, displayName: 'Omri T', workEmail: 'omri@x.com' }, { id: 4, displayName: 'Doron S', workEmail: null }]
       : [{ id: 1, displayName: 'Isaac Y', workEmail: 'isaac@x.com' }];
     return new Response(JSON.stringify({ employees: emps }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   try {
     const d = await team.directory({ subdomain: 'particle-dir-test', api_key: 'k' });
-    assert.deepEqual(d.map(e => e.email).sort(), ['isaac@x.com', 'natalie.a@x.com', 'omri@x.com']);
+    // Doron's missing work e-mail comes from his BambooHR login; Dan (not in the directory) is added; a disabled login isn't
+    assert.deepEqual(d.map(e => e.email).sort(), ['dan@x.com', 'doron.s@x.com', 'isaac@x.com', 'natalie.a@x.com', 'omri@x.com']);
+    assert.equal(d.find(e => e.email === 'doron.s@x.com').id, '4');
   } finally { global.fetch = keep; bamboo.resetForTests(); }
 });
