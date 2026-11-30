@@ -75,6 +75,8 @@ async function directory(c) {
           body: { title: 'CP people', fields: ['id', 'displayName', 'firstName', 'lastName', 'preferredName', 'workEmail', 'jobTitle', 'department'] } }),
       ]);
       if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
+      // One source failed (BambooHR busy right after a restart, 30 Nov 2026) → keep this partial list for a minute, not 6 hours
+      if ([a, b, m].some(r => r.status === 'rejected')) setTimeout(() => forget(`hrteam:${c.subdomain}|dir`), 60 * 1000).unref?.();
       const seen = new Map();
       for (const r of [b, a]) for (const e of (r.status === 'fulfilled' ? r.value?.employees || [] : [])) if (e?.id != null && !seen.has(String(e.id))) seen.set(String(e.id), { ...e });
       // The employee report: add people the directory leaves out and fill a work e-mail it lacks — still matched only by
