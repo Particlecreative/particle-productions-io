@@ -1,0 +1,65 @@
+<style>
+  body { font: 13px/1.45 Inter, system-ui, sans-serif; margin: 0; padding: 14px; color: var(--figma-color-text, #111); background: var(--figma-color-bg, #fff); }
+  h1 { font-size: 15px; margin: 0 0 4px; } .muted { color: var(--figma-color-text-secondary, #666); }
+  input { width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid var(--figma-color-border, #ddd); border-radius: 6px; background: transparent; color: inherit; }
+  button { margin-top: 8px; padding: 7px 12px; border: 0; border-radius: 6px; background: #0808f8; color: #fff; font-weight: 600; cursor: pointer; }
+  .status { margin: 12px 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--figma-color-bg-secondary, #f4f4f4); }
+  .lamp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c9b400; margin-right: 6px; }
+  .lamp.on { background: #1f9d62; } .lamp.err { background: #e2483d; }
+  ol { margin: 0; padding-left: 18px; max-height: 190px; overflow: auto; } li { margin: 2px 0; }
+</style>
+<h1>🃏 Swipe builder</h1>
+<div class="muted" id="file">…</div>
+<div id="keybox" style="margin-top:10px">
+  <label class="muted">Plugin key (Swipe → Backpanel → Connections)</label>
+  <input id="key" type="password" placeholder="swp_…" autocomplete="off" />
+  <button id="save">Save key</button>
+</div>
+<div class="status"><span class="lamp" id="lamp"></span><span id="state">Starting…</span></div>
+<ol id="log"></ol>
+<script>
+const API = 'https://particlepdio.particleface.com/api/swipe-bridge';
+let key = '', fileKey = null, fileName = '', busy = false;
+const $ = (id) => document.getElementById(id);
+const log = (t) => { const li = document.createElement('li'); li.textContent = new Date().toLocaleTimeString() + ' · ' + t; $('log').prepend(li); };
+const state = (t, kind) => { $('state').textContent = t; $('lamp').className = 'lamp' + (kind ? ' ' + kind : ''); };
+const post = async (path, body, bin) => {
+  const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({ key }, body)) });
+  if (!r.ok) { let m = r.status + ''; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
+  return bin ? new Uint8Array(await r.arrayBuffer()) : r.json();
+};
+parent.postMessage({ pluginMessage: { type: 'hello' } }, '*');
+$('save').onclick = () => { key = $('key').value.trim(); parent.postMessage({ pluginMessage: { type: 'save-key', key } }, '*'); log('Key saved'); tick(); };
+
+async function tick() {
+  if (busy || !key) { if (!key) state('Paste the plugin key to start', 'err'); return; }
+  try {
+    const r = await post('/next', { file_key: fileKey, file_name: fileName });
+    if (r.plan) return run(r.plan);
+    if (r.op) return runOp(r.op);
+    state('Watching for builds in this file', 'on');
+  } catch (e) { state(e.message, 'err'); }
+}
+async function run(plan) {
+  busy = true; state('Building ' + plan.section.name, 'on'); log('Build ' + plan.run_id + ': ' + plan.frames.length + ' frames, ' + plan.snapshot.length + ' snapshots');
+  try {
+    const bytes = {};
+    for (const [i, s] of plan.snapshot.entries()) if (s.img != null) { try { bytes['snap:' + i] = await post('/img', { run_id: plan.run_id, i: s.img }, true); } catch (e) { log('Snapshot ' + s.name + ' skipped: ' + e.message); } }
+    for (const id of plan.images || []) { try { bytes['img:' + id] = await post('/img', { run_id: plan.run_id, image_id: id }, true); } catch (e) { log('Image ' + id + ' skipped: ' + e.message); } }
+    parent.postMessage({ pluginMessage: { type: 'build', plan, bytes } }, '*');
+  } catch (e) { busy = false; log('Failed: ' + e.message); }
+}
+async function runOp(op) {
+  busy = true; state('Swapping the image in V' + op.v, 'on');
+  try { const b = await post('/img', { run_id: op.run_id, image_id: op.image_id }, true); parent.postMessage({ pluginMessage: { type: 'op', op, bytes: b } }, '*'); }
+  catch (e) { busy = false; await post('/op-done', { run_id: op.run_id, op_id: op.id, ok: false, error: e.message }).catch(() => {}); log('Image swap failed: ' + e.message); }
+}
+onmessage = async (ev) => {
+  const m = ev.data.pluginMessage || {};
+  if (m.type === 'init') { key = m.key; fileKey = m.fileKey; fileName = m.fileName; $('key').value = key; $('file').textContent = 'File: ' + fileName; tick(); setInterval(tick, 4000); }
+  if (m.type === 'progress') post('/progress', { run_id: m.run_id, done: m.done, total: m.total }).catch(() => {});
+  if (m.type === 'built') { busy = false; log('Built ' + m.result.frame_ids.length + ' frames'); state('Built — see the new section', 'on'); await post('/done', Object.assign({ run_id: m.run_id }, m.result)).catch(e => log('Report failed: ' + e.message)); }
+  if (m.type === 'build-failed') { busy = false; log('Failed: ' + m.error); state(m.error, 'err'); await post('/fail', { run_id: m.run_id, error: m.error }).catch(() => {}); }
+  if (m.type === 'op-done') { busy = false; log(m.ok ? 'Swapped the image in V' + m.op.v : 'Swap failed: ' + m.error); await post('/op-done', { run_id: m.op.run_id, op_id: m.op.id, ok: m.ok, error: m.error }).catch(() => {}); }
+};
+</script>

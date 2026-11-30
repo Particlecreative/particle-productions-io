@@ -244,7 +244,8 @@ function toJpeg(buffer) {
  * One 16:9 storyboard frame with Nano Banana Pro (2 credits). referenceImages: [{ base64, mimeType }] — the first ones
  * matter most. Returns { buffer, mimeType, jobId }.
  */
-async function generateImage(prompt, referenceImages = []) {
+// opts.aspect ('16:9' default, Swipe asks '9:16') and opts.context (shown in Higgsfield's history)
+async function generateImage(prompt, referenceImages = [], opts = {}) {
   const session = await openSession();
   const refs = referenceImages.filter(r => r?.base64 && REF_TYPES[(r.mimeType || 'image/jpeg').toLowerCase()]).slice(0, 14);
 
@@ -269,8 +270,8 @@ async function generateImage(prompt, referenceImages = []) {
   }
 
   const submitted = await callTool(session, 'generate_image_batch', {
-    context: 'Storyboard frame for a commercial script in Particle CP',
-    requests: [{ index: 0, params: { model: IMAGE_MODEL, prompt, aspect_ratio: '16:9', resolution: '2k', use_unlim: false, ...(medias.length ? { medias } : {}) } }],
+    context: opts.context || 'Storyboard frame for a commercial script in Particle CP',
+    requests: [{ index: 0, params: { model: IMAGE_MODEL, prompt, aspect_ratio: opts.aspect || '16:9', resolution: '2k', use_unlim: false, ...(medias.length ? { medias } : {}) } }],
   });
   const jobId = submitted.jobs?.[0]?.job_id;
   if (!jobId) throw toolError(String(submitted.jobs?.[0]?.error || submitted.errors?.[0]?.error || submitted.text || "the frame wasn't accepted"));

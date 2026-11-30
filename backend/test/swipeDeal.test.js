@@ -1,0 +1,81 @@
+// SWIPE 🃏 — the deal and the build plan (30 Nov 2026): copy read from the ticket, layout templates, safe zones,
+// snapshots around the slot, the image prompt rules. Pure parts only.
+//   cd backend && node --test test/swipeDeal.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { copyFromTicket, DEAL_SCHEMA } = require('../src/lib/swipe/deal');
+const { frameLayers, safeZoneIssues, TEMPLATES } = require('../src/lib/swipe/layout');
+const { neighbours } = require('../src/lib/swipe/build');
+const { fullPrompt } = require('../src/lib/swipe/images');
+const { DEFAULTS } = require('../src/lib/swipe/config');
+
+test('copy variants come from the ticket’s own lines', () => {
+  const supporting = 'Marker lines on all versions.\nV1 Headline: F*ck You, Thinning Crown.\nV2 Headline: It Sat On The Surface. It Washed Away.\nV3 Headline: Done Pretending It’s Not Thinning.';
+  assert.deepEqual(copyFromTicket(supporting).map(c => c.v), [1, 2, 3]);
+  assert.equal(copyFromTicket(supporting)[1].text, 'It Sat On The Surface. It Washed Away.');
+  assert.deepEqual(copyFromTicket('V1: Most face creams do nothing.\n- V2 – Your crow’s feet called.').map(c => c.text), ['Most face creams do nothing.', 'Your crow’s feet called.']);
+  assert.deepEqual(copyFromTicket('no variants here'), []);
+  // the first mention wins when the brief repeats a variant
+  assert.equal(copyFromTicket('V1: First', 'V1: Second')[0].text, 'First');
+});
+
+test('the deal asks for 4–8 cards on known archetypes and templates', () => {
+  const c = DEAL_SCHEMA.properties.concepts;
+  assert.equal(c.minItems, 4); assert.equal(c.maxItems, 8);
+  assert.ok(c.items.properties.template.enum.every(t => TEMPLATES[t]));
+  assert.ok(c.items.required.includes('image_prompt'));
+});
+
+const VOCAB = new Set(DEFAULTS.layers);
+const card = { name: 'Marker Note', template: 'bold', headline: 'F*ck You, Thinning Crown.', subhead: 'Once a week. New from Particle.', cta: 'Shop Now', badge: '', background: '#F2F2F0', accent: '#0808F8', text_color: '#030B2E', product: 'right' };
+
+test('every template, every size: named layers from the vocabulary, a Safe zone, text kept out of Meta’s bands', () => {
+  for (const template of Object.keys(TEMPLATES)) {
+    for (const [w, h] of [[1200, 1200], [1080, 1350], [900, 1600]]) {
+      const safe = DEFAULTS.safe_zones[`${w}x${h}`];
+      const L = frameLayers({ ...card, template, badge: template === 'sale' ? '25% OFF' : '' }, { w, h }, { safe, lane: 'Particle' });
+      assert.ok(L.every(l => VOCAB.has(l.name)), `${template} ${w}x${h}: ${L.map(l => l.name).filter(n => !VOCAB.has(n))}`);
+      assert.ok(L.some(l => l.kind === 'safe' && l.name === 'Safe zone'));
+      assert.ok(L.some(l => l.name === 'Headline'));
+      assert.ok(L.filter(l => l.kind === 'text').every(l => l.x >= 0 && l.x + l.w <= w + 1 && l.y >= 0 && l.y < h));
+      if (w === 900) {
+        const top = L.filter(l => l.kind === 'text' && l.name !== 'Logo').every(l => l.y >= safe.top);
+        assert.ok(top, `${template}: text in the top band`);
+        const cta = L.find(l => l.name === 'CTA' && l.kind === 'rect');
+        assert.ok(!cta || cta.y + cta.h <= h - safe.bottom, `${template}: CTA in the bottom band`);
+      }
+    }
+  }
+});
+
+test('lanes: SFY carries no Particle branding; a generated scene gets a scrim', () => {
+  const sfy = frameLayers(card, { w: 1200, h: 1200 }, { lane: 'SFY' });
+  assert.ok(!sfy.some(l => l.kind === 'text' && /PARTICLE/.test(l.text)));
+  assert.equal(sfy.find(l => l.name === 'CTA' && l.kind === 'text').text, 'Shop Now');   // the card's CTA wins
+  assert.equal(frameLayers({ ...card, cta: '' }, { w: 1200, h: 1200 }, { lane: 'SFY' }).find(l => l.name === 'CTA' && l.kind === 'text').text, 'Read More');
+  const withImg = frameLayers({ ...card, image_id: 7 }, { w: 900, h: 1600 }, {});
+  assert.equal(withImg.find(l => l.name === 'Background').image, 7);
+  assert.ok(withImg.some(l => l.kind === 'scrim'));
+});
+
+test('the safe-zone check flags text in a band', () => {
+  const L = [{ kind: 'text', name: 'Headline', x: 54, y: 100, w: 700, size: 80, text: 'Hello there' }];
+  assert.equal(safeZoneIssues(L, { w: 900, h: 1600 }, { top: 224, bottom: 560, left: 54, right: 54 })[0].side, 'top');
+});
+
+test('snapshots: the sections and month headers around the slot, nearest first', () => {
+  const nodes = [
+    { id: 'a', type: 'SECTION', x: 0, y: 1000, w: 4000, h: 3100 },
+    { id: 'b', type: 'SECTION', x: 4500, y: 1000, w: 4000, h: 3100 },
+    { id: 'far', type: 'SECTION', x: 0, y: 90000, w: 4000, h: 3100 },
+    { id: 'band', type: 'FRAME', band: true, x: 0, y: 0, w: 30000, h: 572 },
+    { id: 'junk', type: 'FRAME', x: 9000, y: 1000, w: 70, h: 100 },
+  ];
+  const n = neighbours(nodes, { x: 9000, y: 1000, w: 4000, h: 3100 });
+  assert.deepEqual(n.map(x => x.id), ['b', 'a', 'band']);
+});
+
+test('image prompts always carry the no-text rules', () => {
+  const p = fullPrompt('A man in a sunlit bathroom, morning');
+  assert.match(p, /sunlit bathroom/); assert.match(p, /No text/); assert.match(p, /no logos/);
+});

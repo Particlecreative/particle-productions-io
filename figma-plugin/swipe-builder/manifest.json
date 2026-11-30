@@ -1,0 +1,14 @@
+{
+  "name": "Swipe builder",
+  "id": "particle-swipe-builder",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "enablePrivatePluginApi": true,
+  "networkAccess": {
+    "allowedDomains": ["https://particlepdio.particleface.com"],
+    "reasoning": "Swipe build plans and images come from CP Panel"
+  }
+}

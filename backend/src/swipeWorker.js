@@ -16,6 +16,25 @@ const db = require('./db');
 startWorker({
   handlers: {
     swipe_crawl: (p) => require('./lib/swipe/structure').crawl({ by: p.by || 'manual' }),
+    // the deal: Claude writes the concept cards (a failed deal says so on the run)
+    swipe_deal: async (p) => {
+      try { return await require('./lib/swipe/deal').dealConcepts(p.run_id); } catch (e) {
+        await db.query(`UPDATE swipe_runs SET status = 'FAILED', error = $2, ended_at = NOW(), steps = steps || $3::jsonb WHERE id = $1`,
+          [p.run_id, String(e.message).slice(0, 1000), JSON.stringify([{ at: new Date().toISOString(), text: `The deal failed: ${e.message}` }])]);
+        throw Object.assign(e, { noRetry: true });
+      }
+    },
+    swipe_build: (p) => require('./lib/swipe/build').buildJob(p),
+    // a variation's new image → swapped into Figma by the plugin when the run is built
+    swipe_image: async (p) => {
+      const step = (text) => db.query(`UPDATE swipe_runs SET steps = steps || $2::jsonb WHERE id = $1`, [p.run_id, JSON.stringify([{ at: new Date().toISOString(), text }])]);
+      try {
+        const r = await require('./lib/swipe/images').generateFor(p.run_id, p.concept_id, p.prompt, { by: p.by });
+        await step('New scene image generated (Higgsfield)');
+        await require('./lib/swipe/build').queueImageSwap(p.run_id, p.concept_id);
+        return r;
+      } catch (e) { await step(`The new image failed: ${e.message}`); throw Object.assign(e, { noRetry: true }); }
+    },
   },
 });
 console.log('[swipe-worker] started');

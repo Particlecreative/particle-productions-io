@@ -41,6 +41,13 @@ export const swipeApi = {
   ticket: (id) => call(`/tickets/${id}`),
   setDestination: (id, body) => call(`/tickets/${id}/destination`, { method: 'PUT', body }),
   resetDestination: (id) => call(`/tickets/${id}/destination`, { method: 'DELETE' }),
+  deal: (id) => call(`/tickets/${id}/deal`, { method: 'POST' }),
+  run: (id) => call(`/runs/${id}`),
+  decide: (id, body) => call(`/runs/${id}/decide`, { method: 'POST', body }),
+  build: (id, body) => call(`/runs/${id}/build`, { method: 'POST', body }),
+  regenerate: (id, cid, prompt) => call(`/runs/${id}/concepts/${cid}/image`, { method: 'POST', body: { prompt } }),
+  runThumbs: (id) => call(`/runs/${id}/thumbs`),
+  bridgeKey: () => call('/bridge-key', { method: 'POST' }),
   library: () => call('/library'),
   thumbs: (file, ids) => call(`/thumbs${q({ file, ids: ids.join(',') })}`),
   // backpanel

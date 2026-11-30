@@ -155,6 +155,18 @@ CREATE TABLE IF NOT EXISTS swipe_snapshots (
   copied_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (source_file_key, source_page_id)
 );
+CREATE TABLE IF NOT EXISTS swipe_images (
+  id          SERIAL PRIMARY KEY,
+  run_id      INT,
+  concept_id  INT,
+  prompt      TEXT,
+  mime        TEXT NOT NULL DEFAULT 'image/jpeg',
+  bytes       BYTEA NOT NULL,
+  source      TEXT NOT NULL DEFAULT 'higgsfield',
+  created_by  TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS swipe_images_run ON swipe_images (run_id);
 CREATE TABLE IF NOT EXISTS swipe_jobs (
   id            SERIAL PRIMARY KEY,
   kind          TEXT NOT NULL,

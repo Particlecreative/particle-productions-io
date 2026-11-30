@@ -38,7 +38,7 @@ export default function Admin({ overview, reload, notify }) {
             {section === 'structure' && <StructureSection overview={overview} notify={notify} reload={reload} />}
             {section === 'templates' && <TemplatesSection />}
             {section === 'output' && <OutputSection settings={settings} save={save} />}
-            {section === 'connections' && <ConnectionsSection overview={overview} />}
+            {section === 'connections' && <ConnectionsSection overview={overview} notify={notify} />}
             {section === 'access' && <AccessSection settings={settings} save={save} />}
             {section === 'runs' && <RunsSection />}
           </>
@@ -371,9 +371,34 @@ function OutputSection({ settings, save }) {
 
 // ── 6.6 Connections ──
 const CONN = [['figma', 'Figma'], ['monday', 'monday'], ['upspring', 'Upspring'], ['afterlife', 'AfterLife'], ['higgsfield', 'Higgsfield'], ['claude', 'Claude API']];
-function ConnectionsSection({ overview }) {
+function ConnectionsSection({ overview, notify }) {
   const c = overview?.connections || {};
+  const [key, setKey] = useState(null);
+  const make = async () => {
+    if (overview?.plugin?.key && !window.confirm('Make a new key? The plugin stops working until the new key is pasted in.')) return;
+    try { setKey((await swipeApi.bridgeKey()).key); } catch (e) { notify(e.message, true); }
+  };
+  const seen = overview?.plugin?.seen;
   return (
+    <>
+    <Panel title="Figma plugin — Swipe builder" note="Figma’s REST API can’t create layers, so builds are drawn by a small plugin open in the target file. It asks CP for work every few seconds and draws exactly the planned layers.">
+      <ol className="list-decimal pl-5 text-[13px] flex flex-col gap-1">
+        <li>In the Figma desktop app: Plugins → Development → Import plugin from manifest → this CP folder › <code>figma-plugin/swipe-builder/manifest.json</code>.</li>
+        <li>Open the Captain Caption test file, run Plugins → Development → Swipe builder, and paste the key below once.</li>
+        <li>Leave it open: it builds every queued Rehearsal build and swaps regenerated images.</li>
+      </ol>
+      <div className="flex flex-wrap items-center gap-3 text-[13px]">
+        <button type="button" className="sw-btn small" onClick={make}>{overview?.plugin?.key ? 'Make a new key' : 'Make the plugin key'}</button>
+        <span className="sw-note">{overview?.plugin?.key ? `Key made ${overview.plugin.key_made || ''}` : 'No key yet'}{seen ? ` · plugin last seen ${new Date(seen.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} in “${seen.file_name || seen.file_key}”` : ' · the plugin hasn’t called yet'}</span>
+      </div>
+      {key && (
+        <div className="rounded-xl p-3 text-[13px] flex flex-wrap items-center gap-2" style={{ background: 'var(--sw-safe)', color: '#3b3400' }}>
+          <code className="font-mono break-all flex-1">{key}</code>
+          <button type="button" className="sw-btn small" onClick={() => { navigator.clipboard?.writeText(key); notify('Copied — paste it into the plugin'); }}>Copy</button>
+          <div className="w-full text-[12px]">Shown once. Paste it into the Swipe builder plugin; CP keeps only a fingerprint of it.</div>
+        </div>
+      )}
+    </Panel>
     <Panel title="Connections" note="Tokens live on the server and are never shown here.">
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
         {CONN.map(([k, label]) => {
@@ -390,6 +415,7 @@ function ConnectionsSection({ overview }) {
         })}
       </div>
     </Panel>
+    </>
   );
 }
 

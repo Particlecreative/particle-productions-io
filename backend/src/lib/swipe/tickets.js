@@ -112,7 +112,7 @@ function sectionParts(ticket, page, { creators, fallback = 'SWIPE', aliases = []
  * Where a ticket lands: route (file + page) → the page as last crawled → section size → next free slot → names.
  * Uses the stored model only (no Figma calls), so the queue can show it for every row.
  */
-async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
+async function destination(ticket, { cfg, model, tabs, withMap = false, variants: forced = null } = {}) {
   cfg = cfg || await getConfig();
   model = model || await structure.latest();
   tabs = tabs || await tables();
@@ -124,10 +124,10 @@ async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
     const p = f?.pages.find(x => x.page_id === ov.after.page_id);
     if (p) route = { ...route, rule: 'override', file_key: f.file_key, file_name: f.name, page_id: p.page_id, page_label: p.label, group: p.group, confidence: 1, inbox: false, reason: `Picked by ${ov.by_user || 'an admin'}` };
   }
-  const variants = Math.max(1, Math.min(ticket.versions || 1, 8));
+  const variants = Math.max(1, Math.min(forced || ticket.versions || 1, 8));
   const layout = sectionLayout(variants, cfg.sizes, cfg.grid);
   const concept = G.conceptFromTitle(ticket.name, { product: ticket.products[0], campaign: ticket.campaigns[0], channel: ticket.platform });
-  const out = { route, concept, variants, variants_from: ticket.versions ? 'Versions column' : 'default (no Versions)', sizes: rowsFor(cfg.sizes), layout: { width: layout.width, height: layout.height }, model_version: model.version };
+  const out = { route, concept, variants, variants_from: forced ? 'cards shipped' : ticket.versions ? 'Versions column' : 'default (no Versions)', sizes: rowsFor(cfg.sizes), layout: { width: layout.width, height: layout.height }, model_version: model.version };
   if (!model.version) return { ...out, needs_crawl: true };
   if (route.inbox || !route.page_id) return out;
   const pg = await structure.page(route.file_key, route.page_id);
@@ -168,7 +168,7 @@ async function itemsInGroups(boardId, groupIds, cols) {
  * Design items in the queue groups (Form Requests) or the queue statuses (Ready for Swipe once it exists, Pending,
  * Ready for Assignment), Particle-brand Meta work, newest first. Any other ticket opens by pasting its link.
  */
-async function queue({ limit = 60 } = {}) {
+async function queue({ limit = 150 } = {}) {
   const cfg = await getConfig();
   const { meta, cols } = await columns(cfg.design_board);
   if (!cols.status) throw new Error('The Design board has no Status column');

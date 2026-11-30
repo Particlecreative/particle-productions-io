@@ -109,6 +109,40 @@ const listRow = (t) => ({ id: t.id, name: t.name, lane: t.lane || 'Particle', ur
 
 const ARCH = [['comparison', 'Comparison', 41], ['social_proof', 'Social proof', 37], ['before_after', 'Before & after', 29], ['bold', 'Bold statement', 26], ['model_slogan', 'Model + slogan', 22], ['sale_hero', 'Sale hero', 19], ['quote', 'Quote card', 14], ['text_led', 'Text-led', 12], ['annotated', 'Annotated face', 9], ['chart', 'Chart', 7], ['receipt', 'Receipt offer', 5], ['partner', 'Partner proof', 4], ['amazon', 'Amazon badge', 3]];
 
+// ── the deal (local preview): a fake Claude deal, a fake plugin that builds in a few seconds ──
+const runs = {};
+const CARDS = [
+  ['Marker Note', 'text_led', 'bold', 'F*ck You, Thinning Crown.', '#F2F2F0', '#0808F8', '#030B2E', 1],
+  ['Washed Away', 'comparison', 'comparison', 'It Sat On The Surface. It Washed Away.', '#030B2E', '#0808F8', '#FFFFFF', 2],
+  ['Done Pretending', 'bold', 'bold', 'Done Pretending It’s Not Thinning.', '#0808F8', '#F5EDA0', '#FFFFFF', 3],
+  ['Scalp Quote', 'quote', 'quote', 'Once a week. That’s the whole routine.', '#F2F2F0', '#030B2E', '#030B2E', 0],
+  ['Crown Hero', 'model_slogan', 'model_slogan', 'Your Crown, Back On Duty.', '#030B2E', '#0808F8', '#FFFFFF', 0],
+  ['Before It Shows', 'before_after', 'before_after', 'Most Products Sit On The Surface.', '#1b2038', '#F5EDA0', '#FFFFFF', 0],
+];
+function preview(c) {
+  const W = 1080; const H = 1350; const L = [{ kind: 'rect', name: 'Background', x: 0, y: 0, w: W, h: H, fill: c.background }];
+  const ink = c.text_color;
+  L.push({ kind: 'text', name: 'Logo', x: 76, y: 76, w: 900, text: 'PARTICLE', font: { family: 'Inter' }, size: 34, color: ink, opacity: 0.8, tracking: 12 });
+  if (c.template === 'comparison' || c.template === 'before_after') L.push({ kind: 'rect', name: 'Callouts', x: 0, y: 0, w: W / 2, h: H, fill: ink, opacity: 0.06 });
+  if (c.template === 'model_slogan') { L.push({ kind: 'rect', name: 'Product', x: 0, y: 0, w: W, h: 880, fill: ink, opacity: 0.1, label: 'Model / lifestyle image' }); L.push({ kind: 'rect', name: 'Callouts', x: 0, y: 880, w: W, h: 470, fill: c.accent }); }
+  if (c.template === 'quote') L.push({ kind: 'text', name: 'Callouts', x: 70, y: 120, w: 240, text: '“', font: { family: 'Sofia Sans Extra Condensed' }, size: 240, color: c.accent });
+  L.push({ kind: 'text', name: 'Headline', x: 76, y: c.template === 'model_slogan' ? 930 : 170, w: c.template === 'bold' ? 600 : 900, text: c.headline, font: { family: 'Sofia Sans Extra Condensed' }, size: c.headline.length > 30 ? 104 : 130, color: c.template === 'model_slogan' ? '#fff' : ink });
+  if (c.template !== 'model_slogan') L.push({ kind: 'rect', name: 'Product', x: 640, y: 690, w: 370, h: 460, fill: ink, opacity: 0.12, radius: 22, label: 'Product cutout' });
+  L.push({ kind: 'rect', name: 'CTA', x: 76, y: 1180, w: 360, h: 92, fill: c.template === 'model_slogan' ? '#fff' : c.accent, radius: 46 });
+  L.push({ kind: 'text', name: 'CTA', x: 76, y: 1205, w: 360, text: 'Shop Now', font: { family: 'Inter' }, size: 33, color: c.template === 'model_slogan' ? '#030B2E' : '#fff', align: 'CENTER' });
+  return L;
+}
+const stepNow = (r, text) => r.steps.push({ at: new Date().toISOString(), text });
+function runView(r) {
+  return { ...r, concepts: r.concepts.map(c => ({ ...c, preview: preview(c.card) })) };
+}
+function buildPlan(r) {
+  const shipped = r.concepts.filter(c => c.decision === 'ship');
+  const frames = [];
+  shipped.forEach((c, i) => ['1200x1200', '1080x1350', '900x1600'].forEach(sz => { const [w, h] = sz.split('x').map(Number); frames.push({ name: `NeoRoot | Meta | ${c.card.name} | NATALIE ${sz} V${i + 1}`, v: i + 1, size: sz, w, h, concept: c.card.name, issues: [] }); }));
+  return { file_key: 'FAKETESTFILE0000000000', file_name: 'Captain Caption Test', page_name: '🧪 MEDIA-Products-2026 / ↪ NeoRoot', section: { name: 'NeoRoot | Meta | Marker Note | NATALIE', x: 74620, y: 1036, w: 100 + 1300 * shipped.length, h: 4550 }, frames, progress: { done: 0, total: frames.length }, claimed_at: null, built: null, ops: [] };
+}
+
 export async function fixtureCall(path, { method = 'GET', body } = {}) {
   const [p] = path.split('?');
   const qs = new URLSearchParams(path.split('?')[1] || '');
@@ -116,6 +150,7 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     mode: state.mode, access: state.access, admin: true, test_file_key: 'FAKETESTFILE0000000000',
     structure: { version: state.version, crawled_at: '2026-11-30T03:02:00Z', files: FILES.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, pages: f.pages.length, sections: f.pages.reduce((n, x) => n + x.sections, 0) })), crawling: state.crawling ? 'running' : null },
     runs: { n: 0, active: 0 },
+    plugin: { key: false, key_made: null, seen: null },
     connections: { figma: { connected: true, account: 'captain', write: 'plugin', note: 'Reading with the Captain’s Figma account until Swipe has its own' }, monday: { connected: true, mode: 'read only in Rehearsal' }, claude: { connected: true }, higgsfield: { connected: true }, upspring: { connected: true }, afterlife: { connected: true } },
   };
   if (p === '/tickets') return { items: TICKETS.map(listRow), total: TICKETS.length, fallback: true, groups: ['Form Requests'], statuses: ['Pending', 'Ready for Assignment'], missing_trigger: ['Ready for Swipe'], model_version: state.version };
@@ -127,6 +162,48 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     if (tm[2] && method === 'DELETE') delete state.overrides[t.id];
     return { ...listRow(t), sizes: ['1x1', '4x5', '9x16'], other_sizes: null, supporting: t.supporting, concept: '', brief: { text: t.briefText, by: t.requested_by[0], at: '2026-11-29T10:00:00Z' }, references: [], destination: destination(t, true), evidence: { match: t.arch ? { key: t.arch[0], name: t.arch[1], example: { page: 'Face Cream', name: `Face Cream | Meta | ${t.arch[1]} Slogan | Rae` }, seen: 29 } : null }, runs: [], mode: state.mode };
   }
+  const dm = p.match(/^\/tickets\/(\d+)\/deal$/);
+  if (dm && method === 'POST') {
+    const id = Object.keys(runs).length + 1;
+    const t = TICKETS.find(x => x.id === dm[1]) || TICKETS[0];
+    const r = { id, monday_item_id: t.id, mode: state.mode, status: 'DEALING', started_by: 'Tomer Demo', started_at: new Date().toISOString(), ticket: { name: t.name, lane: t.lane || 'Particle' }, credits: {}, steps: [], concepts: [], build: null };
+    stepNow(r, 'Read 3 copy variants from the ticket');
+    runs[id] = r;
+    setTimeout(() => { r.concepts = CARDS.map(([name, archetype, template, headline, background, accent, text_color, v], i) => ({ id: id * 100 + i, position: i, archetype, headline, decision: null, card: { name, archetype, template, headline, background, accent, text_color, copy_v: v, why: v ? `Ticket copy V${v} · ${template.replace('_', ' ')} is used on this page in 2026` : 'A new hook in a layout the team uses on NeoRoot', alt_hooks: ['Thinning Is A Choice Now.', 'Your Scalp Called. It Wants Back In.', 'Once A Week Beats Never.'], image_prompt: 'A man in his 40s in a sunlit bathroom, looking at his crown in a hand mirror, calm morning light' } })); r.status = 'DEALT'; r.credits = { claude_usd: 0.11 }; stepNow(r, 'Dealt 6 concepts (Claude, 11¢)'); }, 1800);
+    return runView(r);
+  }
+  const rm = p.match(/^\/runs\/(\d+)(\/decide|\/build|\/thumbs|\/concepts\/(\d+)\/image)?$/);
+  if (rm) {
+    const r = runs[rm[1]];
+    if (!r) throw Object.assign(new Error('No such run (the local preview forgets runs on reload)'), { status: 404 });
+    if (rm[2] === '/decide') {
+      const c = r.concepts.find(x => x.id === Number(body.concept_id));
+      if (body.decision === 'undo') { c.decision = null; c.kill_reason = null; }
+      else if (body.decision === 'remix') { c.card = { ...c.card, headline: body.hook, copy_v: 0 }; c.headline = body.hook; }
+      else { c.decision = body.decision; c.kill_reason = body.kill_reason || null; c.decided_at = new Date().toISOString(); }
+      return runView(r);
+    }
+    if (rm[2] === '/build') {
+      r.status = 'BUILDING'; r.build = buildPlan(r); stepNow(r, `Planned ${r.build.frames.length} frames in Captain Caption Test › 🧪 MEDIA-Products-2026 / ↪ NeoRoot`); stepNow(r, 'Waiting for the Swipe plugin in the test file');
+      setTimeout(() => { r.build.claimed_at = new Date().toISOString(); stepNow(r, 'The plugin picked it up in “Captain Caption Test”'); }, 2500);
+      const tick = setInterval(() => {
+        if (!r.build.claimed_at) return;
+        r.build.progress.done += 1;
+        if (r.build.progress.done >= r.build.frames.length) { clearInterval(tick); r.status = 'DONE'; r.build.built = { section_id: '99:1', frame_ids: r.build.frames.map((_, i) => `99:${i + 2}`), frames: r.build.frames.map((f, i) => ({ id: `99:${i + 2}`, v: f.v, size: f.size })) }; stepNow(r, `Built the section and ${r.build.frames.length} frames in the test file`); stepNow(r, 'Checked overlaps: none, and it sits where it was planned'); }
+      }, 700);
+      return runView(r);
+    }
+    if (rm[2] === '/thumbs') return { thumbs: {} };
+    if (rm[3]) {
+      const c = r.concepts.find(x => x.id === Number(rm[3]));
+      const op = { id: `op${Date.now()}`, v: r.concepts.filter(x => x.decision === 'ship').indexOf(c) + 1, done: false };
+      r.build.ops.push(op); c.card = { ...c.card, image_prompt: body.prompt };
+      setTimeout(() => { op.done = true; op.ok = true; stepNow(r, `Swapped the new image into V${op.v} in Figma (3 frames)`); }, 3500);
+      return { queued: true, note: 'Generating — about a minute' };
+    }
+    return runView(r);
+  }
+  if (p === '/bridge-key') return { key: 'swp_FAKEKEYFORTHELOCALPREVIEW', note: 'Shown once.' };
   if (p === '/library') return { version: state.version, sections: 412, unclassified: 184, archetypes: ARCH.map(([key, name, count]) => ({ key, name, count, share: count / 412, status: 'learning', win_rate: null, examples: [1, 2, 3].map(i => ({ file_key: FILES[0].file_key, file: 'MEDIA-Products-2026', page: 'Face Cream', page_id: '1:6', id: `${key}:${i}`, name: `Face Cream | Meta | ${name} ${i} | ALEX`, concept: `${name} ${i}` })) })) };
   if (p === '/thumbs') return { thumbs: Object.fromEntries((qs.get('ids') || '').split(',').map(id => [id, null])) };
   if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_groups: ['Form Requests'], queue_statuses: ['Pending', 'Ready for Assignment'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };

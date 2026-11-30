@@ -1,0 +1,427 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { motion, useMotionValue, useTransform, animate, AnimatePresence } from 'motion/react';
+import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Sparkles, Undo2, X, Check, ArrowUp, ImagePlus, Hammer, Eye } from 'lucide-react';
+import { swipeApi } from '../../lib/swipeService';
+import { useSwipeNav } from './nav';
+
+const KILL_REASONS = ['off-brand', 'weak hook', 'wrong product', 'seen it'];
+const reduce = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** A Swipe image (needs the sign-in header, so it's fetched as a blob). */
+function useAuthImage(id) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    if (!id) { setUrl(null); return undefined; }
+    let gone = false; let made = null;
+    const t = localStorage.getItem('cp_auth_token');
+    fetch(`/api/swipe/images/${id}`, { headers: t ? { Authorization: `Bearer ${t}` } : {} })
+      .then(r => (r.ok ? r.blob() : null)).then(b => { if (b && !gone) { made = URL.createObjectURL(b); setUrl(made); } }).catch(() => null);
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [id]);
+  return url;
+}
+
+/** The card's 4:5 frame, drawn from the same layer list the Figma plugin draws. */
+function MiniAd({ layers = [], imageId }) {
+  const img = useAuthImage(imageId);
+  return (
+    <svg viewBox="0 0 1080 1350" className="w-full h-full block" aria-hidden>
+      {layers.map((l, i) => {
+        if (l.kind === 'safe') return null;
+        if (l.kind === 'rect' && l.image && img) return <image key={i} href={img} x={l.x} y={l.y} width={l.w} height={l.h} preserveAspectRatio="xMidYMid slice" />;
+        if (l.kind === 'rect') return (
+          <g key={i}><rect x={l.x} y={l.y} width={l.w} height={l.h} rx={l.radius || 0} fill={l.fill} opacity={l.opacity ?? 1} />
+            {l.label && <text x={l.x + l.w / 2} y={l.y + l.h / 2} textAnchor="middle" fontSize={Math.max(22, l.w * 0.06)} fill="#9AA0B4" fontFamily="Inter, sans-serif">{l.label}</text>}</g>
+        );
+        if (l.kind === 'scrim') return (
+          <g key={i}><defs><linearGradient id={`scrim${i}`} x1="0" y1="0" x2="0" y2="1">{l.stops.map(([p, a], k) => <stop key={k} offset={p} stopColor={l.color} stopOpacity={a} />)}</linearGradient></defs>
+            <rect x={0} y={0} width={l.w} height={l.h} fill={`url(#scrim${i})`} /></g>
+        );
+        if (l.kind === 'ellipse') return <ellipse key={i} cx={l.x + l.w / 2} cy={l.y + l.h / 2} rx={l.w / 2} ry={l.h / 2} fill={l.fill} />;
+        if (l.kind === 'text') {
+          const display = /Condensed/.test(l.font?.family || '');
+          return (
+            <foreignObject key={i} x={l.x} y={l.y} width={l.w} height={1350 - l.y}>
+              <div style={{
+                fontFamily: display ? '"Sofia Sans Extra Condensed", sans-serif' : 'Inter, "Neue Haas Grotesk", sans-serif', fontWeight: display ? 900 : 500,
+                fontStyle: display ? 'italic' : 'normal', textTransform: display ? 'uppercase' : 'none', fontSize: l.size, lineHeight: display ? 0.92 : 1.25,
+                color: l.color, textAlign: (l.align || 'LEFT').toLowerCase(), opacity: l.opacity ?? 1, letterSpacing: l.tracking ? `${l.tracking / 100}em` : undefined, wordBreak: 'break-word',
+              }}>{l.text}</div>
+            </foreignObject>
+          );
+        }
+        return null;
+      })}
+    </svg>
+  );
+}
+
+/** One swipeable card: tilt with the drag, SHIP IT / KILL stamps fading in, flick up to remix. */
+function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  const rotate = useTransform(x, [-300, 300], [-14, 14]);
+  const ship = useTransform(x, [30, 160], [0, 1]);
+  const kill = useTransform(x, [-160, -30], [1, 0]);
+  const up = useTransform(y, [-160, -30], [1, 0]);
+  const tilt = useMemo(() => ((c.id * 37) % 9) - 4, [c.id]);
+  const flying = useRef(false);
+  const fly = (dir) => {
+    if (flying.current) return;
+    flying.current = true;
+    if (reduce()) { onDecide(dir); return; }
+    const to = dir === 'ship' ? { x: 700, rotate: 18 } : dir === 'kill' ? { x: -700, rotate: -18 } : { y: -420 };
+    if (to.x) animate(x, to.x, { type: 'spring', stiffness: 380, damping: 30 }).then(() => onDecide(dir));
+    else animate(y, to.y, { type: 'spring', stiffness: 380, damping: 30 }).then(() => { animate(y, 0, { duration: 0 }); flying.current = false; onRemix(); });
+  };
+  useEffect(() => {
+    if (!top) return undefined;
+    const key = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); fly('ship'); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); fly('kill'); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); fly('remix'); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  const depth = total - index;
+  return (
+    <motion.div
+      className="absolute inset-0 rounded-[20px] overflow-hidden select-none"
+      style={{ x: top ? x : 0, y: top ? y : 0, rotate: top ? rotate : tilt * 0.6, zIndex: depth, background: '#030B2E', boxShadow: '0 22px 50px rgba(3,11,46,.28)', touchAction: 'none', cursor: top ? 'grab' : 'default' }}
+      initial={dealt || reduce() ? false : { x: 520, y: 380, rotate: tilt * 3, opacity: 0 }}
+      animate={{ x: 0, y: index * -6, opacity: 1, scale: 1 - index * 0.03, transition: { type: 'spring', stiffness: 200, damping: 24, delay: dealt ? 0 : index * 0.06 } }}
+      drag={top} dragElastic={0.6} dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+      onDragEnd={(_, info) => {
+        if (info.offset.x > 140 || info.velocity.x > 700) fly('ship');
+        else if (info.offset.x < -140 || info.velocity.x < -700) fly('kill');
+        else if (info.offset.y < -130 || info.velocity.y < -700) fly('remix');
+      }}
+      whileTap={top ? { cursor: 'grabbing' } : undefined}
+      role="group" aria-roledescription="concept card" aria-label={`Concept ${index + 1}: ${c.card.name} — ${c.card.headline}`}>
+      <div className="absolute inset-x-0 top-0 bottom-[118px]"><MiniAd layers={c.preview} imageId={c.card.image_id} /></div>
+      <div className="absolute inset-x-0 bottom-0 h-[118px] px-5 py-3.5 text-white" style={{ background: '#030B2E' }}>
+        <div className="sw-display text-[28px] leading-none truncate">{c.card.name}</div>
+        <div className="text-[12px] mt-1.5 opacity-70 truncate">{(c.archetype || '').replace(/_/g, ' ')} · {c.card.template.replace(/_/g, ' ')}{c.card.copy_v ? ` · copy V${c.card.copy_v}` : ''}</div>
+        <div className="text-[12.5px] mt-1.5 opacity-90 line-clamp-2">{c.card.why}</div>
+      </div>
+      {top && (
+        <>
+          <motion.div className="sw-stamp absolute top-8 left-6 text-[54px] px-3 border-[5px] rounded-lg -rotate-12" style={{ opacity: ship, color: '#F5EDA0', borderColor: '#F5EDA0' }}>Ship it</motion.div>
+          <motion.div className="sw-stamp absolute top-8 right-6 text-[54px] px-3 border-[5px] rounded-lg rotate-12" style={{ opacity: kill, color: '#E2483D', borderColor: '#E2483D' }}>Kill</motion.div>
+          <motion.div className="sw-stamp absolute top-1/3 inset-x-0 text-center text-[54px]" style={{ opacity: up, color: '#fff' }}>Remix</motion.div>
+        </>
+      )}
+    </motion.div>
+  );
+}
+
+/** A built (or building) frame on the contact sheet, at its true aspect, developing as it's built. */
+function Print({ f, url, developed, safe, fileKey, nodeId, preview, imageId }) {
+  const [w, h] = [f.w, f.h];
+  const H = 170; const W = Math.round((w / h) * H);
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative rounded-[2px] overflow-hidden" style={{ width: W, height: H, background: '#d9dae0', boxShadow: '0 4px 14px rgba(3,11,46,.12)',
+        filter: developed ? 'none' : 'grayscale(1) blur(6px) contrast(.6)', transition: 'filter 1400ms cubic-bezier(.2,.8,.2,1)' }}>
+        {url ? <img src={url} alt={f.name} className="w-full h-full object-cover" />
+          : preview ? <div className="absolute inset-0 flex items-center justify-center overflow-hidden"><div style={{ width: Math.max(W, (H * 1080) / 1350), height: Math.max(H, (W * 1350) / 1080) }}><MiniAd layers={preview} imageId={imageId} /></div></div> : null}
+        {safe && f.size === '900x1600' && (
+          <>
+            <div className="absolute inset-x-0 top-0" style={{ height: `${(224 / 1600) * 100}%`, background: 'rgba(245,237,160,.55)' }} />
+            <div className="absolute inset-x-0 bottom-0" style={{ height: `${(560 / 1600) * 100}%`, background: 'rgba(245,237,160,.55)' }} />
+          </>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--sw-muted)' }}>
+        {f.size}
+        {nodeId && <a href={`https://www.figma.com/design/${fileKey}/?node-id=${encodeURIComponent(nodeId.replace(':', '-'))}`} target="_blank" rel="noopener noreferrer" className="hover:underline inline-flex items-center gap-0.5">Figma <ExternalLink size={10} /></a>}
+      </div>
+    </div>
+  );
+}
+
+/** /swipe/t/:id/run/:runId — the deal, the darkroom, the contact sheet. */
+export default function Run({ notify, overview }) {
+  const { id, runId } = useParams();
+  const go = useSwipeNav();
+  const [run, setRun] = useState(null);
+  const [error, setError] = useState(null);
+  const [killing, setKilling] = useState(null);   // concept just killed → ask why
+  const [remix, setRemix] = useState(null);       // concept flipped to its hooks
+  const [history, setHistory] = useState([]);     // decided ids, for undo
+  const [images, setImages] = useState(false);
+  const [thumbs, setThumbs] = useState({});
+  const [safe, setSafe] = useState(false);
+  const [regen, setRegen] = useState(null);       // { cid, prompt }
+  const [busy, setBusy] = useState(false);
+  const dealtKey = `sw_dealt_${runId}`;
+  const dealt = useRef((() => { try { return sessionStorage.getItem(dealtKey) === '1'; } catch { return false; } })());
+
+  const load = useCallback(() => swipeApi.run(runId).then((r) => { setRun(r); setError(null); return r; }).catch(setError), [runId]);
+  useEffect(() => { load(); }, [load]);
+  const working = run && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting);
+  useEffect(() => { if (!working) return undefined; const t = setInterval(load, 2500); return () => clearInterval(t); }, [working, load]);
+  useEffect(() => {
+    if (run?.status !== 'DEALT' || dealt.current) return undefined;
+    const t = setTimeout(() => { dealt.current = true; try { sessionStorage.setItem(dealtKey, '1'); } catch { /* private */ } }, 1200);
+    return () => clearTimeout(t);
+  }, [run?.status, dealtKey]);
+  useEffect(() => {
+    if (!regen?.waiting || !run) return;
+    const v = run.concepts.filter(c => c.decision === 'ship').findIndex(c => c.id === regen.cid) + 1;
+    const ops = (run.build?.ops || []).filter(o => o.v === v);
+    if (ops.length && ops.every(o => o.done)) { setRegen(null); notify(ops[ops.length - 1].ok === false ? `The image swap failed: ${ops[ops.length - 1].error}` : `New image in V${v} — swapped in Figma too`, ops[ops.length - 1].ok === false); }
+  }, [run, regen, notify]);
+  const builtKey = run?.build?.built ? `${run.build.built.frame_ids.length}:${run.build.ops?.filter(o => o.done).length}` : '';
+  useEffect(() => { if (builtKey) swipeApi.runThumbs(runId).then(r => setThumbs(r.thumbs || {})).catch(() => null); }, [builtKey, runId]);
+
+  const decide = async (c, decision, extra = {}) => {
+    try {
+      const r = await swipeApi.decide(runId, { concept_id: c.id, decision, ...extra });
+      setRun(r);
+      if (decision === 'ship' || decision === 'kill') setHistory(h => [...h, c.id]);
+      if (decision === 'kill') setKilling(c);
+    } catch (e) { notify(e.message, true); }
+  };
+  const undo = async () => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setHistory(h => h.slice(0, -1)); setKilling(null);
+    try { setRun(await swipeApi.decide(runId, { concept_id: last, decision: 'undo' })); } catch (e) { notify(e.message, true); }
+  };
+  useEffect(() => {
+    const key = (e) => { if ((e.key === 'z' || e.key === 'Z') && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) undo(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  const build = async () => {
+    setBusy(true);
+    try { setRun(await swipeApi.build(runId, { images })); } catch (e) { notify(e.message, true); } finally { setBusy(false); }
+  };
+  const regenerate = async () => {
+    if (!regen?.prompt?.trim()) return;
+    try { const r = await swipeApi.regenerate(runId, regen.cid, regen.prompt); notify(r.note); setRegen({ ...regen, waiting: true }); setTimeout(() => setRegen(null), 90000); }
+    catch (e) { notify(e.message, true); }
+  };
+
+  if (error) return <div className="sw-panel p-4 text-sm" style={{ color: 'var(--sw-kill)' }}>{error.message}</div>;
+  if (!run) return <div className="sw-panel p-10 text-center"><Loader2 className="animate-spin inline" size={18} /></div>;
+
+  const deck = run.concepts.filter(c => !c.decision);
+  const shipped = run.concepts.filter(c => c.decision === 'ship');
+  const killed = run.concepts.filter(c => c.decision === 'kill');
+  const sizes = 3;
+  const title = run.ticket?.name || 'Ticket';
+  const head = (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="sw-btn ghost small" onClick={() => go(`/swipe/t/${id}`)}><ArrowLeft size={13} /> Ticket</button>
+      <div className="min-w-0">
+        <div className="sw-label truncate">{title}</div>
+        <div className="sw-display text-[34px] leading-none">{run.status === 'DEALT' ? (deck.length ? 'The deal' : 'Ready to build') : run.status === 'DONE' ? 'Contact sheet' : ['BUILDING', 'CHECKING'].includes(run.status) ? 'Darkroom' : run.status === 'FAILED' ? 'Stopped' : 'Dealing…'}</div>
+      </div>
+      <span className="ml-auto flex items-center gap-2 text-[12px]" style={{ color: 'var(--sw-muted)' }}>
+        {run.credits?.claude_usd != null && <span className="sw-chip">Claude ~{Math.round(run.credits.claude_usd * 100)}¢</span>}
+        <span className="sw-chip">{run.mode === 'on_air' ? 'On Air' : 'Rehearsal'}</span>
+      </span>
+    </div>
+  );
+  const steps = (
+    <details className="sw-panel px-4 py-3 text-[13px]" open={run.status === 'FAILED'}>
+      <summary className="cursor-pointer font-medium">Step by step ({run.steps?.length || 0})</summary>
+      <ol className="mt-2 flex flex-col gap-1" style={{ color: 'var(--sw-muted)' }}>
+        {(run.steps || []).map((s, i) => <li key={i}>{new Date(s.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · {s.text}</li>)}
+      </ol>
+    </details>
+  );
+
+  // ── dealing ──
+  if (['QUEUED', 'DEALING'].includes(run.status)) {
+    return (
+      <div className="flex flex-col gap-4">{head}
+        <div className="sw-panel p-10 flex flex-col items-center gap-5">
+          <div className="relative w-[200px] h-[250px]">
+            {[0, 1, 2, 3].map(i => (
+              <motion.div key={i} className="absolute inset-0 rounded-[20px]" style={{ background: i % 2 ? '#0808F8' : '#030B2E', boxShadow: '0 12px 30px rgba(3,11,46,.2)' }}
+                animate={reduce() ? {} : { rotate: [0, (i - 1.5) * 7, 0], x: [0, (i - 1.5) * 26, 0] }} transition={{ duration: 1.6, repeat: Infinity, delay: i * 0.12, ease: 'easeInOut' }} />
+            ))}
+          </div>
+          <div className="text-[15px] font-medium">Claude is reading the brief, the copy and the team’s 2026 layouts…</div>
+          <div className="sw-note">About 30 seconds.</div>
+        </div>
+        {steps}
+      </div>
+    );
+  }
+
+  // ── the deal ──
+  if (run.status === 'DEALT') {
+    const top = deck[0];
+    return (
+      <div className="flex flex-col gap-4">{head}
+        <div className="grid gap-5 items-start" style={{ gridTemplateColumns: 'minmax(160px, 220px) minmax(320px, 1fr) minmax(160px, 220px)' }}>
+          {/* the kill pile */}
+          <div className="flex flex-col gap-2">
+            <div className="sw-label">Killed ({killed.length})</div>
+            {killed.map(c => (
+              <button key={c.id} type="button" className="sw-panel px-3 py-2 text-left text-[13px] opacity-70 hover:opacity-100" onClick={() => decide(c, 'undo')} title="Back in the deck">
+                <div className="font-semibold truncate line-through">{c.card.name}</div>
+                <div className="sw-note">{c.kill_reason || 'no reason'} · put back</div>
+              </button>
+            ))}
+          </div>
+
+          {/* the deck */}
+          <div className="flex flex-col items-center gap-4">
+            {deck.length ? (
+              <>
+                <div className="relative w-full max-w-[400px]" style={{ aspectRatio: '1080 / 1468' }} role="list" aria-label={`${deck.length} concepts left`}>
+                  <AnimatePresence>
+                    {deck.slice(0, 4).reverse().map((c) => {
+                      const i = deck.indexOf(c);
+                      return <SwipeCard key={c.id} c={c} top={i === 0} index={i} total={deck.length} dealt={dealt.current} onDecide={(d) => decide(c, d)} onRemix={() => setRemix(c)} />;
+                    })}
+                  </AnimatePresence>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button type="button" className="sw-btn ghost" style={{ color: 'var(--sw-kill)', borderColor: 'rgba(226,72,61,.4)' }} onClick={() => decide(top, 'kill')}><X size={16} /> Kill <kbd className="sw-note text-[10px]">←</kbd></button>
+                  <button type="button" className="sw-btn ghost" onClick={() => setRemix(top)}><ArrowUp size={16} /> Remix <kbd className="sw-note text-[10px]">↑</kbd></button>
+                  <button type="button" className="sw-btn" onClick={() => decide(top, 'ship')}><Check size={16} /> Ship it <kbd className="text-[10px] opacity-70">→</kbd></button>
+                </div>
+                <div className="sw-note flex items-center gap-3">
+                  <span>Card {run.concepts.length - deck.length + 1} of {run.concepts.length}</span>
+                  {history.length > 0 && <button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={undo}><Undo2 size={12} /> Undo (Z)</button>}
+                </div>
+                {killing && (
+                  <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <span className="sw-note">Why kill “{killing.card.name}”?</span>
+                    {KILL_REASONS.map(r => <button key={r} type="button" className="sw-pill !py-1" onClick={() => { decide(killing, 'kill', { kill_reason: r }); setKilling(null); }}>{r}</button>)}
+                    <button type="button" className="sw-note hover:underline" onClick={() => setKilling(null)}>skip</button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="sw-panel w-full max-w-[520px] p-7 flex flex-col items-center text-center gap-3">
+                <div className="sw-stamp text-[44px]" style={{ color: shipped.length ? 'var(--sw-ink)' : 'var(--sw-kill)' }}>{shipped.length ? 'Ship it' : 'All killed'}</div>
+                <div className="text-[16px]">{shipped.length ? <><b>{shipped.length}</b> concept{shipped.length === 1 ? '' : 's'} to build. <b>{shipped.length * sizes}</b> frames across {sizes} sizes.</> : 'Put a card back from the pile, or deal again from the ticket.'}</div>
+                {shipped.length > 0 && (
+                  <>
+                    <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={images} onChange={e => setImages(e.target.checked)} /> Generate a scene image for each (Higgsfield, about 2 credits each)</label>
+                    <button type="button" className="sw-btn" onClick={build} disabled={busy}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Hammer size={15} />} Build in Figma</button>
+                    <div className="sw-note">Rehearsal: it goes to the Captain Caption test file, on a 🧪 copy of the page.</div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* the tray */}
+          <div className="flex flex-col gap-2">
+            <div className="sw-label">Shipped ({shipped.length})</div>
+            {shipped.map((c, i) => (
+              <div key={c.id} className="sw-panel px-3 py-2 text-[13px]">
+                <div className="font-semibold truncate">V{i + 1} · {c.card.name}</div>
+                <div className="sw-note truncate">{c.card.headline}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {remix && (
+          <div className="sw-sheet-back" onClick={() => setRemix(null)}>
+            <motion.div className="sw-sheet" initial={reduce() ? false : { rotateY: 90 }} animate={{ rotateY: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 30 }} onClick={e => e.stopPropagation()} role="dialog" aria-label="Remix the hook">
+              <div className="sw-stamp text-[32px]" style={{ color: 'var(--sw-ink)' }}>Remix</div>
+              <div className="sw-note">Same layout (“{remix.card.name}”), another hook:</div>
+              <div className="flex flex-col gap-2 mt-3">
+                {[remix.card.headline, ...(remix.card.alt_hooks || [])].map((h, i) => (
+                  <button key={i} type="button" className="sw-panel text-left px-4 py-3 hover:border-[var(--sw-signal)]" disabled={i === 0}
+                    onClick={async () => { await decide(remix, 'remix', { hook: h }); setRemix(null); notify('Hook swapped — swipe it again'); }}>
+                    <div className="sw-display text-[22px] leading-tight" style={{ color: 'var(--sw-ink)' }}>{h}</div>
+                    {i === 0 && <div className="sw-note">current</div>}
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          </div>
+        )}
+        {steps}
+      </div>
+    );
+  }
+
+  // ── darkroom / contact sheet ──
+  const b = run.build;
+  const frames = b?.frames || [];
+  const byV = [...new Set(frames.map(f => f.v))].sort((x, y) => x - y);
+  const sizeRows = [...new Set(frames.map(f => f.size))];
+  const builtFrames = b?.built?.frames || [];
+  const nodeFor = (f) => builtFrames.find(x => x.v === f.v && x.size === f.size)?.id;
+  const developed = (f) => run.status === 'DONE' || frames.indexOf(f) < (b?.progress?.done || 0);
+  const waitingPlugin = run.status === 'BUILDING' && b && !b.claimed_at;
+  return (
+    <div className="flex flex-col gap-4">{head}
+      {run.status === 'FAILED' && <div className="sw-panel px-4 py-3 text-[13px]" style={{ color: 'var(--sw-kill)' }}>{run.error}</div>}
+      {run.status === 'BUILDING' && !b && <div className="sw-panel px-4 py-3 text-[13px] flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Preparing the build{images ? ' and generating the scene images (about a minute)' : ''}…</div>}
+      {b && <div className="text-[13px]" style={{ color: 'var(--sw-muted)' }}>Building in <b style={{ color: 'var(--sw-text)' }}>{b.file_name}</b> › {b.page_name}. Nothing goes to Monday.</div>}
+      {waitingPlugin && (
+        <div className="sw-panel p-4 text-[13px] flex flex-col gap-2" style={{ borderColor: 'var(--sw-safe)', background: 'color-mix(in srgb, var(--sw-safe) 30%, var(--sw-panel))' }}>
+          <div className="font-semibold text-[14px]">Waiting for the Swipe plugin in the test file</div>
+          <ol className="list-decimal pl-5 flex flex-col gap-0.5">
+            <li>Open <a className="underline" href={`https://www.figma.com/design/${b.file_key}/`} target="_blank" rel="noopener noreferrer">{b.file_name}</a> in the Figma desktop app.</li>
+            <li>Plugins → Development → <b>Swipe builder</b>. (First time: Plugins → Development → Import plugin from manifest → the CP folder › figma-plugin › swipe-builder › manifest.json.)</li>
+            <li>{overview?.plugin?.key ? 'Paste the plugin key once (Backpanel → Connections).' : 'Make a plugin key in Backpanel → Connections and paste it into the plugin once.'} It builds by itself from then on — leave it open.</li>
+          </ol>
+        </div>
+      )}
+      {b && (
+        <div className="sw-panel p-5 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="sw-h2">{b.section.name}</div>
+            <span className="ml-auto flex items-center gap-2">
+              {run.status === 'DONE' && <button type="button" className={`sw-pill ${safe ? 'on' : ''}`} onClick={() => setSafe(v => !v)}><Eye size={13} /> Safe zones</button>}
+              {run.status === 'DONE' && <a className="sw-btn small" href={`https://www.figma.com/design/${b.file_key}/?node-id=${encodeURIComponent(String(b.built?.section_id || '').replace(':', '-'))}`} target="_blank" rel="noopener noreferrer">Open test file <ExternalLink size={12} /></a>}
+            </span>
+          </div>
+          <div className="flex gap-6 overflow-x-auto pb-2">
+            {byV.map(v => {
+              const c = shipped[v - 1];
+              const pending = b.ops?.some(o => o.v === v && !o.done);
+              return (
+                <div key={v} className="flex flex-col gap-3 flex-none">
+                  <div className="max-w-[260px]">
+                    <div className="sw-label">V{v}</div>
+                    <div className="sw-display text-[22px] leading-tight truncate" style={{ color: 'var(--sw-ink)' }}>{c?.card.name}</div>
+                    {run.status === 'DONE' && c && (
+                      regen?.cid === c.id && !regen.waiting ? (
+                        <div className="flex flex-col gap-1.5 mt-2">
+                          <textarea className="sw-input text-[13px]" rows={4} value={regen.prompt} onChange={e => setRegen({ ...regen, prompt: e.target.value })} autoFocus />
+                          <div className="flex gap-2">
+                            <button type="button" className="sw-btn small" onClick={regenerate}><Sparkles size={12} /> Regenerate</button>
+                            <button type="button" className="sw-btn ghost small" onClick={() => setRegen(null)}>Cancel</button>
+                          </div>
+                          <div className="sw-note text-[11px]">One 9:16 image on Higgsfield (~2 credits); it replaces this variation’s background in all 3 sizes, in Swipe and in Figma.</div>
+                        </div>
+                      ) : (
+                        <button type="button" className="sw-pill !py-1 !text-[12px] mt-2" disabled={pending || (regen?.cid === c.id && regen.waiting)} onClick={() => setRegen({ cid: c.id, prompt: c.card.image_prompt || '' })}>
+                          {pending || (regen?.cid === c.id && regen.waiting) ? <><Loader2 size={12} className="animate-spin" /> New image coming…</> : <><ImagePlus size={12} /> {c.card.image_id ? 'Regenerate image' : 'Add an image'}</>}
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <div className="flex items-end gap-3">
+                    {sizeRows.map(sz => { const f = frames.find(x => x.v === v && x.size === sz); return f ? <Print key={sz} f={f} url={thumbs[nodeFor(f)]} developed={developed(f)} safe={safe} fileKey={b.file_key} nodeId={nodeFor(f)} preview={c?.preview} imageId={c?.card.image_id} /> : null; })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {frames.some(f => f.issues?.length) && <div className="sw-note text-[12px]">Safe zones: {frames.flatMap(f => f.issues.map(i => `${f.size} V${f.v} ${i.layer} ${i.px}px into the ${i.side}`)).slice(0, 4).join(' · ')}</div>}
+          {run.status === 'DONE' && <div className="flex gap-2"><button type="button" className="sw-btn ghost small" onClick={build}><RotateCcw size={12} /> Build again</button></div>}
+        </div>
+      )}
+      {steps}
+    </div>
+  );
+}

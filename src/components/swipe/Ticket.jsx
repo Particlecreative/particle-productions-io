@@ -23,6 +23,11 @@ export default function Ticket({ notify, isAdmin }) {
   const [picking, setPicking] = useState(false);
   const [pages, setPages] = useState(null);
   const row = state?.row;
+  const [dealing, setDealing] = useState(false);
+  const deal = async () => {
+    setDealing(true);
+    try { const r = await swipeApi.deal(id); go(`/swipe/t/${id}/run/${r.id}`); } catch (e) { notify(e.message, true); setDealing(false); }
+  };
 
   useEffect(() => { setT(null); swipeApi.ticket(id).then(setT).catch(setError); }, [id]);
 
@@ -50,7 +55,8 @@ export default function Ticket({ notify, isAdmin }) {
         </div>
         <span className="ml-auto flex items-center gap-2">
           {t?.url && <a className="sw-btn ghost small" href={t.url} target="_blank" rel="noopener noreferrer">Monday <ExternalLink size={12} /></a>}
-          <button type="button" className="sw-btn" disabled title="The deal — concepts dealt as cards to swipe — is the next build step">Deal concepts</button>
+          <button type="button" className="sw-btn" disabled={dealing || !t || !d?.route || d.route.inbox} onClick={deal}
+            title={d?.route?.inbox ? 'Pick a page first' : 'Claude deals 4–8 concept cards to swipe'}>{dealing ? <Loader2 size={14} className="animate-spin" /> : null} Deal concepts</button>
         </span>
       </div>
 
@@ -73,6 +79,14 @@ export default function Ticket({ notify, isAdmin }) {
             {copy && (<><div className="sw-label">Supporting text</div><div className="sw-copy">{copy}</div></>)}
             {t.concept && (<><div className="sw-label">Concept</div><div className="sw-copy">{t.concept}</div></>)}
             {t.brief?.text && (<><div className="sw-label">First update{t.brief.by ? ` · ${t.brief.by}` : ''}</div><div className="sw-copy text-[14px]">{t.brief.text}</div></>)}
+            {t.runs?.length > 0 && (
+              <>
+                <div className="sw-label">Earlier deals</div>
+                <ul className="flex flex-col gap-1 text-[13px]">
+                  {t.runs.map(r => <li key={r.id}><button type="button" className="hover:underline" onClick={() => go(`/swipe/t/${id}/run/${r.id}`)}>{new Date(r.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {r.status.toLowerCase()} · {r.started_by || '—'}</button></li>)}
+                </ul>
+              </>
+            )}
           </section>
 
           {/* the evidence */}

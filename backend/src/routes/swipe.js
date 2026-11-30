@@ -68,6 +68,7 @@ router.get('/overview', wrap(async (req, res) => {
   res.json({
     mode: cfg.mode, access: cfg.access, admin: req.user.role === 'Admin' || !!req.user.super_admin,
     test_file_key: cfg.test_file_key, worker: cfg.worker || null,
+    plugin: { key: !!cfg.bridge_key_hash, key_made: cfg.bridge_key_at || null, seen: cfg.bridge_seen || null },
     structure: { version: model.version, crawled_at: model.crawl?.finished_at || null, files: model.files.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, pages: f.pages.length, sections: f.pages.reduce((n, p) => n + (p.sections || 0), 0) })), crawling: crawlNow?.status || null },
     runs, connections: await connections(),
   });
@@ -105,6 +106,86 @@ router.put('/tickets/:id/destination', admin, wrap(async (req, res) => {
 router.delete('/tickets/:id/destination', admin, wrap(async (req, res) => {
   await tickets.clearOverride(req.params.id);
   res.json(await tickets.ticket(req.params.id));
+}));
+
+// ── the deal → the build (runs) ──
+const runOut = async (id) => {
+  const { rows: [run] } = await db.query('SELECT * FROM swipe_runs WHERE id = $1', [Number(id)]);
+  if (!run) return null;
+  const { rows: raw } = await db.query('SELECT id, position, archetype, headline, card, decision, kill_reason, decided_by, decided_at FROM swipe_concepts WHERE run_id = $1 ORDER BY position', [run.id]);
+  // each card carries a low-fi render of its 4:5 frame — the same layout the plugin draws
+  const { frameLayers } = require('../lib/swipe/layout');
+  const cfgNow = await getConfig();
+  const concepts = raw.map(c => ({ ...c, preview: frameLayers(c.card, { w: 1080, h: 1350 }, { safe: cfgNow.safe_zones?.['1080x1350'] || {}, lane: run.ticket?.lane || 'Particle' }) }));
+  const plan = run.result?.plan;
+  return {
+    ...run, result: undefined, concepts,
+    build: plan ? { file_key: plan.file_key, file_name: plan.file_name, page_name: plan.page_name, section: plan.section,
+      frames: plan.frames.map(f => ({ name: f.name, v: f.v, size: f.size, w: f.w, h: f.h, concept: f.concept, issues: f.issues })),
+      progress: run.result.progress || null, claimed_at: run.result.claimed_at || null, built: run.result.built || null,
+      ops: (run.result.ops || []).map(o => ({ id: o.id, v: o.v, done: !!o.done, ok: o.ok, error: o.error || null, queued_at: o.queued_at })) } : null,
+  };
+};
+router.post('/tickets/:id/deal', wrap(async (req, res) => {
+  if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
+  const cfg = req.swipe;
+  const t = await tickets.ticket(req.params.id);
+  const d = t.destination || {};
+  const recent = (d.page?.nodes || []).filter(n => n.type === 'SECTION').slice(-15).map(n => String(n.name).replace(/&amp;/g, '&'));
+  const lib = await require('../lib/swipe/library').library(cfg).catch(() => null);
+  const evidence = { archetype_match: t.evidence?.match || null, recent_sections_on_this_page: recent, layouts_used_in_2026: (lib?.archetypes || []).filter(a => a.count).map(a => `${a.name} (${a.count})`) };
+  const ticket = { ...t, destination: undefined, runs: undefined, evidence: undefined };
+  const { rows: [run] } = await db.query(
+    `INSERT INTO swipe_runs (monday_item_id, mode, started_by, status, ticket, target) VALUES ($1, 'rehearsal', $2, 'QUEUED', $3, $4) RETURNING id`,
+    [t.id, req.user.name || req.user.email || null, JSON.stringify(ticket), JSON.stringify({ route: d.route, slot: d.slot, section_name: d.section_name, evidence })]);
+  await enqueue('swipe_deal', { run_id: run.id });
+  res.status(202).json(await runOut(run.id));
+}));
+router.get('/runs/:id', wrap(async (req, res) => {
+  const r = await runOut(req.params.id);
+  if (!r) return res.status(404).json({ error: 'No such run' });
+  res.json(r);
+}));
+router.post('/runs/:id/decide', wrap(async (req, res) => {
+  const { concept_id, decision, kill_reason, hook } = req.body || {};
+  await require('../lib/swipe/deal').decide(Number(req.params.id), Number(concept_id), { decision, kill_reason, hook }, req.user);
+  res.json(await runOut(req.params.id));
+}));
+router.post('/runs/:id/build', wrap(async (req, res) => {
+  const r = await runOut(req.params.id);
+  if (!r) return res.status(404).json({ error: 'No such run' });
+  if (!r.concepts.some(c => c.decision === 'ship')) return res.status(400).json({ error: 'Ship at least one card first' });
+  if (['BUILDING'].includes(r.status) && !r.build?.built) return res.status(409).json({ error: 'It’s already building' });
+  await db.query(`UPDATE swipe_runs SET status = 'BUILDING', error = NULL, ended_at = NULL, result = COALESCE(result, '{}'::jsonb) - 'plan' - 'built' - 'claimed_at' - 'ops' WHERE id = $1`, [r.id]);
+  await enqueue('swipe_build', { run_id: r.id, images: !!req.body?.images, by: req.user.name || null });
+  res.status(202).json(await runOut(r.id));
+}));
+// Regenerate a variation's image with a prompt — and, when it's built, swap it in Figma
+router.post('/runs/:id/concepts/:cid/image', wrap(async (req, res) => {
+  const prompt = String(req.body?.prompt || '').trim();
+  if (prompt.length < 4) return res.status(400).json({ error: 'Describe the scene you want' });
+  const { rows: [c] } = await db.query(`SELECT id FROM swipe_concepts WHERE id = $1 AND run_id = $2 AND decision = 'ship'`, [Number(req.params.cid), Number(req.params.id)]);
+  if (!c) return res.status(404).json({ error: 'That variation isn’t shipped in this run' });
+  const job = await enqueue('swipe_image', { run_id: Number(req.params.id), concept_id: c.id, prompt: prompt.slice(0, 1200), by: req.user.name || null }, { dedupeKey: `img:${c.id}` });
+  res.status(202).json({ queued: !!job, note: job ? 'Generating — about a minute' : 'That variation is already generating' });
+}));
+router.get('/images/:id', wrap(async (req, res) => {
+  const img = await require('../lib/swipe/images').bytes(req.params.id);
+  if (!img) return res.status(404).json({ error: 'No such image' });
+  res.set('Content-Type', img.mime).set('Cache-Control', 'private, max-age=86400').send(Buffer.from(img.bytes));
+}));
+const frameThumbs = new Map();
+router.get('/runs/:id/thumbs', wrap(async (req, res) => {
+  const r = await runOut(req.params.id);
+  const ids = r?.build?.built?.frame_ids || [];
+  if (!ids.length) return res.json({ thumbs: {} });
+  const key = `${r.id}:${ids.join(',')}:${(r.build.ops || []).filter(o => o.done).length}:${req.query.v || ''}`;
+  if (!frameThumbs.has(key)) frameThumbs.set(key, await figma.reader().renders(r.build.file_key, ids, { scale: 0.3 }));
+  res.json({ thumbs: frameThumbs.get(key) });
+}));
+router.post('/bridge-key', admin, wrap(async (req, res) => {
+  const key = await require('../lib/swipe/build').newKey(req.user);
+  res.json({ key, note: 'Paste this into the Swipe builder plugin once. It’s shown only now — make a new one if it’s lost.' });
 }));
 
 // ── library ──
