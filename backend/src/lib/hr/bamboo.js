@@ -97,12 +97,14 @@ const routeMissing = (res) => (res.status === 404 || res.status === 405 || (res.
  * One BambooHR call. Resolves with the parsed JSON (or text, or null when empty).
  * options.messages = { [bambooStatus]: 'your own sentence' } to say what a 409 / 412… means for this call.
  */
-async function call(creds, method, path, { query, body, timeoutMs = 15000, messages, fallback = true } = {}) {
+async function call(creds, method, path, { query, body, timeoutMs = 15000, messages, fallback = true, prefer = null } = {}) {
   if (!creds?.subdomain || !creds?.api_key) {
     throw Object.assign(new Error('BambooHR isn’t connected'), { status: 409, code: 'not_connected' });
   }
   const sub = creds.subdomain;
-  const first = bases.get(sub) || 'doc';
+  // prefer: ask one base on purpose ('doc' | 'gateway') — they can answer differently (30 Nov 2026: the directory gave
+  // 10 people on the doc base, 41 on the gateway) — without changing which base this company uses by default
+  const first = prefer || bases.get(sub) || 'doc';
   const other = first === 'doc' ? 'gateway' : 'doc';
   let kind = first;
   let res = null;
@@ -124,7 +126,7 @@ async function call(creds, method, path, { query, body, timeoutMs = 15000, messa
   const data = await readBody(res);
   if (res.status >= 300 && res.status < 400) throw bambooError(404, null, messages);
   if (!res.ok) throw bambooError(res.status, errorDetail(res, data), messages);
-  bases.set(sub, kind);
+  if (!prefer) bases.set(sub, kind);
   if (method !== 'GET' && data == null) {
     const loc = res.headers?.get?.('location');
     return loc ? { location: loc, id: (loc.match(/(\d+)\/?$/) || [])[1] || null } : null;

@@ -66,7 +66,15 @@ function dayState({ day, off, holiday, workday }) {
 async function directory(c) {
   return memo(`hrteam:${c.subdomain}|dir`, 6 * 3600 * 1000, async () => {
     try {
-      const d = await call(c, 'GET', '/employees/directory');
+      // Both BambooHR bases, merged (30 Nov 2026): the doc base listed 10 people, the gateway 41 — the same key
+      const [a, b] = await Promise.allSettled([
+        call(c, 'GET', '/employees/directory', { prefer: 'doc', fallback: false }),
+        call(c, 'GET', '/employees/directory', { prefer: 'gateway', fallback: false }),
+      ]);
+      if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
+      const seen = new Map();
+      for (const r of [b, a]) for (const e of (r.status === 'fulfilled' ? r.value?.employees || [] : [])) if (e?.id != null && !seen.has(String(e.id))) seen.set(String(e.id), e);
+      const d = { employees: [...seen.values()] };
       return (d?.employees || []).map(e => ({
         id: String(e.id), name: e.displayName || [e.preferredName || e.firstName, e.lastName].filter(Boolean).join(' '),
         first_name: e.firstName || null, last_name: e.lastName || null, preferred_name: e.preferredName || null,

@@ -142,3 +142,20 @@ test('Access: the link endpoint is admins only; the person’s own reads stay op
   assert.equal(creativeMay('PUT', '/api/hr/team/link'), false);
   assert.equal(creativeMay('GET', '/api/hr/team/person/155'), false);
 });
+
+test('The directory merges both BambooHR addresses — one listed 10 people, the other 41 (30 Nov 2026)', async () => {
+  const keep = global.fetch;
+  bamboo.resetForTests();
+  global.fetch = async (url) => {
+    const u = new URL(String(url));
+    const gateway = u.hostname === 'api.bamboohr.com';
+    const emps = gateway
+      ? [{ id: 1, displayName: 'Isaac Y', workEmail: 'isaac@x.com' }, { id: 2, displayName: 'Natalie A', workEmail: 'natalie.a@x.com' }, { id: 3, displayName: 'Omri T', workEmail: 'omri@x.com' }]
+      : [{ id: 1, displayName: 'Isaac Y', workEmail: 'isaac@x.com' }];
+    return new Response(JSON.stringify({ employees: emps }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const d = await team.directory({ subdomain: 'particle-dir-test', api_key: 'k' });
+    assert.deepEqual(d.map(e => e.email).sort(), ['isaac@x.com', 'natalie.a@x.com', 'omri@x.com']);
+  } finally { global.fetch = keep; bamboo.resetForTests(); }
+});
