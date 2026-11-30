@@ -163,8 +163,10 @@ export const studioApi = {
   ticketLink: async () => (LIVE ? call('/ticket-link') : { link: { path: '/request/dev-link-1234567890abcd', uses: 3, created_by: 'Tomer' }, can_manage: true }),
   rotateTicketLink: async () => (LIVE ? call('/ticket-link', { method: 'POST' }) : { link: { path: `/request/dev-${Date.now()}`, uses: 0, created_by: 'Tomer' } }),
   disableTicketLink: async () => (LIVE ? call('/ticket-link', { method: 'DELETE' }) : { ok: true }),
-  draftTicket: async (body) => (LIVE ? call('/ticket/draft', { method: 'POST', body }) : (await new Promise(r => setTimeout(r, 700)), (await fx()).fixtureDraft(body))),
-  submitTicket: async (body) => (LIVE ? call('/ticket/submit', { method: 'POST', body: { ...body, confirm: true } }) : { ok: true, id: '1', url: 'https://monday.com', name: 'Test ticket' }),
+  draftTicket: async (body) => (LIVE ? call('/ticket/draft', { method: 'POST', body }) : (await new Promise(r => setTimeout(r, body?.batch ? 900 + Math.random() * 1600 : 700)), (await fx()).fixtureDraft(body))),
+  /** Several tickets from one request: { mode: single | multi | ask, reply, choices, tickets: [{ ref, title, board, focus, update, files }] } */
+  planTickets: async (body) => (LIVE ? call('/ticket/plan', { method: 'POST', body }) : (await new Promise(r => setTimeout(r, 450)), (await fx()).fixturePlan(body))),
+  submitTicket: async (body) => (LIVE ? call('/ticket/submit', { method: 'POST', body: { ...body, confirm: true } }) : (await new Promise(r => setTimeout(r, 600)), { ok: true, id: String(Date.now()), url: 'https://monday.com', name: body?.fields?.task_name || 'Test ticket' })),
   /** Per-user dashboard layout (stored like the sidebar order) */
   getLayout: async () => {
     if (!LIVE) { try { return JSON.parse(localStorage.getItem('cp_studio_layout') || 'null'); } catch { return null; } }

@@ -25,7 +25,7 @@ const GROWTH_ALLOW = [
   [/^GET$/, /^\/api\/studio\/(campaigns|campaign-groups|my-requests)$/],
   [/^GET$/, /^\/api\/studio\/(ticket-form|ticket-link)$/],
   [/^GET$/, /^\/api\/studio\/items\/\d+\/(updates|activity)$/],     // read a task's brief & updates and its history (posting, likes and edits stay closed)
-  [/^POST$/, /^\/api\/studio\/ticket\/(draft|files|submit)$/],
+  [/^POST$/, /^\/api\/studio\/ticket\/(draft|plan|files|submit)$/],
   // Medium — their own briefs: write, edit, approve, reject, submit. No settings, sources, keys, corpus, autopilot
   // the full Medium to read (Today, Market Watch, Behind the scenes — nothing secret in these: keys are sealed elsewhere)
   [/^GET$/, /^\/api\/medium\/(overview|briefs|briefs\/[0-9a-f-]{36}|holiday\/campaigns|holiday\/[0-9a-f-]{36}|holiday\/preflight\/[0-9a-f-]{36}|static-hooks|affinity|beliefs|higgsfield|scorecard|market|corpus|corpus\/exemplars|config|surveys|buyer-signal|upspring|brand-sites)$/],
@@ -78,7 +78,7 @@ const CREATIVE_ALLOW = [
   [/^POST$/, /^\/api\/studio\/items\/\d+\/updates$/],                            // their own ticket (studio.js)
   [/^POST$/, /^\/api\/studio\/items\/\d+\/updates\/\d+\/like$/],
   [/^PUT$/, /^\/api\/studio\/items\/\d+\/updates\/\d+$/],                        // their own update (updates.js)
-  [/^POST$/, /^\/api\/studio\/ticket\/(draft|files|submit)$/],
+  [/^POST$/, /^\/api\/studio\/ticket\/(draft|plan|files|submit)$/],
   // Medium — the same Briefs Creator Growth has: their own briefs
   [/^GET$/, /^\/api\/medium\/(overview|briefs|briefs\/[0-9a-f-]{36}|holiday\/campaigns|holiday\/[0-9a-f-]{36}|holiday\/preflight\/[0-9a-f-]{36}|static-hooks|affinity|beliefs|higgsfield|scorecard|market|corpus|corpus\/exemplars|config|surveys|buyer-signal|upspring|brand-sites)$/],
   [/^POST$/, /^\/api\/medium\/(generate|freeform|static-hooks\/generate|static-hooks\/read|higgsfield\/briefs|holiday\/plan|holiday\/generate|holiday\/[0-9a-f-]{36}\/(preflight|approve|derivatives))$/],

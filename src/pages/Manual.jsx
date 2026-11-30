@@ -10,6 +10,7 @@ import clsx from 'clsx';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '30 Nov 2026', items: [
+    '🧩 New ticket makes several tickets at once: list what you need in one message (or link a doc that lists it) — you get a tab per ticket, each with its own brief and files. Not sure if it’s one ticket or more? It asks, with buttons. You can also split by hand (“Split into tickets”, “+ Add ticket”), change one ticket by naming it (“make the NeoRoot one 15s”), and send them all with “Submit all”.',
     '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail; your hours are live in CP and only you see yours. Clock in / out and “Ask for time off” open BambooHR — come back and CP has already updated.',
   ] },
   { date: '25 Nov 2026 — later', items: [
@@ -62,6 +63,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '30 Nov 2026', items: [
+    '🧩 New ticket makes several tickets at once: list them in one message — a tab per ticket, each with its own brief and files, then “Submit all”. It asks when it isn’t sure, and you can split or add tickets by hand.',
     '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail. Your hours are live in CP — the timer, today, this week, the month — and only you see yours.',
     '🟢 Clock in / out: the button (top bar, Home or My HR) opens BambooHR — click Clock In there, come back, and CP has already flipped to your running timer.',
     '🌴 Time off: your balances and requests are here; “Ask for time off” (or a balance card) opens BambooHR’s request form for that kind. Change or cancel requests in BambooHR.',
@@ -235,7 +237,7 @@ const CREATIVE_CATEGORY = {
       keywords: ['medium', 'brief', 'ticket', 'productions', 'library', 'on air', 'afterlife', 'weekly', 'reel', 'portfolio', 'brand kit', 'logo', 'font', 'colour', 'color', 'packshot', 'copy rules', 'safe zone', '3d', 'render', 'cta', 'lower third', 'zip', 'download', 'pantone', 'cmyk', 'brand book'],
       content: [
         { type: 'guide', title: 'Pages', steps: [
-          'New ticket — ask for work; it’s created on Monday as you.',
+          'New ticket — ask for work; it’s created on Monday as you. Several at once: list them in one message — a tab per ticket, then “Submit all”.',
           'Briefs Creator (Medium) — write briefs in the team’s style; you see your own.',
           'Productions — what’s being made and when (shoots, deliveries, on-air). TV Library and Ads Library — past work and fresh ads.',
           'On Air — what runs on Meta (live since, ended on, yours first) and on TV (spots, first airing, what’s booked). Rest on a video to play it; click for full size (with safe zones). On “Mine” your own creatives show thumb-stop, hold and CTR for the last 28 days. No money.',
@@ -390,6 +392,13 @@ const GROWTH_CATEGORY = {
           'Write what you need like you’d tell the team — paste links, add files or screenshots.',
           'The assistant picks Video or Design, fills the Monday form and asks only what’s missing.',
           'Submit → the ticket is on Monday (as you, when your Monday is connected), with a Dropbox folder for the finished files — and for video a Frame.io folder for the cuts. Both links are on the ticket and in the brief.',
+        ]},
+        { type: 'guide', title: 'Several tickets at once', steps: [
+          'List them in one message (“1. … 2. … 3. …”, or “a Gravité static, a NeoRoot UGC edit and a BF banner”) — or link a doc that lists them. Each gets its own tab and its own brief, written side by side.',
+          'Versions, sizes, hooks and cutdowns of the same piece stay in one ticket. When it can’t tell (“3 statics”), it asks — click “3 separate tickets” or “One ticket, 3 versions”.',
+          'Change one ticket by naming it (“the NeoRoot one is due Sunday”) or all of them (“Natalie on all”). Tabs show what’s ready (green) and how many fields are missing (yellow).',
+          'By hand: “Split into tickets”, “+ Add ticket” (keeps the brand, product, deadline and requester), duplicate or remove a tab. Files: click a file under the form to leave it off that ticket.',
+          '“Submit all” creates them one after another and lists every ticket with its Monday link; “Submit this one” sends just the open tab.',
         ]},
       ],
     },

@@ -30,6 +30,7 @@ export function shareTicketApi(token, getRequester) {
       return formPromise;
     },
     draftTicket: async (body) => (LIVE ? call(`${base}/draft`, { method: 'POST', body: { ...body, requester: getRequester() } }) : (await new Promise(r => setTimeout(r, 700)), (await fx()).fixtureDraft(body))),
+    planTickets: async (body) => (LIVE ? call(`${base}/plan`, { method: 'POST', body: { ...body, requester: getRequester() } }) : (await new Promise(r => setTimeout(r, 450)), (await fx()).fixturePlan(body))),
     submitTicket: async (body) => (LIVE ? call(`${base}/submit`, { method: 'POST', body: { ...body, requester: getRequester(), confirm: true } }) : { ok: true, id: '1', url: 'https://monday.com', name: 'Test ticket', requester: getRequester()?.name, tagged: true }),
     uploadTicketFile: async (file) => {
       if (!LIVE) {

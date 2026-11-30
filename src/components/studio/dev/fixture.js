@@ -230,18 +230,50 @@ export const fixtureTicketForm = {
   empty: Object.fromEntries(['department', 'brand', 'product', 'type', 'task_name', 'concept', 'script', 'hook', 'requested_by', 'assignee', 'versions', 'priority', 'sizes', 'deadline', 'ai_assist', 'platform', 'campaign', 'duration', 'supporting_text', 'other_sizes', 'website_task']
     .map(k => [k, ['sizes', 'campaign', 'requested_by', 'assignee'].includes(k) ? [] : ''])),
 };
-export function fixtureDraft({ messages, draft, files }) {
-  const last = messages[messages.length - 1]?.content || '';
+export function fixtureDraft({ messages, draft, files, batch }) {
+  const last = batch?.focus || messages[messages.length - 1]?.content || '';
   const design = /static|banner|website|design/i.test(last);
   const product = PRODUCTS.map(p => p[0]).find(p => last.toLowerCase().includes(p.toLowerCase().split(' ')[0])) || draft.product || '';
   const brand = draft.brand || OPTS.brand.find(b => new RegExp(`\\b${b}\\b`, 'i').test(last)) || '';
   const fields = { ...draft, department: draft.department || 'Marketing/Media', brand, product, type: design ? '' : (draft.type || 'Iterations/Cuts/Edits'),
-    task_name: draft.task_name || last.slice(0, 60), concept: draft.concept || last, versions: draft.versions || '1', priority: draft.priority || 'Medium',
+    task_name: draft.task_name || batch?.title || last.slice(0, 60), concept: draft.concept || last, versions: draft.versions || '1', priority: draft.priority || 'Medium',
     sizes: draft.sizes?.length ? draft.sizes : ['9x16'].filter(s => last.includes(s)) };
   const missing = (design ? ['department', 'brand', 'product', 'task_name', 'concept'] : ['department', 'brand', 'product', 'type', 'task_name', 'concept']).filter(k => !fields[k]);
   const links = (last.match(/https?:\/\/[^\s<>"']+/g) || []).map(url => ({ type: 'link', url, title: null, ok: !/fail/.test(url), note: /fail/.test(url) ? 'The page answered 403' : null }));
   const sources = [...(files || []).map(id => ({ type: 'file', id, name: 'attached file', ok: true })), ...links];
   return { reply: missing.length ? `Got it. Which ${missing[0]}?` : 'Ready — review the form and submit.', board: design ? 'design' : 'video', fields, missing, ready: !missing.length, sources };
+}
+
+// Local demo of the ticket planner (the real one asks Claude): a list ("1. …", "- …") → one ticket per line; "N statics" →
+// ask "separate tickets or versions?"; "N separate tickets" / "split" → splits the request; in a batch, a message
+// naming a ticket updates that one only.
+export function fixturePlan({ messages, batch = [] }) {
+  const users = (messages || []).filter(m => m.role === 'user').map(m => String(m.content || ''));
+  const last = users[users.length - 1] || '';
+  const isDesign = (t) => /static|banner|website|design|email|deck|amazon/i.test(t);
+  const listed = last.split(/\n/).filter(l => /^\s*(?:\d+[.)]|[-•*])\s+/.test(l)).map(l => l.replace(/^\s*(?:\d+[.)]|[-•*])\s+/, '').trim()).filter(Boolean);
+  const ticket = (t, i, ref = -1) => ({ ref, title: t.replace(/[|/]/g, ' ').slice(0, 60), board: isDesign(t) ? 'design' : 'video', focus: t, update: true, files: [] });
+  if (listed.length >= 2) {
+    const tickets = listed.slice(0, 8).map((t, i) => ticket(t, i, i === 0 && batch.length ? 0 : -1));
+    return { mode: 'multi', reply: `(Local demo) I'll make ${tickets.length} tickets: ${tickets.map(t => t.title).join(', ')}.`, choices: [], tickets };
+  }
+  const n = last.match(/\b([2-8])\s+separate tickets\b/i)?.[1] || (/\b(split|separate)\b/i.test(last) ? '2' : null);
+  if (n && batch.length <= 1) {
+    const about = users.slice(0, -1).reverse().find(u => !/separate|split|one ticket/i.test(u)) || last;
+    const tickets = Array.from({ length: Number(n) }, (_, i) => ticket(`${about.slice(0, 48)} — ${i + 1}`, i, i === 0 && batch.length ? 0 : -1));
+    return { mode: 'multi', reply: `(Local demo) Split into ${n} tickets.`, choices: [], tickets };
+  }
+  if (batch.length > 1) {
+    const words = last.toLowerCase();
+    const hit = batch.findIndex(t => String(t.title || '').toLowerCase().split(/\s+/).some(w => w.length > 3 && words.includes(w)));
+    return { mode: 'multi', reply: hit >= 0 ? `(Local demo) Updated ticket ${hit + 1}.` : '(Local demo) Updated all tickets.', choices: [],
+      tickets: batch.map((t, i) => ({ ref: i, title: t.title, board: t.board, focus: `${t.title}. ${last}`, update: hit < 0 || hit === i, files: [] })) };
+  }
+  const many = last.match(/\b([2-8])\s+(statics|banners|videos|edits|ads|emails)\b/i);
+  if (many && !/version|one ticket/i.test(last) && !users.slice(0, -1).some(u => /one ticket|separate/i.test(u))) {
+    return { mode: 'ask', reply: `(Local demo) ${many[0]} — separate tickets, or one ticket with ${many[1]} versions?`, choices: [`${many[1]} separate tickets`, `One ticket, ${many[1]} versions`], tickets: [ticket(last, 0, batch.length ? 0 : -1)] };
+  }
+  return { mode: 'single', reply: '', choices: [], tickets: [ticket(last, 0, batch.length ? 0 : -1)] };
 }
 
 // Sample "who fits" answers for the local preview (the live ones come from 6 months of finished tickets)

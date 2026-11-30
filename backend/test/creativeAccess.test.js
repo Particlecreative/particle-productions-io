@@ -13,7 +13,7 @@ test('Creative: their tasks, board, updates, briefs, productions, libraries, On 
     ['GET', '/api/studio/dashboard'], ['GET', '/api/studio/my-tasks'], ['GET', '/api/studio/my-requests'], ['GET', '/api/studio/ticket-form'],
     ['GET', '/api/studio/items/123/updates'], ['GET', '/api/studio/items/123/activity'], ['PATCH', '/api/studio/items/123'], ['PATCH', '/api/studio/items/123/link'],
     ['POST', '/api/studio/items/123/updates'], ['POST', '/api/studio/items/123/updates/456/like'], ['PUT', '/api/studio/items/123/updates/456'],
-    ['POST', '/api/studio/ticket/draft'], ['POST', '/api/studio/ticket/submit'],
+    ['POST', '/api/studio/ticket/draft'], ['POST', '/api/studio/ticket/plan'], ['POST', '/api/studio/ticket/submit'],
     ['GET', '/api/medium/briefs'], ['POST', '/api/medium/freeform'], ['PUT', `/api/medium/briefs/${ID}`], ['POST', `/api/medium/briefs/${ID}/submit`],
     ['GET', '/api/me/monday'], ['POST', '/api/me/activity'], ['GET', '/api/growth/afterlife-pass'], ['GET', '/api/growth/productions'],
     ['GET', '/api/onair/tv'], ['GET', '/api/onair/media'],

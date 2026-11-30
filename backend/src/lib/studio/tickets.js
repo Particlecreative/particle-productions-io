@@ -219,7 +219,7 @@ function referenceBlock(examples) {
   return body ? `<reference_briefs>\nRecent real briefs from the team — imitate their style, never their facts.\n${body}\n</reference_briefs>` : '';
 }
 
-async function draftTicket({ form, messages, draft, board, userName, config, files }) {
+async function draftTicket({ form, messages, draft, board, userName, config, files, batch = null }) {
   const client = getAnthropic();
   const refs = config ? referenceBlock(await styleExamples(config).catch(() => null)) : '';
   // Files to read + every link in the chat, placed in the first message so later turns reuse the cache
@@ -235,7 +235,7 @@ async function draftTicket({ form, messages, draft, board, userName, config, fil
   const convo = (messages || []).slice(-20).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 8000) }))
     .filter(m => m.content);
   if (!convo.length || convo[convo.length - 1].role !== 'user') throw Object.assign(new Error('Say what the ticket is about'), { status: 400 });
-  convo[convo.length - 1] = { role: 'user', content: `${convo[convo.length - 1].content}\n\n<context>${JSON.stringify(context)}</context>` };
+  convo[convo.length - 1] = { role: 'user', content: `${convo[convo.length - 1].content}\n\n<context>${JSON.stringify(context)}</context>${batchNote(batch)}` };
   if (src.blocks.length) {
     convo[0] = { role: 'user', content: [
       { type: 'text', text: '<sources>' }, ...src.blocks,
@@ -269,6 +269,135 @@ async function draftTicket({ form, messages, draft, board, userName, config, fil
   out.ready = !out.missing.length;
   out.sources = src.summary;
   return out;
+}
+
+// ── Several tickets from one request (Tomer, 30 Nov 2026: "an option to send multiple tickets … the chat can read
+// smartly if it's a couple of tickets, or ask, or a person can separate them — be smart") ──────────────────────────
+// planTickets() only decides the batch — how many tickets, which board, what each one is about — in a quick call;
+// the browser then has each ticket written by draftTicket({ batch }) in parallel, so no request runs past nginx's 120 s.
+const MAX_BATCH = 8;
+const PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['mode', 'reply', 'choices', 'tickets'],
+  properties: {
+    mode: { type: 'string', enum: ['single', 'multi', 'ask'] },
+    reply: { type: 'string' },
+    choices: { type: 'array', items: { type: 'string' } },
+    tickets: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ref', 'title', 'board', 'focus', 'update', 'files'],
+        properties: {
+          ref: { type: 'integer' },
+          title: { type: 'string' },
+          board: { type: 'string', enum: ['video', 'design'] },
+          focus: { type: 'string' },
+          update: { type: 'boolean' },
+          files: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    },
+  },
+};
+
+const PLAN_SYSTEM = `You decide how many Monday tickets a request to Particle's creative studio becomes. You do NOT write the briefs — another step writes each ticket from your plan.
+Boards: "video" = Video Projects (edits, UGC, TV, motion, AI video); "design" = Design Projects 2.0 (statics, website, email, Amazon, decks, print).
+
+One ticket = one piece of work that one editor or designer delivers from one brief. These stay ONE ticket: versions, sizes and formats of the same piece ("3 versions, 1x1 + 4x5"), hooks of one video, a video and its cutdowns ("a 30s and its 15s"), copy variations of one static.
+Make SEPARATE tickets when parts would be briefed or assigned separately: different products or brands, different concepts or ideas, video work AND design work, different deadlines or different people, a list of deliverables ("1. … 2. … 3. …", bullet lines, "also …", "and another …"), "one for each product / platform", or a linked doc or sheet that lists several separate pieces.
+
+mode:
+- "single": one ticket.
+- "multi": clearly several tickets (2–${MAX_BATCH}). If there are more than ${MAX_BATCH}, plan the first ${MAX_BATCH} and say so in the reply.
+- "ask": genuinely unclear whether it is one ticket or several — e.g. "3 statics for Black Friday" could be 3 versions of one design or 3 different designs. Ask ONE short question and give 2–3 short choices to click, e.g. ["3 separate tickets", "One ticket, 3 versions"]. Plan it as one ticket until they answer. Never ask when it's obvious, and never ask again about something the user already answered — follow their answer.
+When the user asks to split ("split it", "separate tickets", "add another ticket for …") or to merge ("make it one ticket"), do it.
+
+tickets = the whole batch AFTER this message, in a sensible order:
+- ref: the index in <current_batch> of the ticket this one continues (keep refs stable so nothing already written is lost), or -1 for a new ticket. When one ticket becomes several, the first keeps its ref.
+- title: a short name like the team's tickets: "Gravité Meta Static — Sticky Note", "NeoRoot UGC Edit — 3 Hooks", "Black Friday Website Hero Banner".
+- board: "video" or "design".
+- focus: what the brief writer needs for THIS ticket only — what it is, plus every shared detail that applies to it (brand, product, platform, sizes, versions, deadline, who asked, who it's for, references, links, copy) — 1–4 plain sentences in English. Keep links exactly as written.
+- update: true when this message changes this ticket; new tickets are always true. A message about one ticket ("the second one is due Sunday", "make the NeoRoot one 15s") updates only that one; a message about all of them ("all due Thursday", "Natalie on all") updates all.
+- files: names of attached files that belong to this ticket; [] = all files go to it.
+Leave a ticket out only when the user asks to drop it.
+reply: 1–2 short sentences in the user's language. multi → say how you split it, naming the tickets briefly ("I'll make 3 tickets: the Gravité static, the NeoRoot UGC edit and the Black Friday banner."). single → "". ask → the question.
+choices: only for "ask" (else []).`;
+
+function batchNote(batch) {
+  if (!batch || !(batch.total > 1)) return '';
+  const others = (batch.others || []).map(String).filter(Boolean).slice(0, MAX_BATCH).map(t => `"${t.slice(0, 120)}"`).join('; ');
+  return `\n\n<batch>This request becomes ${batch.total} separate Monday tickets. Write ONLY ticket ${Number(batch.index) + 1} of ${batch.total}: "${String(batch.title || '').slice(0, 160)}" — ${String(batch.focus || '').slice(0, 2000)}
+The other tickets are written separately — don't put their work in this one: ${others || '—'}.
+Use the shared details (brand, deadline, requester, assignee, references, links) that apply to this ticket. Name it from its own content. reply: one short line about this ticket only, or the one question it still needs.</batch>`;
+}
+
+/** Clean the planner's answer: 1–8 tickets, real boards, refs that exist (each used once), files that were attached. */
+function cleanPlan(raw, { batchSize = 0, fileNames = [] } = {}) {
+  const used = new Set();
+  const names = new Set(fileNames);
+  let tickets = (Array.isArray(raw?.tickets) ? raw.tickets : []).slice(0, MAX_BATCH).map((t) => {
+    let ref = Number.isInteger(t?.ref) && t.ref >= 0 && t.ref < batchSize && !used.has(t.ref) ? t.ref : -1;
+    if (ref >= 0) used.add(ref);
+    return {
+      ref,
+      title: String(t?.title || '').replace(/[|/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'New ticket',
+      board: t?.board === 'design' ? 'design' : 'video',
+      focus: String(t?.focus || '').trim().slice(0, 2000),
+      update: ref < 0 ? true : t?.update !== false,
+      files: (Array.isArray(t?.files) ? t.files : []).map(String).filter(n => names.has(n)),
+    };
+  });
+  let mode = ['single', 'multi', 'ask'].includes(raw?.mode) ? raw.mode : 'single';
+  if (!tickets.length) tickets = [{ ref: batchSize ? 0 : -1, title: 'New ticket', board: 'video', focus: '', update: true, files: [] }];
+  if (tickets.length > 1) mode = 'multi';
+  else if (mode === 'multi') mode = 'single';
+  const choices = mode === 'ask' ? (Array.isArray(raw?.choices) ? raw.choices : []).map(c => String(c).trim().slice(0, 60)).filter(Boolean).slice(0, 3) : [];
+  return { mode, reply: String(raw?.reply || '').trim().slice(0, 600), choices, tickets };
+}
+
+/**
+ * How many tickets is this? batch = the tickets so far ([{ title, board, ready }]). Returns
+ * { mode: 'single' | 'multi' | 'ask', reply, choices, tickets: [{ ref, title, board, focus, update, files }] }.
+ */
+async function planTickets({ messages, batch = [], userName, files, fileNames = [] }) {
+  const client = getAnthropic();
+  const src = await sources.gather({ messages, fileIds: files }).catch(() => ({ blocks: [], summary: [] }));
+  const current = (Array.isArray(batch) ? batch : []).slice(0, MAX_BATCH).map((t, i) => ({ ref: i, title: String(t?.title || '').slice(0, 120), board: t?.board === 'design' ? 'design' : 'video', ready: !!t?.ready }));
+  const context = {
+    today: W.localDate(Date.now()),
+    you_are_talking_to: userName || null,
+    current_batch: current,
+    attached_files: fileNames,
+  };
+  const convo = (messages || []).slice(-20).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 8000) }))
+    .filter(m => m.content);
+  if (!convo.length || convo[convo.length - 1].role !== 'user') throw Object.assign(new Error('Say what the ticket is about'), { status: 400 });
+  convo[convo.length - 1] = { role: 'user', content: `${convo[convo.length - 1].content}\n\n<context>${JSON.stringify(context)}</context>` };
+  if (src.blocks.length) {
+    convo[0] = { role: 'user', content: [
+      { type: 'text', text: '<sources>' }, ...src.blocks,
+      { type: 'text', text: '</sources>', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: convo[0].content },
+    ] };
+  }
+  const stream = client.beta.messages.stream({
+    model: MODEL,
+    max_tokens: 12000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: PLAN_SCHEMA } },
+    system: [{ type: 'text', text: PLAN_SYSTEM, cache_control: { type: 'ephemeral' } }],
+    messages: convo,
+  }, { maxRetries: 0 });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === 'refusal') throw new Error('Claude declined this request');
+  const text = (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  let raw;
+  try { raw = JSON.parse(text); } catch { throw new Error('Couldn’t work out the tickets — try again'); }
+  return { ...cleanPlan(raw, { batchSize: current.length, fileNames }), sources: src.summary };
 }
 
 // Option matching ignores case, curly quotes and spacing ("Creators Oct ’26" = "creators oct '26")
@@ -442,4 +571,4 @@ async function recentTickets(limit = 20) {
   } catch { return []; }
 }
 
-module.exports = { ticketForm, draftTicket, submitTicket, recentTickets, itemName, sanitize, briefText, styleExamples, cleanExample, FIELDS, emptyFields, brandNamed, columnOptions, attachFiles, STUDIO_BRANDS };
+module.exports = { ticketForm, draftTicket, planTickets, cleanPlan, batchNote, MAX_BATCH, submitTicket, recentTickets, itemName, sanitize, briefText, styleExamples, cleanExample, FIELDS, emptyFields, brandNamed, columnOptions, attachFiles, STUDIO_BRANDS };

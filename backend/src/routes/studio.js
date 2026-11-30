@@ -555,8 +555,15 @@ router.get('/ticket-form', async (req, res) => {
 router.post('/ticket/draft', async (req, res) => {
   try {
     const { form, config } = await formFor(req);
-    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: req.user?.name, files: req.body?.files });
+    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: req.user?.name, files: req.body?.files, batch: req.body?.batch || null });
     res.json(out);
+  } catch (err) { errorJson(res, err); }
+});
+
+// Several tickets from one request (30 Nov 2026): how many, which board, what each is — the browser then drafts each
+router.post('/ticket/plan', async (req, res) => {
+  try {
+    res.json(await tickets.planTickets({ messages: req.body?.messages, batch: req.body?.batch, userName: req.user?.name, files: req.body?.files, fileNames: (req.body?.file_names || []).map(String).slice(0, 30) }));
   } catch (err) { errorJson(res, err); }
 });
 

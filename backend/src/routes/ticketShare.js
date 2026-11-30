@@ -107,12 +107,23 @@ router.get('/:token', async (req, res) => {
 
 router.post('/:token/draft', async (req, res) => {
   try {
-    if (!limit(`d:${visitor(req)}`, 30, 3600000)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
+    if (!limit(`d:${visitor(req)}`, 60, 3600000)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     const requester = await requesterOf(req.body);
     const { form, config } = await shareForm(req, requester);
     const files = (req.body?.files || []).map(f => links.readFile(f, req.params.token)).filter(Boolean);
-    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: requester.name, files });
+    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: requester.name, files, batch: req.body?.batch || null });
     res.json(out);
+  } catch (err) { errorJson(res, err); }
+});
+
+// Several tickets from one request (30 Nov 2026) — the plan only; each ticket is then drafted on its own
+router.post('/:token/plan', async (req, res) => {
+  try {
+    if (!limit(`p:${visitor(req)}`, 40, 3600000)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
+    const requester = await requesterOf(req.body);
+    await shareForm(req, requester);   // the link is live
+    const files = (req.body?.files || []).map(f => links.readFile(f, req.params.token)).filter(Boolean);
+    res.json(await tickets.planTickets({ messages: req.body?.messages, batch: req.body?.batch, userName: requester.name, files, fileNames: (req.body?.file_names || []).map(String).slice(0, 30) }));
   } catch (err) { errorJson(res, err); }
 });
 
@@ -132,7 +143,7 @@ router.post('/:token/files', (req, res) => {
 router.post('/:token/submit', async (req, res) => {
   try {
     if (req.body?.confirm !== true) throw bad('Confirm the ticket first');
-    if (!limit(`s:${visitor(req)}`, 10, 86400000)) throw bad('That’s the limit of tickets from here today — contact the studio directly', 429);
+    if (!limit(`s:${visitor(req)}`, 20, 86400000)) throw bad('That’s the limit of tickets from here today — contact the studio directly', 429);
     const requester = await requesterOf(req.body);
     const { config, people, full } = await shareForm(req, requester);
     // "Requested by" = the person who filled it in (matched to their Monday account by email, or by name)

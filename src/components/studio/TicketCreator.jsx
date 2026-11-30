@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, Sparkles, Loader2, RotateCcw, CheckCircle2, ExternalLink, AlertTriangle, X, Film, PenTool, Plus, Paperclip, FileText, FileVideo, Image as ImageIcon, File as FileIcon, Link2, UploadCloud } from 'lucide-react';
+import { Send, Sparkles, Loader2, RotateCcw, CheckCircle2, ExternalLink, AlertTriangle, X, Film, PenTool, Plus, Paperclip, FileText, FileVideo, Image as ImageIcon, File as FileIcon, Link2, UploadCloud, Scissors, Copy, Trash2, Layers } from 'lucide-react';
 import { studioApi } from '../../lib/studioService';
 import { useAuth } from '../../context/AuthContext';
 import RequestLink from './RequestLink';
@@ -10,6 +10,7 @@ const STARTERS = [
   'New UGC edit for NeoRoot from the creator footage, 3 hooks, 9x16',
   'TV cutdown 15s from The Hunt, for next week',
   'Website hero banner for the Black Friday sale',
+  'Three tickets:\n1. Gravité static for Meta, 1x1 + 4x5\n2. NeoRoot UGC edit from the creator footage, 3 hooks, 9x16\n3. Black Friday website hero banner',
 ];
 
 // Same as the server: "Product | Campaign | Platform | AI tool | Task name"
@@ -118,9 +119,62 @@ function Field({ f, value, onChange, missing }) {
   );
 }
 
+const BOARD_LABEL = { video: 'Video Projects', design: 'Design Projects 2.0' };
+// What a new hand-added ticket takes over from the one you're on (the brief itself starts empty)
+const SHARED_KEYS = ['department', 'brand', 'product', 'platform', 'campaign', 'requested_by', 'deadline', 'priority'];
+let seq = 0;
+const tid = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`;
+const upToLastUser = (ms) => ms.slice(0, ms.map(m => m.role).lastIndexOf('user') + 1).map(({ role, content }) => ({ role, content }));
+
+/** One ticket of the batch: number, name, state (writing / ready / missing / error / created). */
+function TicketTab({ t, i, name, active, missing, onClick, onRemove }) {
+  const state = t.created ? 'done' : ['writing', 'submitting'].includes(t.status) ? 'busy' : t.status === 'error' ? 'error' : missing ? 'missing' : 'ready';
+  const tip = { done: 'Created on Monday', busy: t.status === 'submitting' ? 'Creating it…' : 'Writing it…', error: t.error || 'Something went wrong', missing: `${missing} required field${missing === 1 ? '' : 's'} missing`, ready: 'Ready' }[state];
+  return (
+    <div role="tab" aria-selected={active} tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter') onClick(); }} title={`${name} — ${tip}`}
+      className={`group relative flex items-center gap-1.5 pl-1.5 pr-2 py-1.5 rounded-xl border text-xs cursor-pointer shrink-0 max-w-[190px] transition-colors ${active ? 'border-[#030b2e] bg-[#030b2e] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-400'}`}>
+      <span className={`w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center flex-none ${active ? 'bg-white/15' : 'bg-gray-100 text-gray-500'}`}>{i + 1}</span>
+      <span className={`truncate font-semibold ${t.created ? 'opacity-70' : ''}`}>{name}</span>
+      {state === 'busy' && <Loader2 size={12} className="animate-spin flex-none opacity-70" />}
+      {state === 'ready' && <span className="w-2 h-2 rounded-full bg-emerald-500 flex-none" />}
+      {state === 'missing' && <span className="flex-none text-[10px] font-bold px-1 rounded bg-amber-400 text-amber-950">{missing}</span>}
+      {state === 'error' && <AlertTriangle size={12} className="flex-none text-red-400" />}
+      {state === 'done' && <CheckCircle2 size={13} className="flex-none text-emerald-400" />}
+      {onRemove && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(); }} title="Remove this ticket"
+          className={`hidden group-hover:flex absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full items-center justify-center shadow ${active ? 'bg-white text-gray-700' : 'bg-gray-700 text-white'}`}><X size={10} /></button>
+      )}
+    </div>
+  );
+}
+
+/** Links a created ticket got (Monday, Dropbox, Frame.io) — the summary after "Submit all". */
+function CreatedRow({ t, i, share }) {
+  const c = t.created;
+  return (
+    <div className="flex items-start gap-3 py-3 border-t border-gray-100 first:border-t-0 text-left">
+      <span className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold flex items-center justify-center flex-none mt-0.5">{i + 1}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold text-gray-900 truncate" title={c.name}>{c.name}</div>
+        <div className="text-[11px] text-gray-400 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+          <span>{BOARD_LABEL[t.board]}</span>
+          {c.attached ? <span>{c.attached} file{c.attached === 1 ? '' : 's'} attached</span> : null}
+          {!share && c.dropbox?.url && <a href={c.dropbox.url} target="_blank" rel="noopener noreferrer" className="text-[#0808f8] hover:underline">📁 Dropbox</a>}
+          {!share && c.frame?.url && <a href={c.frame.url} target="_blank" rel="noopener noreferrer" className="text-[#0808f8] hover:underline">🎬 Frame.io</a>}
+          {c.failed?.length > 0 && <span className="text-amber-700">Couldn’t attach: {c.failed.join(', ')}</span>}
+        </div>
+      </div>
+      {c.url && <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white flex items-center gap-1 flex-none" style={{ background: '#0808f8' }}>Monday <ExternalLink size={12} /></a>}
+    </div>
+  );
+}
+
 /**
  * ChatGPT-style ticket creator: describe it, Claude fills the Monday form, you review and approve.
  * Inside CP it uses the studio API; on the public request link (share) it gets that link's API and the requester.
+ * Several tickets (Tomer, 30 Nov 2026): every message also goes to a quick planner — one ticket, several, or "ask"
+ * (with buttons). Several → a tab per ticket, each written in parallel from its own slice of the request; a later
+ * message updates only the tickets it's about. People can also split by hand (Add ticket / Split) and send them all.
  */
 export default function TicketCreator({ api = studioApi, share = null }) {
   const { user } = useAuth();
@@ -130,30 +184,49 @@ export default function TicketCreator({ api = studioApi, share = null }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [board, setBoard] = useState('video');
-  const [draft, setDraft] = useState(null);
-  const [missing, setMissing] = useState([]);
-  const [confirm, setConfirm] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
+  const [tickets, setTickets] = useState([]);   // { id, board, draft, missing, title, focus, files (null = all), status, note, error, created }
+  const [activeId, setActiveId] = useState(null);
+  const [confirm, setConfirm] = useState(false); // false | 'one' | 'all'
+  const [confirmIds, setConfirmIds] = useState([]); // the tickets in the confirm dialog, fixed when it opens
   const [submitting, setSubmitting] = useState(false);
-  const [created, setCreated] = useState(null);
   const [files, setFiles] = useState([]); // { key, id, name, size, kind, readable, read, attach, uploading, error, preview }
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef(null);
   const sentFiles = useRef(new Set());
   const scroller = useRef(null);
+  const ticketsRef = useRef(tickets);
+  ticketsRef.current = tickets;
 
+  const blank = (f, over = {}) => ({ id: tid(), board: 'video', draft: f?.empty || {}, missing: [], title: '', focus: '', files: null, status: 'idle', note: '', error: null, created: null, ...over });
   useEffect(() => {
-    api.ticketForm().then(f => { setForm(f); setDraft(f.empty); }).catch(e => setError(e.message));
-  }, [api]);
+    api.ticketForm().then(f => { const t = blank(f); setForm(f); setTickets([t]); setActiveId(t.id); }).catch(e => setError(e.message));
+  }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }, [messages, busy]);
 
-  const def = form?.boards?.[board];
+  const patch = (id, p) => setTickets(ts => ts.map(t => (t.id === id ? { ...t, ...(typeof p === 'function' ? p(t) : p) } : t)));
+  const cur = tickets.find(t => t.id === activeId) || tickets[0];
+  const board = cur?.board || 'video';
+  const draft = cur?.draft;
+  const setBoard = (b) => cur && patch(cur.id, { board: b });
+  const setDraft = (fn) => cur && patch(cur.id, t => ({ draft: fn(t.draft) }));
+
   // on the request link the studio assigns, and the requester is whoever filled it in
-  const fields = (def?.fields || []).filter(f => !share || !["requested_by", "assignee"].includes(f.key));
+  const fieldsOf = (b) => (form?.boards?.[b]?.fields || []).filter(f => !share || !['requested_by', 'assignee'].includes(f.key));
+  const fields = fieldsOf(board);
+  const missingOf = (t) => fieldsOf(t.board).filter(f => f.required && !(Array.isArray(t.draft?.[f.key]) ? t.draft[f.key].length : t.draft?.[f.key])).map(f => f.key);
+  const stillMissing = cur ? missingOf(cur) : [];
+  const open = tickets.filter(t => !t.created);
+  const nameOf = (t) => (t.draft?.task_name || t.title || '').trim() || `Ticket ${tickets.indexOf(t) + 1}`;
+  // a ticket's files: all of them unless it has its own selection
+  const filesFor = (t, kind) => files.filter(f => f.id && (kind === 'read' ? f.read && f.readable : f.attach) && (!t.files || t.files.includes(f.id))).map(f => f.id);
+  const idsByName = (names) => files.filter(f => f.id && names.includes(f.name)).map(f => f.id);
+
   const reset = () => {
     files.forEach(f => f.preview && URL.revokeObjectURL(f.preview));
     setFiles([]); sentFiles.current = new Set();
-    setMessages([]); setDraft(form.empty); setMissing([]); setCreated(null); setInput(''); setBoard('video');
+    const t = blank(form);
+    setMessages([]); setTickets([t]); setActiveId(t.id); setInput(''); setConfirm(false);
   };
   // Files: uploaded right away; by default read for the brief (when readable) and attached to the ticket
   const addFiles = (list) => {
@@ -167,41 +240,177 @@ export default function TicketCreator({ api = studioApi, share = null }) {
     }
   };
   const uploading = files.some(f => f.uploading);
+  const say = (m) => setMessages(ms => [...ms, { role: 'assistant', ...m }]);
+
+  /** The planner said several tickets: lay out the tabs at once, then write the ones that change, side by side. */
+  const runBatch = async (plan, convo, batchNow) => {
+    const done = ticketsRef.current.filter(t => t.created);
+    const list = plan.tickets.map((p) => {
+      const base = p.ref >= 0 && batchNow[p.ref] ? batchNow[p.ref] : null;
+      const t = base ? { ...base } : blank(form, { board: p.board });
+      t.title = p.title || t.title;
+      t.focus = p.focus || t.focus;
+      if (p.update) { t.board = p.board; t.status = 'writing'; t.error = null; }
+      if (p.files?.length) t.files = idsByName(p.files);
+      return { t, write: !!p.update };
+    });
+    const batch = list.map(x => x.t);
+    setTickets([...done, ...batch]);
+    setActiveId(a => (batch.some(t => t.id === a) ? a : batch[0].id));
+    const writing = list.filter(x => x.write);
+    const which = writing.length === 1 ? `ticket ${batch.indexOf(writing[0].t) + 1}` : `${writing.length} tickets`;
+    say({ content: plan.reply || (writing.length === batch.length ? `Writing ${batch.length} tickets.` : `Updating ${which}.`), sources: plan.sources, batch: batch.map(t => ({ id: t.id, title: t.title })) });
+    setBusyLabel(writing.length > 1 ? `Writing ${writing.length} tickets…` : 'Writing the ticket…');
+    let finished = 0;
+    const results = await Promise.all(writing.map(({ t }) => api.draftTicket({
+      messages: convo, draft: t.draft, board: t.board, files: filesFor(t, 'read'),
+      batch: { index: batch.indexOf(t), total: batch.length, title: t.title, focus: t.focus, others: batch.filter(x => x !== t).map(x => x.title) },
+    }).then((r) => {
+      patch(t.id, { board: r.board, draft: r.fields, missing: r.missing || [], status: 'idle', note: r.reply || '', title: r.fields?.task_name || t.title });
+      finished += 1;
+      if (writing.length > 1) setBusyLabel(`Writing ${writing.length} tickets… ${finished} of ${writing.length} done`);
+      return { t, r };
+    }).catch((e) => { patch(t.id, { status: 'error', error: e.message }); return { t, e }; })));
+    // what's still needed — the same question for several tickets is asked once ("Tickets 1–3: which brand?")
+    const byQ = new Map();
+    for (const x of results.filter(y => y.e || y.r?.missing?.length)) {
+      const q = x.e ? `couldn’t write it — ${x.e.message}. Open it and press “Try again”.` : (x.r.reply || 'a few fields are still empty');
+      byQ.set(q, [...(byQ.get(q) || []), x]);
+    }
+    const asks = [...byQ.entries()].map(([q, xs]) => (xs.length === writing.length && writing.length > 1
+      ? `All ${xs.length}: ${q}`
+      : xs.length > 1 ? `Tickets ${xs.map(x => batch.indexOf(x.t) + 1).join(', ')}: ${q}`
+        : `Ticket ${batch.indexOf(xs[0].t) + 1} (${xs[0].r?.fields?.task_name || xs[0].t.title}): ${q}`));
+    if (asks.length) say({ content: `Almost there — still needed:\n${asks.map(a => `• ${a}`).join('\n')}` });
+    else if (writing.length > 1) say({ content: `All ${batch.length} tickets are written — check each tab, then “Submit all ${batch.length}”.` });
+    else if (results[0]?.r?.reply) say({ content: results[0].r.reply });
+  };
+
   const send = async (text) => {
     const fresh = files.filter(f => f.id && !sentFiles.current.has(f.id));
     const content = (text ?? input).trim() || (fresh.length ? 'Here are the files — use them for the ticket.' : '');
-    if (!content || busy || uploading) return;
+    if (!content || busy || uploading || !tickets.length) return;
     const next = [...messages, { role: 'user', content, files: fresh.map(f => f.name) }];
-    setMessages(next); setInput(''); setBusy(true); setError(null);
+    setMessages(next); setInput(''); setBusy(true); setBusyLabel('Writing the ticket…'); setError(null);
+    const convo = next.map(({ role, content: c }) => ({ role, content: c }));
+    const batchNow = ticketsRef.current.filter(t => !t.created);
+    const summary = batchNow.map(t => ({ title: nameOf(t), board: t.board, ready: !missingOf(t).length }));
+    const readAll = files.filter(f => f.id && f.read && f.readable).map(f => f.id);
+    // the planner runs next to the usual draft, so a single ticket is as fast as before
+    const planP = api.planTickets
+      ? api.planTickets({ messages: convo, batch: summary, files: readAll, file_names: files.filter(f => f.id).map(f => f.name) }).catch(() => null)
+      : Promise.resolve(null);
     try {
-      const r = await api.draftTicket({ messages: next.map(({ role, content: c }) => ({ role, content: c })), draft, board, files: files.filter(f => f.id && f.read && f.readable).map(f => f.id) });
+      if (batchNow.length <= 1) {
+        const t0 = batchNow[0] || blank(form);
+        const draftP = api.draftTicket({ messages: convo, draft: t0.draft, board: t0.board, files: filesFor(t0, 'read') });
+        draftP.catch(() => {});
+        const plan = await planP;
+        if (plan?.mode === 'multi' && plan.tickets?.length > 1) {
+          await runBatch(plan, convo, batchNow);
+        } else {
+          const r = await draftP;
+          patch(t0.id, { board: r.board, draft: r.fields, missing: r.missing || [], title: r.fields?.task_name || t0.title, status: 'idle', error: null });
+          const asking = plan?.mode === 'ask' && plan.reply;
+          say({ content: asking ? plan.reply : r.reply, sources: r.sources, choices: asking ? plan.choices : [] });
+        }
+      } else {
+        const plan = await planP;
+        if (!plan) throw new Error('couldn’t work out which tickets this is about — try again');
+        await runBatch(plan, convo, batchNow);
+      }
       fresh.forEach(f => sentFiles.current.add(f.id));
-      setMessages(m => [...m, { role: 'assistant', content: r.reply, sources: r.sources }]);
-      setBoard(r.board); setDraft(r.fields); setMissing(r.missing || []);
     } catch (e) {
-      setMessages(m => [...m, { role: 'assistant', content: `Sorry — ${e.message}`, error: true }]);
-    } finally { setBusy(false); }
+      say({ content: `Sorry — ${e.message}`, error: true });
+    } finally { setBusy(false); setBusyLabel(''); }
   };
-  const required = fields.filter(f => f.required);
-  const stillMissing = required.filter(f => !(Array.isArray(draft?.[f.key]) ? draft[f.key].length : draft?.[f.key])).map(f => f.key);
-  const submit = async () => {
-    setSubmitting(true); setError(null);
+
+  /** Write one ticket again (after an error), with its place in the batch. */
+  const redraft = async (t) => {
+    const openNow = ticketsRef.current.filter(x => !x.created);
+    const idx = openNow.findIndex(x => x.id === t.id);
+    patch(t.id, { status: 'writing', error: null });
     try {
-      const r = await api.submitTicket({ board, fields: draft, conversation: messages.map(({ role, content }) => ({ role, content })), files: files.filter(f => f.id && f.attach).map(f => f.id) });
-      setCreated(r); setConfirm(false);
-    } catch (e) { setError(e.message); setConfirm(false); } finally { setSubmitting(false); }
+      const r = await api.draftTicket({ messages: upToLastUser(messages), draft: t.draft, board: t.board, files: filesFor(t, 'read'),
+        batch: openNow.length > 1 ? { index: idx, total: openNow.length, title: t.title || nameOf(t), focus: t.focus, others: openNow.filter(x => x.id !== t.id).map(nameOf) } : null });
+      patch(t.id, { board: r.board, draft: r.fields, missing: r.missing || [], status: 'idle', note: r.reply || '', title: r.fields?.task_name || t.title });
+    } catch (e) { patch(t.id, { status: 'error', error: e.message }); }
+  };
+
+  // ── separate by hand ──
+  const addTicket = (copy = false) => {
+    if (!cur) return;
+    const shared = Object.fromEntries(SHARED_KEYS.map(k => [k, cur.draft?.[k] ?? form.empty[k]]));
+    const t = copy
+      ? blank(form, { board: cur.board, draft: { ...cur.draft, task_name: cur.draft?.task_name ? `${cur.draft.task_name} (copy)` : '' }, files: cur.files, focus: cur.focus })
+      : blank(form, { board: cur.board, draft: { ...form.empty, ...shared } });
+    setTickets(ts => [...ts, t]);
+    setActiveId(t.id);
+  };
+  const removeTicket = (t) => {
+    if (open.length <= 1 || t.created) return;
+    if ((t.draft?.task_name || t.draft?.concept) && !window.confirm(`Remove “${nameOf(t)}” from this batch?`)) return;
+    const i = tickets.indexOf(t);
+    const rest = tickets.filter(x => x.id !== t.id);
+    setTickets(rest);
+    if (activeId === t.id) setActiveId((rest[i] || rest[i - 1] || rest[0])?.id);
+  };
+  const splitWithAI = () => send('Split this into separate tickets — one per piece of work.');
+
+  // ── submit (one, or the whole batch — one after another, each with its own files) ──
+  const openReady = open.filter(t => !missingOf(t).length && !['writing', 'submitting'].includes(t.status));
+  const allReady = open.length > 0 && openReady.length === open.length;
+  const toSubmit = confirmIds.map(id => tickets.find(t => t.id === id)).filter(Boolean);
+  const askToSubmit = (kind) => { setConfirmIds(kind === 'all' ? open.map(t => t.id) : [cur.id]); setConfirm(kind); };
+  const submitList = async (list) => {
+    setSubmitting(true); setError(null);
+    const conversation = messages.map(({ role, content }) => ({ role, content }));
+    let failed = null;
+    for (const t of list) {
+      if (t.created) continue;
+      patch(t.id, { status: 'submitting', error: null });
+      try {
+        const r = await api.submitTicket({ board: t.board, fields: t.draft, conversation, files: filesFor(t, 'attach') });
+        patch(t.id, { status: 'idle', created: r });
+      } catch (e) {
+        patch(t.id, { status: 'error', error: e.message });
+        failed = failed || t;
+      }
+    }
+    setSubmitting(false); setConfirm(false);
+    const left = ticketsRef.current.filter(t => !t.created);
+    if (failed) { setActiveId(failed.id); setError(`Couldn’t create “${nameOf(failed)}” — ${ticketsRef.current.find(x => x.id === failed.id)?.error || 'try again'}`); }
+    else if (left.length) setActiveId(left[0].id);
   };
 
   if (error && !form) return <div className="my-4 px-4 py-3 rounded-2xl bg-red-50 text-red-700 text-sm flex items-center gap-2"><AlertTriangle size={16} /> {error}</div>;
-  if (!form || !draft) return <div className="py-24 text-center text-gray-400"><Loader2 className="animate-spin inline" /></div>;
+  if (!form || !draft || !cur) return <div className="py-24 text-center text-gray-400"><Loader2 className="animate-spin inline" /></div>;
 
-  if (created) {
+  const doneList = tickets.filter(t => t.created);
+  if (doneList.length && doneList.length === tickets.length) {
+    if (doneList.length > 1) {
+      return (
+        <div className="max-w-2xl mx-auto mt-10 bg-white rounded-3xl border border-gray-200 p-8 text-center">
+          <CheckCircle2 size={44} className="mx-auto text-emerald-500" />
+          <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has all ${doneList.length}` : `${doneList.length} tickets created on Monday`}</div>
+          <div className="text-xs text-gray-400 mt-1">{share ? <>Requested by <b className="text-gray-600">{doneList[0].created.requester || share.requester?.name}</b></> : 'In “Form Requests” · each brief is posted as an update'}</div>
+          <div className="mt-5 rounded-2xl border border-gray-100 px-4">
+            {doneList.map((t, i) => <CreatedRow key={t.id} t={t} i={i} share={share} />)}
+          </div>
+          <div className="flex justify-center mt-6">
+            <button type="button" onClick={reset} className="text-sm font-semibold px-5 py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50">{share ? 'Request more' : 'New tickets'}</button>
+          </div>
+        </div>
+      );
+    }
+    const created = doneList[0].created;
+    const cb = doneList[0].board;
     return (
       <div className="max-w-xl mx-auto mt-10 bg-white rounded-3xl border border-gray-200 p-10 text-center">
         <CheckCircle2 size={44} className="mx-auto text-emerald-500" />
-        <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has it` : `Ticket created on ${board === 'video' ? 'Video Projects' : 'Design Projects 2.0'}`}</div>
+        <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has it` : `Ticket created on ${BOARD_LABEL[cb]}`}</div>
         <div className="text-sm text-gray-600 mt-1">{created.name}</div>
-        <div className="text-xs text-gray-400 mt-1">{share ? <>On {board === 'video' ? 'Video Projects' : 'Design Projects 2.0'} · requested by <b className="text-gray-600">{created.requester || share.requester?.name}</b>{created.tagged ? ' (tagged on Monday)' : ''}</> : 'In “Form Requests” · the brief is posted as an update'}{created.attached ? ` · ${created.attached} file${created.attached === 1 ? '' : 's'} in Relevant Files` : ''}</div>
+        <div className="text-xs text-gray-400 mt-1">{share ? <>On {BOARD_LABEL[cb]} · requested by <b className="text-gray-600">{created.requester || share.requester?.name}</b>{created.tagged ? ' (tagged on Monday)' : ''}</> : 'In “Form Requests” · the brief is posted as an update'}{created.attached ? ` · ${created.attached} file${created.attached === 1 ? '' : 's'} in Relevant Files` : ''}</div>
         {created.failed?.length > 0 && <div className="text-xs text-amber-700 mt-2">Couldn’t attach: {created.failed.join(', ')}</div>}
         {!share && created.dropbox?.url && (
           <div className="text-xs text-gray-500 mt-2">📁 <a href={created.dropbox.url} target="_blank" rel="noopener noreferrer" className="text-[#0808f8] hover:underline">{String(created.dropbox.path || 'Dropbox folder').split('/').filter(Boolean).slice(1).join(' › ')}</a>{created.dropbox.in_column ? ' · in the Dropbox column' : ''}</div>
@@ -221,6 +430,16 @@ export default function TicketCreator({ api = studioApi, share = null }) {
     );
   }
 
+  const multi = tickets.length > 1;
+  const curFiles = files.filter(f => f.id && f.attach);
+  const writingCount = open.filter(t => t.status === 'writing').length;
+  const label = (k) => fields.find(f => f.key === k)?.label || k;
+  const footer = multi
+    ? (allReady ? `${open.length} ticket${open.length === 1 ? '' : 's'} ready — check each, then submit`
+      : `${openReady.length} of ${open.length} ready${writingCount ? ` · writing ${writingCount}…` : ''}${!cur.created && stillMissing.length && cur.status !== 'writing' ? ` · this one needs: ${stillMissing.map(label).join(', ')}` : ''}`)
+    : (stillMissing.length ? `Missing: ${stillMissing.map(label).join(', ')}` : 'Ready — review and submit');
+  const lastIdx = messages.length - 1;
+
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_460px] gap-5 items-start">
       {/* Chat */}
@@ -236,7 +455,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
         <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
           <Sparkles size={16} className="text-[#0808f8]" />
           <span className="text-sm font-bold text-[#030b2e]">Ticket assistant</span>
-          <span className="text-xs text-gray-400 hidden sm:inline">· describe the task, I’ll fill the form</span>
+          <span className="text-xs text-gray-400 hidden sm:inline">· one ticket or several — I’ll fill the forms</span>
           <span className="ml-auto flex items-center gap-3">
             {messages.length > 0 && <button type="button" onClick={reset} className="text-xs font-semibold text-gray-500 hover:text-gray-800 flex items-center gap-1"><RotateCcw size={12} /> Start over</button>}
             {share ? <button type="button" onClick={share.onChangeRequester} className="text-xs text-gray-500 hover:text-[#0808f8]" title="Change who the request is from">as <b className="text-gray-800">{share.requester?.name}</b></button> : <RequestLink />}
@@ -247,8 +466,9 @@ export default function TicketCreator({ api = studioApi, share = null }) {
             <div className="m-auto max-w-lg text-center">
               <div className="text-2xl font-black text-[#030b2e] uppercase" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>What do you need made, {firstName || 'there'}?</div>
               <p className="text-sm text-gray-500 mt-1">Write it like you’d tell the team. Paste links (Google Docs, Dropbox, references) and add files or screenshots — I’ll read them, pick the board, fill every field and ask only if something essential is missing.</p>
+              <p className="text-sm text-gray-500 mt-2"><Layers size={13} className="inline -mt-0.5 text-[#0808f8]" /> <b className="text-gray-700">Several things at once?</b> List them in one message — I’ll make a ticket for each (and ask if it isn’t clear).</p>
               <div className="flex flex-col gap-2 mt-5">
-                {STARTERS.map(s => <button key={s} type="button" onClick={() => send(s)} className="text-left text-sm px-4 py-2.5 rounded-xl border border-gray-200 hover:border-[#0808f8] hover:bg-[#0808f8]/5 text-gray-700">{s}</button>)}
+                {STARTERS.map(s => <button key={s} type="button" onClick={() => send(s)} className="text-left whitespace-pre-line text-sm px-4 py-2.5 rounded-xl border border-gray-200 hover:border-[#0808f8] hover:bg-[#0808f8]/5 text-gray-700">{s}</button>)}
               </div>
             </div>
           )}
@@ -258,6 +478,28 @@ export default function TicketCreator({ api = studioApi, share = null }) {
                 {m.content}
                 {m.files?.length > 0 && <div className="mt-1.5 text-[11px] opacity-70 flex items-center gap-1"><Paperclip size={11} /> {m.files.join(', ')}</div>}
               </div>
+              {m.batch?.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {m.batch.map((b, j) => {
+                    const live = tickets.find(t => t.id === b.id);
+                    return (
+                      <button key={b.id} type="button" disabled={!live} onClick={() => setActiveId(b.id)}
+                        className={`inline-flex items-center gap-1.5 text-xs font-semibold pl-1 pr-2.5 py-1 rounded-full border transition-colors disabled:opacity-40 ${live && live.id === cur.id ? 'border-[#030b2e] bg-[#030b2e] text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-[#0808f8]'}`}>
+                        <span className="w-4 h-4 rounded-full bg-gray-100 text-gray-500 text-[9px] font-bold flex items-center justify-center">{j + 1}</span>
+                        <span className="truncate max-w-[180px]">{live ? nameOf(live) : b.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {m.choices?.length > 0 && i === lastIdx && !busy && (
+                <div className="flex flex-wrap gap-1.5">
+                  {m.choices.map(c => (
+                    <button key={c} type="button" onClick={() => send(c)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-full border border-[#0808f8]/30 text-[#0808f8] bg-[#0808f8]/5 hover:bg-[#0808f8] hover:text-white transition-colors">{c}</button>
+                  ))}
+                </div>
+              )}
               {m.sources?.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {m.sources.map((s, j) => (
@@ -271,7 +513,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
               )}
             </div>
           ))}
-          {busy && <div className="self-start bg-gray-100 text-gray-500 text-sm px-4 py-2.5 rounded-2xl rounded-bl-md flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Writing the ticket…</div>}
+          {busy && <div className="self-start bg-gray-100 text-gray-500 text-sm px-4 py-2.5 rounded-2xl rounded-bl-md flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> {busyLabel || 'Writing the ticket…'}</div>}
         </div>
         {files.length > 0 && (
           <div className="px-3 pt-3 border-t border-gray-100 flex flex-wrap gap-2">
@@ -289,7 +531,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
           <textarea value={input} onChange={e => setInput(e.target.value)} rows={2} dir="auto"
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
             onPaste={(e) => { const pasted = Array.from(e.clipboardData?.files || []); if (pasted.length) { e.preventDefault(); addFiles(pasted); } }}
-            placeholder={messages.length ? 'Reply, or tell me what to change…' : 'e.g. Gravité static for Meta, 3 versions, 1x1 + 4x5, Natalie, due Sunday — paste links or screenshots too'}
+            placeholder={multi ? 'Tell me what to change — name a ticket (“the NeoRoot one…”) or say “all”' : messages.length ? 'Reply, or tell me what to change…' : 'e.g. Gravité static for Meta, 3 versions, 1x1 + 4x5, Natalie, due Sunday — or list several tickets, one per line'}
             className="flex-1 resize-none text-sm px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
           <button type="submit" disabled={busy || uploading || (!input.trim() && !files.some(f => f.id && !sentFiles.current.has(f.id)))} title={uploading ? 'Waiting for uploads…' : 'Send'}
             className="w-11 h-11 rounded-full text-white flex items-center justify-center disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>{uploading ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}</button>
@@ -299,31 +541,108 @@ export default function TicketCreator({ api = studioApi, share = null }) {
       {/* Form */}
       <div className="bg-white rounded-2xl border border-gray-200 flex flex-col" style={{ maxHeight: 'calc(100vh - 260px)', minHeight: 520 }}>
         <div className="px-5 py-3 border-b border-gray-100">
-          <div className="flex p-1 rounded-xl bg-gray-100">
-            {[['video', 'Video Projects', Film], ['design', 'Design Projects 2.0', PenTool]].map(([k, label, Icon]) => (
-              <button key={k} type="button" onClick={() => setBoard(k)} className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 rounded-lg ${board === k ? 'bg-white shadow text-[#030b2e]' : 'text-gray-500'}`}><Icon size={13} /> {label}</button>
-            ))}
+          {multi ? (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 pb-2.5 mb-1" role="tablist" aria-label="Tickets">
+              {tickets.map((t, i) => (
+                <TicketTab key={t.id} t={t} i={i} name={nameOf(t)} active={t.id === cur.id} missing={missingOf(t).length}
+                  onClick={() => setActiveId(t.id)} onRemove={!t.created && open.length > 1 && !submitting ? () => removeTicket(t) : null} />
+              ))}
+              <button type="button" onClick={() => addTicket()} disabled={submitting} title="Add a ticket by hand (takes the brand, product, deadline and requester from this one)"
+                className="w-8 h-8 rounded-xl border border-dashed border-gray-300 text-gray-500 hover:border-[#0808f8] hover:text-[#0808f8] flex items-center justify-center flex-none"><Plus size={14} /></button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">1 ticket</span>
+              <span className="flex items-center gap-1">
+                <button type="button" onClick={splitWithAI} disabled={busy || !messages.length} title="Ask the assistant to split this request into separate tickets"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-gray-500"><Scissors size={12} /> Split into tickets</button>
+                <button type="button" onClick={() => addTicket()} title="Add another ticket by hand"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg text-gray-500 hover:text-[#0808f8] hover:bg-[#0808f8]/5"><Plus size={12} /> Add ticket</button>
+              </span>
+            </div>
+          )}
+          {!cur.created && (
+            <div className="flex p-1 rounded-xl bg-gray-100">
+              {[['video', 'Video Projects', Film], ['design', 'Design Projects 2.0', PenTool]].map(([k, lbl, Icon]) => (
+                <button key={k} type="button" onClick={() => setBoard(k)} className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 rounded-lg ${board === k ? 'bg-white shadow text-[#030b2e]' : 'text-gray-500'}`}><Icon size={13} /> {lbl}</button>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 flex items-center gap-2 text-xs text-gray-500 min-h-[18px]">
+            {(draft.product || draft.task_name) && <span className="truncate">Monday name: <b className="text-gray-900">{itemName(draft) || '—'}</b></span>}
+            {multi && !cur.created && (
+              <span className="ml-auto flex items-center gap-0.5 flex-none">
+                <button type="button" onClick={() => addTicket(true)} title="Duplicate this ticket" className="p-1 rounded-md text-gray-400 hover:text-gray-800 hover:bg-gray-100"><Copy size={13} /></button>
+                {open.length > 1 && <button type="button" onClick={() => removeTicket(cur)} title="Remove this ticket" className="p-1 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 size={13} /></button>}
+              </span>
+            )}
           </div>
-          {(draft.product || draft.task_name) && <div className="mt-3 text-xs text-gray-500">Monday name: <b className="text-gray-900">{itemName(draft) || '—'}</b></div>}
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
-          {fields.map(f => (
-            <Field key={f.key} f={f} value={draft[f.key]} missing={missing.includes(f.key) && stillMissing.includes(f.key)}
-              onChange={(v) => setDraft(d => ({ ...d, [f.key]: v }))} />
-          ))}
-          <div>
-            <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Files for the ticket</span>
-            {files.some(f => f.id && f.attach) ? (
-              <div className="flex flex-wrap gap-1.5">
-                {files.filter(f => f.id && f.attach).map(f => <span key={f.key} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700"><Paperclip size={11} /> {f.name}</span>)}
+          {cur.created ? (
+            <div className="m-auto text-center py-10">
+              <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
+              <div className="font-bold text-[#030b2e] mt-2">Created on {BOARD_LABEL[cur.board]}</div>
+              <div className="text-sm text-gray-600 mt-0.5">{cur.created.name}</div>
+              {cur.created.url && <a href={cur.created.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-4 text-sm font-semibold px-4 py-2 rounded-xl text-white" style={{ background: '#0808f8' }}>Open in Monday <ExternalLink size={13} /></a>}
+            </div>
+          ) : (
+            <>
+              {cur.status === 'writing' && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0808f8] bg-[#0808f8]/5 rounded-xl px-3 py-2"><Loader2 size={13} className="animate-spin" /> Writing this ticket{cur.title ? ` — ${cur.title}` : ''}…</div>
+              )}
+              {cur.status === 'error' && (
+                <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 rounded-xl px-3 py-2">
+                  <AlertTriangle size={13} className="flex-none" /> <span className="flex-1">{cur.error || 'Something went wrong'}</span>
+                  {!submitting && <button type="button" onClick={() => redraft(cur)} disabled={!messages.length} className="font-semibold underline flex-none">Try again</button>}
+                </div>
+              )}
+              {multi && cur.note && cur.status === 'idle' && stillMissing.length > 0 && (
+                <div className="text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2" dir="auto">{cur.note}</div>
+              )}
+              <div className={cur.status === 'writing' ? 'opacity-50 pointer-events-none flex flex-col gap-3.5' : 'flex flex-col gap-3.5'}>
+                {fields.map(f => (
+                  <Field key={f.key} f={f} value={draft[f.key]} missing={stillMissing.includes(f.key) && (cur.missing.includes(f.key) || multi)}
+                    onChange={(v) => setDraft(d => ({ ...d, [f.key]: v }))} />
+                ))}
               </div>
-            ) : <div className="text-xs text-gray-400">None — add files with <Paperclip size={11} className="inline" /> in the chat (or drop / paste them there).</div>}
-          </div>
+              <div>
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Files for {multi ? 'this ticket' : 'the ticket'}</span>
+                {curFiles.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {curFiles.map(f => {
+                      const on = !cur.files || cur.files.includes(f.id);
+                      const toggle = () => patch(cur.id, t => {
+                        const all = curFiles.map(x => x.id);
+                        const set = new Set(t.files || all);
+                        if (set.has(f.id)) set.delete(f.id); else set.add(f.id);
+                        return { files: set.size === all.length ? null : [...set] };
+                      });
+                      return multi ? (
+                        <button key={f.key} type="button" onClick={toggle} title={on ? 'Goes with this ticket — click to leave it off' : 'Left off this ticket — click to add it'}
+                          className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border ${on ? 'bg-gray-100 border-gray-100 text-gray-700' : 'border-dashed border-gray-300 text-gray-400 line-through'}`}>
+                          <Paperclip size={11} /> {f.name}
+                        </button>
+                      ) : <span key={f.key} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700"><Paperclip size={11} /> {f.name}</span>;
+                    })}
+                  </div>
+                ) : <div className="text-xs text-gray-400">None — add files with <Paperclip size={11} className="inline" /> in the chat (or drop / paste them there).</div>}
+              </div>
+            </>
+          )}
         </div>
-        <div className="px-5 py-3 border-t border-gray-100 flex items-center gap-3">
-          <span className="text-xs text-gray-500 flex-1">{stillMissing.length ? `Missing: ${stillMissing.map(k => fields.find(f => f.key === k)?.label).join(', ')}` : 'Ready — review and submit'}</span>
-          <button type="button" disabled={!!stillMissing.length} onClick={() => setConfirm(true)}
-            className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white disabled:opacity-40" style={{ background: '#0808f8' }}>{share ? 'Send to the studio' : 'Submit to Monday'}</button>
+        <div className="px-5 py-3 border-t border-gray-100 flex items-center gap-2">
+          <span className="text-xs text-gray-500 flex-1 min-w-0">{footer}</span>
+          {multi && !cur.created && open.length > 1 && (
+            <button type="button" disabled={!!stillMissing.length || cur.status !== 'idle' || submitting} onClick={() => askToSubmit('one')}
+              className="text-xs font-semibold px-3 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-40 flex-none">{share ? 'Send this one' : 'Submit this one'}</button>
+          )}
+          <button type="button"
+            disabled={submitting || (open.length > 1 ? !allReady : (cur.created || !!stillMissing.length || cur.status === 'writing'))}
+            onClick={() => askToSubmit(open.length > 1 ? 'all' : 'one')}
+            className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white disabled:opacity-40 flex-none" style={{ background: '#0808f8' }}>
+            {open.length > 1 ? `${share ? 'Send' : 'Submit'} all ${open.length}` : (share ? 'Send to the studio' : 'Submit to Monday')}
+          </button>
         </div>
         {error && <div className="mx-5 mb-3 px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs">{error}</div>}
       </div>
@@ -343,26 +662,58 @@ export default function TicketCreator({ api = studioApi, share = null }) {
         </div>
       )}
 
-      {confirm && createPortal(
+      {confirm && toSubmit.length > 0 && createPortal(
         <div className="fixed inset-0 z-[90] flex items-center justify-center p-4" style={{ background: 'rgba(3,11,46,.5)' }} onClick={() => !submitting && setConfirm(false)}>
           <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6" onClick={e => e.stopPropagation()}>
-            <div className="text-lg font-bold text-[#030b2e]">{share ? 'Send this to the studio?' : 'Create this ticket on Monday?'}</div>
-            <div className="text-sm text-gray-500 mt-1">{board === 'video' ? 'Video Projects' : 'Design Projects 2.0'} → Form Requests{share ? ` · requested by ${share.requester?.name}` : ''}</div>
-            <div className="mt-4 rounded-xl bg-gray-50 p-4 text-sm flex flex-col gap-1.5 max-h-[50vh] overflow-y-auto">
-              <div className="font-bold text-gray-900">{itemName(draft)}</div>
-              {fields.filter(f => !["task_name"].includes(f.key)).map(f => {
-                const v = draft[f.key];
-                const txt = Array.isArray(v) ? v.join(', ') : v;
-                return txt ? <div key={f.key} className="text-gray-700"><span className="text-gray-400">{f.label}:</span> <span className="whitespace-pre-wrap">{f.type === 'long_text' && txt.length > 220 ? `${txt.slice(0, 220)}…` : txt}</span></div> : null;
-              })}
-            </div>
-            {files.some(f => f.id && f.attach) && (
-              <div className="mt-3 text-xs text-gray-600 flex items-start gap-1.5"><Paperclip size={13} className="mt-0.5 flex-none" /> Attached to the brief: {files.filter(f => f.id && f.attach).map(f => f.name).join(', ')}</div>
+            {toSubmit.length === 1 ? (() => {
+              const t = toSubmit[0];
+              const tf = fieldsOf(t.board);
+              const att = files.filter(f => filesFor(t, 'attach').includes(f.id));
+              return (
+                <>
+                  <div className="text-lg font-bold text-[#030b2e]">{share ? 'Send this to the studio?' : 'Create this ticket on Monday?'}</div>
+                  <div className="text-sm text-gray-500 mt-1">{BOARD_LABEL[t.board]} → Form Requests{share ? ` · requested by ${share.requester?.name}` : ''}</div>
+                  <div className="mt-4 rounded-xl bg-gray-50 p-4 text-sm flex flex-col gap-1.5 max-h-[50vh] overflow-y-auto">
+                    <div className="font-bold text-gray-900">{itemName(t.draft)}</div>
+                    {tf.filter(f => !['task_name'].includes(f.key)).map(f => {
+                      const v = t.draft[f.key];
+                      const txt = Array.isArray(v) ? v.join(', ') : v;
+                      return txt ? <div key={f.key} className="text-gray-700"><span className="text-gray-400">{f.label}:</span> <span className="whitespace-pre-wrap">{f.type === 'long_text' && txt.length > 220 ? `${txt.slice(0, 220)}…` : txt}</span></div> : null;
+                    })}
+                  </div>
+                  {att.length > 0 && <div className="mt-3 text-xs text-gray-600 flex items-start gap-1.5"><Paperclip size={13} className="mt-0.5 flex-none" /> Attached to the brief: {att.map(f => f.name).join(', ')}</div>}
+                </>
+              );
+            })() : (
+              <>
+                <div className="text-lg font-bold text-[#030b2e]">{share ? `Send these ${toSubmit.length} to the studio?` : `Create these ${toSubmit.length} tickets on Monday?`}</div>
+                <div className="text-sm text-gray-500 mt-1">Each lands in Form Requests on its board, with its own brief{share ? ` · requested by ${share.requester?.name}` : ''}</div>
+                <div className="mt-4 flex flex-col gap-2 max-h-[52vh] overflow-y-auto">
+                  {toSubmit.map((t) => {
+                    const n = filesFor(t, 'attach').length;
+                    const c = String(t.draft.concept || '').replace(/\s+/g, ' ').trim();
+                    return (
+                      <div key={t.id} className="rounded-xl bg-gray-50 px-4 py-3 text-sm flex gap-3">
+                        <span className="w-6 h-6 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-500 flex items-center justify-center flex-none mt-0.5">{tickets.indexOf(t) + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-gray-900 truncate" title={itemName(t.draft)}>{itemName(t.draft)}</div>
+                          <div className="text-[11px] text-gray-400 mt-0.5">{BOARD_LABEL[t.board]}{t.draft.deadline ? ` · due ${t.draft.deadline}` : ''}{!share && t.draft.assignee?.length ? ` · ${t.draft.assignee.join(', ')}` : ''}{n ? ` · ${n} file${n === 1 ? '' : 's'}` : ''}</div>
+                          {c && <div className="text-xs text-gray-600 mt-1 line-clamp-2">{c}</div>}
+                        </div>
+                        <span className="flex-none mt-1">
+                          {t.status === 'submitting' ? <Loader2 size={15} className="animate-spin text-[#0808f8]" /> : t.created ? <CheckCircle2 size={15} className="text-emerald-500" /> : t.status === 'error' ? <AlertTriangle size={15} className="text-red-500" /> : null}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
             <div className="flex justify-end gap-2 mt-5">
               <button type="button" disabled={submitting} onClick={() => setConfirm(false)} className="text-sm font-semibold px-4 py-2.5 rounded-xl text-gray-600 hover:bg-gray-100">Keep editing</button>
-              <button type="button" disabled={submitting} onClick={submit} className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white flex items-center gap-2" style={{ background: '#0808f8' }}>
-                {submitting && <Loader2 size={14} className="animate-spin" />} Yes, create it
+              <button type="button" disabled={submitting} onClick={() => submitList(toSubmit)} className="text-sm font-semibold px-5 py-2.5 rounded-xl text-white flex items-center gap-2" style={{ background: '#0808f8' }}>
+                {submitting && <Loader2 size={14} className="animate-spin" />}
+                {toSubmit.length === 1 ? 'Yes, create it' : submitting ? `Creating ${toSubmit.filter(t => t.created).length + 1} of ${toSubmit.length}…` : `Yes, create all ${toSubmit.length}`}
               </button>
             </div>
           </div>
