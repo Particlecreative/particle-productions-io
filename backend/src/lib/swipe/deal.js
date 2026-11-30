@@ -52,7 +52,7 @@ const DEAL_SCHEMA = {
       },
     },
     concepts: {
-      type: 'array', minItems: 4, maxItems: 8,
+      type: 'array', description: 'Between 4 and 8 cards.',
       items: {
         type: 'object', additionalProperties: false,
         required: ['name', 'archetype', 'template', 'headline', 'subhead', 'cta', 'badge', 'why', 'copy_v', 'background', 'accent', 'text_color', 'product', 'image_prompt', 'use_reference', 'layout_spec', 'alt_hooks'],
@@ -73,7 +73,7 @@ const DEAL_SCHEMA = {
           image_prompt: { type: 'string', description: 'A photographic scene for the background (setting, light, mood, props, a person if the concept needs one). No text, logos or product packaging in it.' },
           use_reference: { type: 'boolean', description: 'true when this card follows the ticket’s reference image, so the scene image should be generated with it as a visual guide' },
           layout_spec: LAYOUT_SPEC,
-          alt_hooks: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'string' }, description: 'Three other headlines for the same layout' },
+          alt_hooks: { type: 'array', items: { type: 'string' }, description: 'Exactly three other headlines for the same layout' },
         },
       },
     },
@@ -107,8 +107,9 @@ async function dealConcepts(runId) {
   const copy = copyFromTicket(t.supporting, t.concept, t.brief?.text);
   await step(copy.length ? `Read ${copy.length} copy variant${copy.length === 1 ? '' : 's'} from the ticket` : 'No V1/V2/V3 lines in the ticket — Claude reads the brief for copy');
   const refs = await require('./tickets').referenceImages(t).catch(() => []);
-  const linked = (t.references || []).length + (t.upspring || []).length;
-  if (linked) await step(refs.length ? `Showing Claude ${refs.length} reference image${refs.length === 1 ? '' : 's'} (${[...new Set(refs.map(r => (r.from === 'upspring' ? 'Upspring' : 'Monday')))].join(' + ')})` : 'The ticket’s references couldn’t be read (too big or gone) — dealing from the text');
+  const linked = (t.references || []).length + (t.upspring || []).length + (t.added || []).length + (t.linked || []).filter(l => l.ok).length;
+  const FROM = { upspring: 'Upspring', monday: 'Monday', swipe: 'added in Swipe', link: 'a link in the brief' };
+  if (linked) await step(refs.length ? `Showing Claude ${refs.length} reference image${refs.length === 1 ? '' : 's'} (${[...new Set(refs.map(r => FROM[r.from] || r.from))].join(' + ')})` : 'The ticket’s references couldn’t be read (too big or gone) — dealing from the text');
   const evidence = run.target?.evidence || {};
   const user = `<ticket>
 ${JSON.stringify({ name: t.name, lane: t.lane, products: t.products, campaigns: t.campaigns, holiday: t.holiday, versions: t.versions, sizes: t.sizes,
@@ -139,6 +140,7 @@ Deal the cards.`;
   const hex = (h, d) => (/^#[0-9a-f]{6}$/i.test(String(h || '')) ? h : d);
   const read = out.reference_read || {};
   if (read.has_reference) await step(read.looks_like_past ? `The reference looks like our “${read.closest_layout || 'past'}” layout — cards lean on the team’s version` : `The reference is a new format for us — most cards stick to it, in Particle’s fonts and colours (${read.what_to_take || 'its structure'})`);
+  if ((out.concepts || []).length < 2) throw new Error('Claude dealt fewer than two cards — deal again');
   const concepts = (out.concepts || []).slice(0, 8).map((c, i) => ({
     ...c, position: i, template: TEMPLATES[c.template] ? c.template : 'bold',
     background: hex(c.background, '#030B2E'), accent: hex(c.accent, '#0808F8'), text_color: hex(c.text_color, '#FFFFFF'),

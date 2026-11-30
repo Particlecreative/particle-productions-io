@@ -85,6 +85,42 @@ router.get('/tickets/:id', wrap(async (req, res) => {
   if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
   res.json(await tickets.ticket(req.params.id));
 }));
+// References added in Swipe (Tomer, 30 Nov 2026: the brief named a file that was never attached on Monday)
+router.post('/tickets/:id/references', wrap(async (req, res) => {
+  if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
+  const b = req.body || {};
+  const by = req.user.name || req.user.email || null;
+  if (b.base64) {
+    const mime = String(b.mime || '').toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) return res.status(400).json({ error: 'Add an image (JPG, PNG, WebP or GIF)' });
+    const bytes = Buffer.from(String(b.base64), 'base64');
+    if (bytes.length > 3.6 * 1024 * 1024) return res.status(413).json({ error: 'That image is over 3.6 MB — Swipe shrinks big photos itself; try again' });
+    await db.query('INSERT INTO swipe_refs (monday_item_id, kind, name, mime, bytes, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [req.params.id, 'upload', String(b.name || 'reference').slice(0, 120), mime, bytes, by]);
+  } else if (b.link) {
+    const link = String(b.link).trim();
+    const up = require('../lib/medium/upspring').upspringAdId(link);
+    if (up) await db.query('INSERT INTO swipe_refs (monday_item_id, kind, name, upspring_id, url, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [req.params.id, 'upspring', `Upspring ${up}`, up, link, by]);
+    else if (/^https:\/\/\S+$/i.test(link)) await db.query('INSERT INTO swipe_refs (monday_item_id, kind, name, url, created_by) VALUES ($1, $2, $3, $4, $5)', [req.params.id, 'url', link.split('/').pop().slice(0, 120), link, by]);
+    else return res.status(400).json({ error: 'Paste an Upspring ad link or an image link (https://…)' });
+  } else return res.status(400).json({ error: 'Add an image or a link' });
+  res.json(await tickets.ticket(req.params.id));
+}));
+router.delete('/tickets/:id/references/:refId', wrap(async (req, res) => {
+  await db.query('DELETE FROM swipe_refs WHERE id = $1 AND monday_item_id = $2', [Number(req.params.refId), req.params.id]);
+  res.json(await tickets.ticket(req.params.id));
+}));
+// a linked image from a brief, for the Evidence column (the same guarded fetch the deal uses)
+router.get('/link-image', wrap(async (req, res) => {
+  const li = await tickets.linkedImage(String(req.query.u || ''));
+  if (!li.ok) return res.status(404).json({ error: li.error || 'not an image' });
+  res.set('Content-Type', li.mimeType).set('Cache-Control', 'private, max-age=3600').send(Buffer.from(li.base64, 'base64'));
+}));
+router.get('/references/:refId/image', wrap(async (req, res) => {
+  const { rows: [r] } = await db.query('SELECT mime, bytes, url FROM swipe_refs WHERE id = $1', [Number(req.params.refId)]);
+  if (!r) return res.status(404).json({ error: 'No such reference' });
+  if (r.bytes) return res.set('Content-Type', r.mime || 'image/jpeg').set('Cache-Control', 'private, max-age=86400').send(Buffer.from(r.bytes));
+  return res.redirect(r.url);
+}));
 router.put('/tickets/:id/destination', admin, wrap(async (req, res) => {
   const { file_key, page_id, slot } = req.body || {};
   const model = await structure.latest();

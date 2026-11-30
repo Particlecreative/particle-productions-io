@@ -167,6 +167,19 @@ CREATE TABLE IF NOT EXISTS swipe_images (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS swipe_images_run ON swipe_images (run_id);
+CREATE TABLE IF NOT EXISTS swipe_refs (
+  id              SERIAL PRIMARY KEY,
+  monday_item_id  TEXT NOT NULL,
+  kind            TEXT NOT NULL,                    -- upload | upspring | url
+  name            TEXT,
+  mime            TEXT,
+  bytes           BYTEA,
+  url             TEXT,
+  upspring_id     TEXT,
+  created_by      TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS swipe_refs_item ON swipe_refs (monday_item_id);
 CREATE TABLE IF NOT EXISTS swipe_jobs (
   id            SERIAL PRIMARY KEY,
   kind          TEXT NOT NULL,

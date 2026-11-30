@@ -21,7 +21,10 @@ test('copy variants come from the ticket’s own lines', () => {
 
 test('the deal asks for 4–8 cards on known archetypes and templates', () => {
   const c = DEAL_SCHEMA.properties.concepts;
-  assert.equal(c.minItems, 4); assert.equal(c.maxItems, 8);
+  // Claude's structured outputs accept minItems 0 or 1 only (30 Nov 2026: a live 400) — the counts live in the words
+  const walk = (o) => (o && typeof o === 'object' ? [o, ...Object.values(o).flatMap(walk)] : []);
+  assert.ok(walk(DEAL_SCHEMA).every(n => !('minItems' in n) || n.minItems <= 1), 'minItems above 1 is refused by the API');
+  assert.match(c.description, /4 and 8/);
   assert.ok(c.items.properties.template.enum.every(t => TEMPLATES[t]));
   assert.ok(c.items.required.includes('image_prompt'));
 });
@@ -125,4 +128,14 @@ test('Upspring ad links in a brief become references', () => {
   assert.deepEqual(upspringIds('Reference: https://app.upspring.ai/public/intelligence/ad/b583bacb13e6 . 3 versions'), ['b583bacb13e6']);
   assert.deepEqual(upspringIds('a https://app.upspring.ai/public/intelligence/ad/82748e8ded61.', 'and https://app.upspring.ai/public/intelligence/ad/82748e8ded61'), ['82748e8ded61']);
   assert.deepEqual(upspringIds('no links here, https://figma.com/x'), []);
+});
+
+test('references named or linked in a brief: missing files, image links (safely), not Figma / Monday / docs', () => {
+  const { mentionedFiles, briefImageLinks, safeUrl } = require('../src/lib/swipe/tickets');
+  assert.deepEqual(mentionedFiles('Please look at attached reference (aca46d3f-1a8b-4536-a8e4-c8631042f9fe.jpg, Fem Plus)'), ['aca46d3f-1a8b-4536-a8e4-c8631042f9fe.jpg']);
+  const fb = 'https://www.facebook.com/ads/image/?d=AQKVCDXMADcCyT0f603Ucl';
+  assert.deepEqual(briefImageLinks(`Reference (our own GV Megan static): ${fb}.`), [fb]);
+  assert.deepEqual(briefImageLinks('https://www.figma.com/design/x https://particleformen.monday.com/boards/1 https://docs.google.com/d/1 https://app.upspring.ai/public/intelligence/ad/abc12345'), []);
+  assert.equal(safeUrl(fb), true);
+  for (const bad of ['http://example.com/a.jpg', 'https://localhost/x.png', 'https://127.0.0.1/x.png', 'https://10.0.0.5/x.png', 'https://[::1]/x.png', 'https://metadata.internal/x', 'not a url']) assert.equal(safeUrl(bad), false, bad);
 });

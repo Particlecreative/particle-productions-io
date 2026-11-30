@@ -222,18 +222,85 @@ async function ticket(itemId) {
   const updates = up?.items?.[0]?.updates || [];
   const first = [...updates].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0] || null;
   const assets = (up?.items?.[0]?.assets || []).filter(a => isImage(a)).slice(0, 8).map(a => ({ id: String(a.id), name: a.name, url: a.public_url }));
-  const upIds = upspringIds(t.supporting, t.concept, first?.text_body);
+  const added = await swipeRefs(t.id);
+  const upIds = [...new Set([...upspringIds(t.supporting, t.concept, first?.text_body), ...added.filter(r => r.upspring_id).map(r => r.upspring_id)])];
   const upspring = upIds.length ? await upspringRefs(upIds) : [];
+  const linked = [];
+  for (const u of briefImageLinks(t.supporting, t.concept, first?.text_body)) {
+    const li = await linkedImage(u);
+    linked.push({ url: u, ok: li.ok, error: li.error || null, host: (() => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } })() });
+  }
+  const mentioned = mentionedFiles(t.supporting, t.concept, first?.text_body).filter(n => !assets.some(a => String(a.name).toLowerCase() === n.toLowerCase()));
   const dest = await destination(t, { cfg, withMap: true });
   const evidence = { match: await archetypeMatch(dest, t).catch(() => null) };
   const { rows: runs } = await db.query('SELECT id, mode, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
-  return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, upspring, destination: dest, evidence, runs, mode: cfg.mode };
+  return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, upspring, linked, added: added.filter(r => !r.upspring_id).map(({ bytes, ...r }) => r), missing_files: assets.length ? [] : mentioned, destination: dest, evidence, runs, mode: cfg.mode };
 }
 
 /** Monday writes file_extension with a dot (".jpg") — the name is the fallback. (pure) */
 function isImage(a) {
   const ext = String(a?.file_extension || '').replace(/^\./, '').toLowerCase() || (String(a?.name || '').match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
   return /^(png|jpe?g|webp|gif)$/.test(ext);
+}
+
+/** File names a brief mentions ("attached reference (aca46d3f-….jpg, Fem Plus)"). (pure) */
+function mentionedFiles(...texts) {
+  const out = [];
+  for (const t of texts) for (const m of String(t || '').matchAll(/([\w.-]{3,80}\.(?:jpe?g|png|webp|gif|mp4|mov|pdf))/gi)) if (!out.includes(m[1])) out.push(m[1]);
+  return out.slice(0, 5);
+}
+
+// Links in a brief that aren't images by nature (Figma, Monday, Frame.io, docs) — never fetched as references
+const NOT_IMAGES = /(figma\.com|monday\.com|frame\.io|f\.io\/|docs\.google|drive\.google|dropbox\.com|upspring\.ai|notion\.so|youtube\.com|youtu\.be|vimeo\.com|particleformen\.com|scienceforyou|gentlemantoday|wearecolognes)/i;
+/** https links a brief mentions that may be images (Facebook Ad Library images, fbcdn, direct .jpg/.png …). (pure) */
+function briefImageLinks(...texts) {
+  const out = [];
+  for (const t of texts) for (const m of String(t || '').matchAll(/https:\/\/[^\s)"'<>]+/gi)) {
+    const u = m[0].replace(/[.,;:]+$/, '');
+    if (NOT_IMAGES.test(u) || out.includes(u)) continue;
+    out.push(u);
+  }
+  return out.slice(0, 4);
+}
+/** Only public https hosts — never an internal address from ticket text. (pure) */
+function safeUrl(u) {
+  try {
+    const x = new URL(u);
+    if (x.protocol !== 'https:') return false;
+    const h = x.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^\[|^\d+\.\d+\.\d+\.\d+$/.test(h)) return false;
+    return true;
+  } catch { return false; }
+}
+const linkCache = new Map();
+/** Fetch a linked image (cached a day, ≤ 3.6 MB, images only, https public hosts only). → { url, ok, mimeType?, base64?, error? } */
+async function linkedImage(url) {
+  const hit = linkCache.get(url);
+  if (hit && hit.at > Date.now() - 86400000) return hit.v;
+  let v;
+  if (!safeUrl(url)) v = { url, ok: false, error: 'not a public https link' };
+  else {
+    try {
+      const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh) CP-Swipe/1.0', Accept: 'image/*' }, signal: AbortSignal.timeout(20000) });
+      const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!r.ok) v = { url, ok: false, error: `the link answered ${r.status}` };
+      else if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) v = { url, ok: false, error: 'not an image' };
+      else {
+        const buf = Buffer.from(await r.arrayBuffer());
+        v = buf.length > 3.6 * 1024 * 1024 ? { url, ok: false, error: 'over 3.6 MB' } : { url, ok: true, mimeType: type, base64: buf.toString('base64') };
+      }
+    } catch (e) { v = { url, ok: false, error: e.name === 'TimeoutError' ? 'timed out' : 'couldn’t be opened' }; }
+  }
+  linkCache.set(url, { at: Date.now(), v });
+  if (linkCache.size > 300) linkCache.delete(linkCache.keys().next().value);
+  return v;
+}
+
+/** References someone added in Swipe for this ticket (uploads, links). */
+async function swipeRefs(itemId) {
+  await ensure();
+  const { rows } = await db.query('SELECT id, kind, name, mime, url, upspring_id, created_by, created_at FROM swipe_refs WHERE monday_item_id = $1 ORDER BY id', [String(itemId)]);
+  return rows;
 }
 
 /** Upspring ad links in the brief ("Reference: https://app.upspring.ai/public/intelligence/ad/b583bacb13e6") → ids. (pure) */
@@ -298,6 +365,21 @@ async function referenceImages(ticket = {}, { max = 3 } = {}) {
       if (img) out.push({ ...img, from: 'monday' });
     }
   }
+  for (const r of (Array.isArray(ticket) ? [] : ticket.added || [])) {
+    if (out.length >= max) break;
+    if (r.kind === 'upload') {
+      const { rows: [b] } = await db.query('SELECT bytes, mime FROM swipe_refs WHERE id = $1', [r.id]);
+      if (b?.bytes && b.bytes.length <= 3.6 * 1024 * 1024) out.push({ name: r.name || 'reference', mimeType: b.mime || 'image/jpeg', base64: Buffer.from(b.bytes).toString('base64'), from: 'swipe' });
+    } else if (r.kind === 'url' && r.url) {
+      const img = await download(r.url, r.name || 'reference');
+      if (img) out.push({ ...img, from: 'swipe' });
+    }
+  }
+  for (const l of (Array.isArray(ticket) ? [] : (ticket.linked || []).filter(x => x.ok))) {
+    if (out.length >= max) break;
+    const li = await linkedImage(l.url);
+    if (li.ok) out.push({ name: l.host || 'linked image', mimeType: li.mimeType, base64: li.base64, from: 'link' });
+  }
   for (const u of (Array.isArray(ticket) ? [] : ticket.upspring || [])) {
     if (out.length >= max || !u.image_url) continue;
     const img = await download(u.image_url, `Upspring · ${u.advertiser || u.id}`);
@@ -334,4 +416,4 @@ async function clearOverride(itemId) {
   await db.query(`DELETE FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin'`, [String(itemId)]);
 }
 
-module.exports = { WANT, columns, shape, queue, itemIdFrom, isImage, upspringIds, upspringRefs, referenceImages, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };
+module.exports = { WANT, columns, shape, queue, itemIdFrom, isImage, upspringIds, upspringRefs, mentionedFiles, swipeRefs, briefImageLinks, safeUrl, linkedImage, referenceImages, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };
