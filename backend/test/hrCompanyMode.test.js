@@ -19,11 +19,13 @@ const DIRECTORY = [
   { id: '156', name: 'Yael Ben-Dor', email: 'yael@particleformen.com' },
   { id: '155', name: 'Tomer Lezmy', email: 'tomer@particleformen.com' },
   { id: '157', name: 'Yael Ben-Dor', email: 'other.yael@particleformen.com' },   // same name, different person
+  { id: '164', name: 'Doron Schreiber', email: null },                             // only a personal e-mail in BambooHR
 ];
+const DORON = { id: '35b7d674-0000-4000-8000-000000000164', email: 'doron.s@particleformen.com' };
 const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 
 function setup() {
-  const st = { users: [YAEL, OMRI], links: [], requests: [] };
+  const st = { users: [YAEL, OMRI], links: [], emailLinks: [], requests: [] };
   const q = async (sql, p = []) => {
     const s = String(sql).replace(/\s+/g, ' ');
     const ok = (rows = [], rowCount = rows.length) => ({ rows, rowCount });
@@ -31,6 +33,11 @@ function setup() {
     if (/FROM user_bamboohr WHERE user_id = \$1/.test(s)) return ok();                       // nobody has a key of their own
     if (/FROM hr_links WHERE user_id = \$1/.test(s)) return ok(st.links.filter(l => l.user_id === p[0]));
     if (/SELECT email FROM users WHERE id::text = \$1/.test(s)) return ok(st.users.filter(u => u.id === p[0]).map(u => ({ email: u.email })));
+    if (/FROM hr_email_links WHERE email = \$1/.test(s)) return ok(st.emailLinks.filter(l => l.email === p[0]));
+    if (/DELETE FROM hr_email_links WHERE employee_id/.test(s)) { st.emailLinks = st.emailLinks.filter(l => !(l.employee_id === p[0] && l.email !== p[1])); return ok(); }
+    if (/DELETE FROM hr_email_links WHERE email/.test(s)) { st.emailLinks = st.emailLinks.filter(l => l.email !== p[0]); return ok(); }
+    if (/INSERT INTO hr_email_links/.test(s)) { st.emailLinks = st.emailLinks.filter(l => l.email !== p[0]).concat([{ email: p[0], employee_id: p[1], name: p[2], linked_by: p[3] }]); return ok(); }
+    if (/SELECT id FROM users WHERE LOWER\(email\) = \$1/.test(s)) return ok(st.users.filter(u => u.email.toLowerCase() === p[0]).map(u => ({ id: u.id })));
     if (/INSERT INTO hr_links/.test(s)) {
       if (st.links.some(l => l.user_id === p[0] || l.employee_id === p[1])) return ok([], 0);
       const l = { user_id: p[0], employee_id: p[1], name: p[2], source: 'email', linked_at: new Date() };
@@ -163,4 +170,21 @@ test('The directory merges both BambooHR addresses and the employee report — m
     assert.deepEqual(d.map(e => e.email).sort(), ['dan@x.com', 'doron.s@x.com', 'isaac@x.com', 'natalie.a@x.com', 'omri@x.com']);
     assert.equal(d.find(e => e.email === 'doron.s@x.com').id, '4');
   } finally { global.fetch = keep; bamboo.resetForTests(); }
+});
+
+test('An admin connects a BambooHR employee to a CP e-mail before the person joins — the link applies when they do (Doron, 30 Nov 2026)', async () => {
+  const { st, restore } = setup();
+  try {
+    const r = await P.setEmailLink(' Doron.S@ParticleForMen.com ', '164', 'Tomer');
+    assert.deepEqual(r, { email: 'doron.s@particleformen.com', linked: true, employee_id: '164', name: 'Doron Schreiber', applied_to_user: false });
+    st.users.push(DORON);                                          // he opens his invite and joins
+    const s = await P.status(DORON.id);
+    assert.equal(s.connected, true);
+    assert.equal(s.mode, 'company');
+    assert.equal(s.employee_id, '164');
+    assert.deepEqual(st.links.map(l => [l.user_id, l.employee_id]), [[DORON.id, '164']]);
+    await assert.rejects(P.setEmailLink('not-an-email', '164'), (e) => e.status === 400);
+    await assert.rejects(P.setEmailLink('x@particleformen.com', '999'), (e) => e.status === 404 && e.code === 'no_employee');
+    await assert.rejects(P.setEmailLink('x@particleformen.com', 'abc'), (e) => e.status === 400);
+  } finally { restore(); }
 });

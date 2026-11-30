@@ -70,7 +70,10 @@ router.get('/team', requireAdmin, wrap((req) => T.team({ week: typeof req.query.
 router.get('/team/month', requireAdmin, wrap((req) => I.month({ month: typeof req.query.month === 'string' ? req.query.month : undefined })));
 router.get('/team/person/:employeeId', requireAdmin, wrap((req) => I.person({ employeeId: req.params.employeeId, from: req.query.from, to: req.query.to })));
 // Company mode (30 Nov 2026): link a CP user to their BambooHR employee when their e-mail doesn't match (null unlinks)
-router.put('/team/link', requireAdmin, wrap((req) => P.setLink(String(req.body?.user_id || ''), req.body?.employee_id ? String(req.body.employee_id) : null, req.user?.name || null)));
+// { user_id, employee_id } links a CP user; { email, employee_id } links an e-mail — also before that person has joined CP
+router.put('/team/link', requireAdmin, wrap((req) => (req.body?.email && !req.body?.user_id
+  ? P.setEmailLink(String(req.body.email), req.body?.employee_id ? String(req.body.employee_id) : null, req.user?.name || null)
+  : P.setLink(String(req.body?.user_id || ''), req.body?.employee_id ? String(req.body.employee_id) : null, req.user?.name || null))));
 router.post('/team/time-off/:id/approve', requireAdmin, wrap((req) => T.approve(req.params.id, { note: req.body?.note, actor: req.user?.name || null })));
 router.post('/team/time-off/:id/deny', requireAdmin, wrap((req) => T.deny(req.params.id, { note: req.body?.note, actor: req.user?.name || null })));
 

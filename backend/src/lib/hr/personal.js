@@ -34,7 +34,9 @@ function ensure() {
       user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, subdomain TEXT NOT NULL, key_sealed TEXT NOT NULL, employee_id TEXT, name TEXT, email TEXT,
       connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_ok_at TIMESTAMPTZ, last_error TEXT, last_error_at TIMESTAMPTZ);
     CREATE TABLE IF NOT EXISTS hr_links (user_id TEXT PRIMARY KEY, employee_id TEXT NOT NULL UNIQUE, name TEXT,
-      source TEXT NOT NULL DEFAULT 'email', linked_by TEXT, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
+      source TEXT NOT NULL DEFAULT 'email', linked_by TEXT, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS hr_email_links (email TEXT PRIMARY KEY, employee_id TEXT NOT NULL UNIQUE, name TEXT,
+      linked_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
     .catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -248,10 +250,15 @@ async function companyContext(userId, { link = true } = {}) {
     const email = String(rows[0]?.email || '').trim().toLowerCase();
     if (email) {
       const emps = await require('./team').directory(cc).catch(() => []);
-      const e = emps.find(x => x.email && String(x.email).trim().toLowerCase() === email);
+      // An admin's link for this exact e-mail wins (Tomer, 30 Nov 2026: Doron's BambooHR has only his personal e-mail —
+      // "connect this BambooHR to his CP work e-mail"); otherwise BambooHR's own work e-mail
+      const pre = (await db.query('SELECT employee_id, name FROM hr_email_links WHERE email = $1', [email]).catch(() => ({ rows: [] }))).rows[0];
+      const e = pre
+        ? { id: pre.employee_id, name: emps.find(x => String(x.id) === String(pre.employee_id))?.name || pre.name || null, source: 'admin' }
+        : emps.find(x => x.email && String(x.email).trim().toLowerCase() === email);
       if (e) {
-        const ins = await db.query(`INSERT INTO hr_links (user_id, employee_id, name, source) VALUES ($1,$2,$3,'email')
-          ON CONFLICT DO NOTHING RETURNING user_id, employee_id, name, source, linked_at`, [String(userId), String(e.id), e.name || null]);
+        const ins = await db.query(`INSERT INTO hr_links (user_id, employee_id, name, source) VALUES ($1,$2,$3,$4)
+          ON CONFLICT DO NOTHING RETURNING user_id, employee_id, name, source, linked_at`, [String(userId), String(e.id), e.name || null, e.source || 'email']);
         l = ins.rows[0] || await linkRow(userId);
         if (ins.rows[0]) {
           forget(userId);
@@ -275,6 +282,32 @@ async function setLink(userId, employeeId, by) {
   [String(userId), String(employeeId), by || null]);
   forget(userId);
   return { linked: true, employee_id: String(employeeId) };
+}
+
+/**
+ * An admin connects a BambooHR employee to a CP e-mail — for someone whose BambooHR record has no (or another) work
+ * e-mail, before or after they join CP. Exact e-mail, one employee per e-mail and per employee. Applied right away when
+ * a CP user has that e-mail; otherwise the moment they join (companyContext). employeeId null → the link is removed.
+ */
+async function setEmailLink(email, employeeId, by) {
+  await ensure();
+  const em = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw bad('That isn’t an e-mail address', 400);
+  if (!employeeId) {
+    await db.query('DELETE FROM hr_email_links WHERE email = $1', [em]);
+    return { email: em, linked: false };
+  }
+  if (!/^\d{1,12}$/.test(String(employeeId))) throw bad('That isn’t a BambooHR employee number', 400);
+  const cc = await company.creds().catch(() => null);
+  const emp = cc ? (await require('./team').directory(cc).catch(() => [])).find(x => String(x.id) === String(employeeId)) : null;
+  if (cc && !emp) throw bad(`BambooHR has no current employee #${employeeId}`, 404, 'no_employee');
+  await db.query('DELETE FROM hr_email_links WHERE employee_id = $1 AND email <> $2', [String(employeeId), em]);
+  await db.query(`INSERT INTO hr_email_links (email, employee_id, name, linked_by) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (email) DO UPDATE SET employee_id = EXCLUDED.employee_id, name = EXCLUDED.name, linked_by = EXCLUDED.linked_by, created_at = NOW()`,
+  [em, String(employeeId), emp?.name || null, by || null]);
+  const { rows } = await db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1', [em]);
+  if (rows[0]) await setLink(String(rows[0].id), String(employeeId), by);
+  return { email: em, linked: true, employee_id: String(employeeId), name: emp?.name || null, applied_to_user: !!rows[0] };
 }
 
 /**
@@ -722,7 +755,7 @@ async function monthFor(userId, month) {
 
 module.exports = {
   EXPECTED_DAY_HOURS, ensure, connect, disconnect, status, me, clockState, clockIn, clockOut, requestTimeOff, cancelTimeOff,
-  credsFor, connectedRows, forget, noteError, monthFor, entriesFor, whosOutFor, normBalances, companyContext, setLink, linkRow, bambooLinks, mine,
+  credsFor, connectedRows, forget, noteError, monthFor, entriesFor, whosOutFor, normBalances, companyContext, setLink, setEmailLink, linkRow, bambooLinks, mine,
   // pure (tested)
   cleanKey, cleanSubdomain, anniversary, normProfile, normEntry, entryHours, dayTotals, offOn, planDays, normRequest, clockFrom, isYmd,
 };
