@@ -28,6 +28,8 @@ import { CommentSidebar, NameModal } from './CommentPanel';
 import ProductionPicker from '../ui/ProductionPicker';
 import ImportLinkOrText from './ImportLinkOrText';
 import { importBody } from '../../lib/scriptImportInput';
+import { StoryboardGrid, ScenePresenter, ImageLightbox, sceneImageItems, itemIndex } from './ScriptViews';
+import { tidySceneHtml } from '../../lib/sceneText';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -600,9 +602,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   // Row density: 'compact' | 'default' | 'spacious'
   const [rowDensity, setRowDensity] = useState(() => localStorage.getItem(`script_density_${scriptId}`) || 'default');
   const DENSITY_CFG = {
-    compact:  { imgH: 'h-12', imgW: 'w-20', visualsW: 'w-44', rowPy: 'py-1.5', textSize: 'text-xs' },
-    default:  { imgH: 'h-16', imgW: 'w-24', visualsW: 'w-56', rowPy: 'py-2', textSize: 'text-sm' },
-    spacious: { imgH: 'h-24', imgW: 'w-36', visualsW: 'w-72', rowPy: 'py-3', textSize: 'text-sm' },
+    // frames ~16:9; bigger since 30 Nov 2026 ("in table view also - images are tiny")
+    // (column = one frame + the add button; more frames wrap below, so the text columns keep their width)
+    compact:  { imgH: 'h-14', imgW: 'w-24', visualsW: 'w-44', rowPy: 'py-1.5', textSize: 'text-xs' },
+    default:  { imgH: 'h-24', imgW: 'w-40', visualsW: 'w-64', rowPy: 'py-2', textSize: 'text-sm' },
+    spacious: { imgH: 'h-36', imgW: 'w-64', visualsW: 'w-[22rem]', rowPy: 'py-3', textSize: 'text-sm' },
   };
   const density = DENSITY_CFG[rowDensity] || DENSITY_CFG.default;
   const [presentMode, setPresentMode] = useState(false);
@@ -1639,6 +1643,43 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const scenes = script?.scenes || [];
   const shareUrl = shareToken ? `${window.location.origin}/script/${shareToken}` : '';
 
+  // ── Every frame of the script, for the full-screen viewer (← → steps through all of them) ──
+  const imageItems = useMemo(() => sceneImageItems(scenes), [scenes]);
+  const imageItemsRef = useRef(imageItems);
+  imageItemsRef.current = imageItems;
+  const openImage = useCallback((img) => {
+    const i = imageItemsRef.current.findIndex(x => (img?.id && x.id === img.id) || x.url === img?.url);
+    setLightbox(Math.max(0, i));
+  }, []);
+
+  // ── Tidy text: join the lines a PDF import broke mid-sentence, drop "WE SEE:" / "WE HEAR:" (saved; a version is kept first) ──
+  const handleTidyText = async () => {
+    setShowMoreMenu(false);
+    const before = script.scenes || [];
+    let changed = 0;
+    const next = before.map(s => {
+      const see = tidySceneHtml(s.what_we_see || '', 'see');
+      const hear = tidySceneHtml(s.what_we_hear || '', 'hear');
+      if (see === (s.what_we_see || '') && hear === (s.what_we_hear || '')) return s;
+      changed++;
+      return { ...s, what_we_see: see, what_we_hear: hear };
+    });
+    if (!changed) { toast.info('The text is already tidy'); return; }
+    try {
+      await fetch(`${API}/api/scripts/${scriptId}/save-version`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
+        body: JSON.stringify({ change_summary: 'Before "Tidy text"' }),
+      });
+    } catch { /* the tidy still runs; autosave keeps going */ }
+    setScript(prev => {
+      const updated = { ...prev, scenes: next };
+      debounceSave(updated);
+      return updated;
+    });
+    toast.success(`Tidied ${changed} scene${changed > 1 ? 's' : ''}: broken lines joined. The earlier text is in Versions.`);
+  };
+
   // ── Image prompts: one per scene (the AI image-generation prompt), for one-click copy ──
   const imagePromptBlocks = useMemo(() => {
     return (scenes || []).map((s, i) => {
@@ -1825,7 +1866,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         <div className="flex items-center gap-1.5 flex-wrap scripts-no-print">
           {/* Views */}
           <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
-            {[{ id: 'table', icon: Table2, label: 'Table' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Visual' }].map(v => (
+            {[{ id: 'table', icon: Table2, label: 'Table' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Storyboard' }].map(v => (
               <button key={v.id} onClick={() => { setActiveView(v.id); localStorage.setItem(`script_view_${scriptId}`, v.id); }}
                 className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${activeView === v.id ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}>
                 <v.icon size={12} /> {v.label}
@@ -1934,8 +1975,9 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
               </button>
             </>
           )}
-          <button onClick={() => setPresentMode(true)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors">
-            <Play size={11} />
+          <button onClick={() => { setPresentIdx(0); setPresentMode(true); }} disabled={!scenes.length} title="Play the storyboard full screen"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-900 text-white hover:bg-black transition-colors disabled:opacity-40">
+            <Play size={11} className="fill-current" /> Play
           </button>
           {/* ⋯ More menu */}
           {!readOnly && (
@@ -1949,6 +1991,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                   <button onClick={handleDuplicateScript}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">
                     <Copy size={12} /> Duplicate Script
+                  </button>
+                  <button onClick={handleTidyText} title="Join lines a PDF import broke mid-sentence and drop 'WE SEE:' / 'WE HEAR:'"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">
+                    <Wand2 size={12} className="text-indigo-500" /> Tidy text
                   </button>
                   <button onClick={() => {
                     setShowMoreMenu(false);
@@ -2130,7 +2176,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                         onImageGenerate={handleImageGenerate}
                         onRegenImage={handleRegenImage}
                         onRequestAIImage={handleRequestAIImage}
-                        onLightbox={setLightbox}
+                        onLightbox={openImage}
                         onOpenGallery={(sceneId) => setGalleryTarget({ sceneId, imageId: null })}
                         density={density}
                         readOnly={readOnly}
@@ -2251,93 +2297,50 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           </div>
         )}
 
-        {/* Storyboard View */}
+        {/* Storyboard View — big frames, clean text, Play from any scene (ScriptViews.jsx) */}
         {activeView === 'storyboard' && (
-          <div className="p-6 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-            {scenes.map((scene, idx) => (
-              <div key={scene.id} className="rounded-xl border border-gray-200 overflow-hidden bg-white shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => setActiveView('table')}>
-                <div className="bg-gray-900 px-3 py-1.5 flex items-center gap-2">
-                  <span className="text-xs font-bold text-gray-400">{idx + 1}</span>
-                  {scene.location && <span className="text-xs font-mono text-white/80 truncate">{scene.location}</span>}
-                </div>
-                {(scene.images || [])[0] ? (
-                  <img src={(scene.images || [])[0].url} alt="" className="w-full h-32 object-cover" />
-                ) : (
-                  <div className="w-full h-32 bg-gray-100 flex items-center justify-center"><Film size={24} className="text-gray-300" /></div>
-                )}
-                {(scene.images || []).length > 1 && (
-                  <div className="flex gap-1 p-1.5 border-t border-gray-100">
-                    {(scene.images || []).slice(1, 4).map(img => (
-                      <img key={img.id} src={img.url} alt="" className="h-8 w-12 object-cover rounded" />
-                    ))}
-                    {(scene.images || []).length > 4 && <span className="text-xs text-gray-400 self-center">+{(scene.images || []).length - 4}</span>}
-                  </div>
-                )}
-                <div className="px-3 py-2">
-                  {scene.what_we_see && <p className="text-xs text-gray-600 line-clamp-2">{scene.what_we_see}</p>}
-                  {scene.what_we_hear && <p className="text-xs text-indigo-600 italic line-clamp-1 mt-0.5">{scene.what_we_hear}</p>}
-                </div>
-              </div>
-            ))}
-            {scenes.length === 0 && (
-              <div className="col-span-full text-center py-16 text-gray-400">
-                <Film size={32} className="mx-auto mb-3 text-gray-200" />
-                <p className="text-sm">No scenes yet</p>
-              </div>
+          <StoryboardGrid
+            className="p-4 md:p-6"
+            scenes={scenes}
+            onPlay={() => { setPresentIdx(0); setPresentMode(true); }}
+            onOpenScene={(i) => { setPresentIdx(i); setPresentMode(true); }}
+            onOpenImage={(si, ii) => setLightbox(itemIndex(imageItems, si, ii))}
+            renderActions={(scene) => getCommentCount(scene.id) > 0 ? (
+              <button onClick={() => setShowComments(true)} title="Open comments"
+                className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                <MessageSquare size={11} /> {getCommentCount(scene.id)}
+              </button>
+            ) : null}
+            renderHearActions={(scene) => (
+              <button onClick={() => handlePlayTTS(scene.id)} title="Play this scene's VO"
+                className={clsx('flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                  playingSceneId === scene.id ? 'bg-indigo-500 text-white' : 'text-indigo-500 hover:bg-indigo-100')}>
+                {playingSceneId === scene.id ? <><Pause size={10} className="fill-current" /> Stop</> : <><Play size={10} className="fill-current" /> VO</>}
+              </button>
             )}
-          </div>
+          />
         )}
       </div>
 
       {/* ── Overlays ─────────────────────────────────────────────────────────── */}
 
-      {/* Present Mode */}
+      {/* Play — the frame dominates, readable notes beside it, filmstrip + animatic (ScriptViews.jsx) */}
       {presentMode && scenes.length > 0 && (
-        <div className="fixed inset-0 z-50 bg-black flex flex-col" onKeyDown={e => {
-          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') setPresentIdx(i => Math.min(i + 1, scenes.length - 1));
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') setPresentIdx(i => Math.max(i - 1, 0));
-          if (e.key === 'Escape') { setPresentMode(false); setPresentIdx(0); }
-        }} tabIndex={0} autoFocus>
-          <div className="flex items-center justify-between px-6 py-3 border-b border-white/10">
-            <span className="text-white/60 text-sm font-mono">{scenes[presentIdx]?.location || ''}</span>
-            <span className="text-white/40 text-xs">{presentIdx + 1} / {scenes.length}</span>
-            <button onClick={() => { setPresentMode(false); setPresentIdx(0); }} className="text-white/60 hover:text-white"><X size={20} /></button>
-          </div>
-          <div className="flex-1 flex overflow-hidden">
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-0">
-              <div className="p-8 md:p-12 flex flex-col justify-center border-r border-white/10">
-                <p className="text-xs font-bold uppercase tracking-widest text-white/30 mb-4">What We See</p>
-                {scenes[presentIdx]?.what_we_see
-                  ? <div className="text-xl md:text-2xl text-white leading-relaxed [&_b]:font-bold [&_strong]:font-bold [&_em]:italic [&_i]:italic [&_u]:underline" dangerouslySetInnerHTML={{ __html: sanitizeHtml(scenes[presentIdx].what_we_see) }} />
-                  : <p className="text-xl md:text-2xl text-white/30 leading-relaxed">—</p>}
-              </div>
-              <div className="p-8 md:p-12 flex flex-col justify-center bg-indigo-950/50">
-                <p className="text-xs font-bold uppercase tracking-widest text-indigo-300/50 mb-4">What We Hear</p>
-                {scenes[presentIdx]?.what_we_hear
-                  ? <div className="text-xl md:text-2xl text-indigo-200 leading-relaxed italic [&_b]:font-bold [&_strong]:font-bold [&_em]:italic [&_i]:italic [&_u]:underline" dangerouslySetInnerHTML={{ __html: sanitizeHtml(scenes[presentIdx].what_we_hear) }} />
-                  : <p className="text-xl md:text-2xl text-indigo-200/30 leading-relaxed italic">—</p>}
-              </div>
-            </div>
-            {(scenes[presentIdx]?.images || []).length > 0 && (
-              <div className="w-80 border-l border-white/10 p-4 overflow-y-auto">
-                {(scenes[presentIdx].images || []).map(img => (
-                  <img key={img.id} src={img.url} alt="" className="w-full rounded-lg mb-3 object-cover" />
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="flex justify-center gap-4 py-4">
-            <button onClick={() => setPresentIdx(i => Math.max(i - 1, 0))} disabled={presentIdx === 0}
-              className="p-2 rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30"><ChevronLeft size={20} /></button>
-            <div className="flex gap-1 items-center">
-              {scenes.map((_, i) => (
-                <button key={i} onClick={() => setPresentIdx(i)} className={`w-2 h-2 rounded-full transition-colors ${i === presentIdx ? 'bg-white' : 'bg-white/30'}`} />
-              ))}
-            </div>
-            <button onClick={() => setPresentIdx(i => Math.min(i + 1, scenes.length - 1))} disabled={presentIdx === scenes.length - 1}
-              className="p-2 rounded-full bg-white/10 text-white hover:bg-white/20 disabled:opacity-30"><ChevronRightIcon size={20} /></button>
-          </div>
-        </div>
+        <ScenePresenter
+          scenes={scenes}
+          index={Math.min(presentIdx, scenes.length - 1)}
+          onIndex={setPresentIdx}
+          onClose={() => { setPresentMode(false); setPresentIdx(0); }}
+          title={script.title}
+          subtitle={productions.find(p => p.id === script.production_id)?.project_name || ''}
+          renderHearActions={(scene) => (
+            <button onClick={() => handlePlayTTS(scene.id)}
+              className={clsx('flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                playingSceneId === scene.id ? 'bg-indigo-500 text-white' : 'bg-white/10 text-indigo-100 hover:bg-white/20')}>
+              {playingSceneId === scene.id ? <><Pause size={12} className="fill-current" /> Stop VO</> : <><Volume2 size={12} /> Play VO</>}
+            </button>
+          )}
+        />
       )}
 
       {/* AI Panel */}
@@ -2545,12 +2548,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       )}
 
       {/* Image Lightbox */}
-      {lightbox && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
-          <button onClick={() => setLightbox(null)} className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20"><X size={20} /></button>
-          <img src={lightbox.url} alt={lightbox.name || 'Visual'} className="max-w-full max-h-[90vh] rounded-lg shadow-2xl object-contain" onClick={e => e.stopPropagation()} />
-          {lightbox.prompt && <p className="absolute bottom-6 left-1/2 -translate-x-1/2 max-w-lg text-center text-xs text-white/60 bg-black/40 rounded-xl px-3 py-1.5">{lightbox.prompt}</p>}
-        </div>
+      {lightbox != null && imageItems.length > 0 && (
+        <ImageLightbox items={imageItems} index={Math.min(lightbox, imageItems.length - 1)} onIndex={setLightbox} onClose={() => setLightbox(null)} />
       )}
 
       {/* ── Regenerate Image Modal ── */}

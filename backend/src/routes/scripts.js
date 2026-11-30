@@ -1,3 +1,4 @@
+const { joinLines } = require('../lib/scriptReflow');
 const router  = require('express').Router();
 const db      = require('../db');
 const crypto  = require('crypto');
@@ -372,12 +373,11 @@ async function linesToScenes(lines, docName) {
   try { parsed = JSON.parse(text); } catch { throw new Error('Claude returned an unreadable answer. Try again.'); }
 
   const used = new Set();
-  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const join = nums => [...new Set(nums || [])]
+  // lines wrapped by the page width are joined back into sentences; speakers, labels and lists keep their breaks
+  const join = nums => joinLines([...new Set(nums || [])]
     .filter(n => Number.isInteger(n) && n >= 1 && n <= shown.length)
     .sort((a, b) => a - b)
-    .map(n => { used.add(n); return esc(shown[n - 1].text); })
-    .join('<br>');
+    .map(n => { used.add(n); return shown[n - 1].text; }));
   const scenes = (parsed.scenes || [])
     .map(s => ({ location: s.location || '', duration: s.duration || '', what_we_see: join(s.see), what_we_hear: join(s.hear) }))
     .filter(s => s.location || s.what_we_see || s.what_we_hear);
