@@ -1,9 +1,12 @@
 // Home → My clock (Tomer, 25 Nov 2026: "quick clock in / clock out / X hours monthly"): one button, today's time,
 // and the month so far against what's expected — with how much is left to the month's target.
+// 30 Nov 2026 — company mode: the button opens BambooHR (where they clock in / out); the timer here is live and flips
+// by itself once BambooHR has it (lib/bambooWatch).
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LogIn, LogOut, Loader2, Timer, AlertTriangle } from 'lucide-react';
+import { LogIn, LogOut, Loader2, Timer, AlertTriangle, ExternalLink } from 'lucide-react';
 import { hrApi, announceClock, HR_CLOCK_EVENT, fmtHours } from '../../lib/hrService';
+import { openBamboo, useBambooWatch } from '../../lib/bambooWatch';
 
 const pad = (n) => String(n).padStart(2, '0');
 const since = (iso) => { const s = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000)); return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
@@ -14,6 +17,7 @@ export default function ClockCard() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [, tick] = useState(0);
+  const watching = useBambooWatch();
   const load = useCallback(async () => {
     try { setClock(await hrApi.clock()); } catch (e) { setClock({ connected: false, error: e.message }); }
     try { setMonth(await hrApi.myMonth()); } catch { setMonth(null); }
@@ -21,7 +25,9 @@ export default function ClockCard() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t); }, []);
   useEffect(() => { const h = (e) => { if (e.detail?.source !== 'home') load(); }; window.addEventListener(HR_CLOCK_EVENT, h); return () => window.removeEventListener(HR_CLOCK_EVENT, h); }, [load]);
+  const company = clock?.mode === 'company' && clock?.links?.clock;
   const toggle = async () => {
+    if (company) { openBamboo(clock.links.clock, { watch: 'clock', clock }); return; }
     setBusy(true); setErr(null);
     try {
       const r = clock?.open ? await hrApi.clockOut() : await hrApi.clockIn();
@@ -31,6 +37,9 @@ export default function ClockCard() {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   if (!clock) return <div className="py-6 text-center text-gray-400"><Loader2 size={16} className="animate-spin inline" /></div>;
+  if (!clock.connected && clock.unmatched) {
+    return <div className="text-[13px] text-gray-500">Your hours show here once you’re in BambooHR — Tomer has been told.</div>;
+  }
   if (!clock.connected) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -55,9 +64,12 @@ export default function ClockCard() {
         {forgot ? (
           <Link to="/my-hr" className="inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 py-2.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200"><AlertTriangle size={14} /> Fix yesterday</Link>
         ) : (
-          <button type="button" disabled={busy || clock.error} onClick={toggle} className={`inline-flex items-center gap-2 text-[14px] font-bold px-4 py-3 rounded-2xl text-white transition-colors disabled:opacity-60 ${clock.open ? 'bg-[#030b2e] hover:bg-[#1a2450]' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : clock.open ? <LogOut size={16} /> : <LogIn size={16} />}{clock.open ? 'Clock out' : 'Clock in'}
-          </button>
+          <div className="flex flex-col items-end gap-1">
+            <button type="button" disabled={busy || (!company && clock.error)} onClick={toggle} className={`inline-flex items-center gap-2 text-[14px] font-bold px-4 py-3 rounded-2xl text-white transition-colors disabled:opacity-60 ${clock.open ? 'bg-[#030b2e] hover:bg-[#1a2450]' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+              {busy || watching ? <Loader2 size={16} className="animate-spin" /> : clock.open ? <LogOut size={16} /> : <LogIn size={16} />}{clock.open ? 'Clock out' : 'Clock in'}{company && <ExternalLink size={13} className="opacity-70" />}
+            </button>
+            {company && <span className="text-[11px] text-gray-400">{watching ? 'Waiting for BambooHR… updates by itself' : 'opens BambooHR'}</span>}
+          </div>
         )}
       </div>
       {month?.connected && month.expected_to_date > 0 && (

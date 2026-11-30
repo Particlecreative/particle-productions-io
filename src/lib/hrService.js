@@ -77,6 +77,14 @@ function devState() {
   return s;
 }
 
+// Company mode (30 Nov 2026): the live site reads everyone through the company key and sends clocking / time off to
+// BambooHR — the local preview does the same, with sample links; "BambooHR" registers the click after a few seconds.
+const DEV_LINKS = {
+  clock: 'https://demo-company.bamboohr.com/home', timesheet: 'https://demo-company.bamboohr.com/employees/timesheet/?id=901',
+  time_off: 'https://demo-company.bamboohr.com/employees/pto/?id=901', request: 'https://demo-company.bamboohr.com/app/time_off/requests/create',
+};
+const DEV_COMPANY = { mode: 'company', links: DEV_LINKS };
+
 const DEV_TYPES = [
   { id: '1', name: 'Vacation', units: 'days', color: '#3BA7D8', icon: 'palm-tree' },
   { id: '2', name: 'Sick', units: 'days', color: '#F06A6A', icon: 'medical' },
@@ -116,6 +124,7 @@ function devMe() {
   const pastWork = days.filter(d => d.workday).length;
   const who = devPerson();
   return {
+    ...DEV_COMPANY, employee_id: '901',
     connected: true, name: who.name, subdomain: 'demo-company', connected_at: new Date(now - 86400000 * 3).toISOString(), needs_reconnect: false,
     expected_day_hours: EXPECTED_DAY_HOURS, today, week_start: ws, generated_at: new Date(now).toISOString(),
     profile: {
@@ -221,7 +230,13 @@ const dev = {
     const s = devState();
     if (!s.connected) return { connected: false };
     const running = s.open && s.since ? (Date.now() - Date.parse(s.since)) / 3600000 : 0;
-    return { connected: true, open: s.open, since: s.since, today_closed_hours: s.todayClosed, today_hours: s.todayClosed + running, generated_at: new Date().toISOString() };
+    return { connected: true, ...DEV_COMPANY, open: s.open, since: s.since, today_closed_hours: s.todayClosed, today_hours: s.todayClosed + running, generated_at: new Date().toISOString() };
+  },
+  /** What "BambooHR" does a few seconds after the person clicks Clock in / Clock out there (local preview only). */
+  bambooClicked() {
+    const s = devState();
+    if (s.open) devSave({ ...s, open: false, since: null, todayClosed: s.todayClosed + (Date.now() - Date.parse(s.since)) / 3600000 });
+    else devSave({ ...s, open: true, since: new Date().toISOString() });
   },
   async connect(key) {
     await wait(700);
@@ -275,7 +290,9 @@ const dev = {
 // ── the API ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const hrApi = {
   me: (fresh = false) => (LIVE ? apiGet(`/hr/me${fresh ? '?fresh=1' : ''}`) : dev.me()),
-  clock: () => (LIVE ? apiGet('/hr/me/clock') : dev.clock()),
+  clock: (fresh = false) => (LIVE ? apiGet(`/hr/me/clock${fresh ? '?fresh=1' : ''}`) : dev.clock()),
+  /** Local preview: stand in for the person clicking the button on BambooHR's page. */
+  _devBambooClicked: () => (LIVE ? null : dev.bambooClicked()),
   connect: (api_key, subdomain) => (LIVE ? apiPost('/hr/me/connect', { api_key, ...(subdomain ? { subdomain } : {}) }) : dev.connect(api_key)),
   disconnect: () => (LIVE ? api('/hr/me', { method: 'DELETE' }) : dev.disconnect()),
   clockIn: (note) => (LIVE ? apiPost('/hr/me/clock-in', note ? { note } : {}) : dev.clockIn()),

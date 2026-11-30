@@ -80,6 +80,16 @@ async function tick(now = new Date(), { notify = store.notify } = {}) {
        FROM user_bamboohr b JOIN users u ON u.id = b.user_id
       WHERE u.deleted_at IS NULL AND COALESCE(u.active, true) AND b.employee_id IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = b.user_id AND n.dedupe = $1)`, [key]);
+  // 30 Nov 2026: people linked through the company key (no key of their own) are reminded too, read as their own employee
+  const cc = await company.creds().catch(() => null);
+  if (cc?.api_key) {
+    const { rows: linked } = await db.query(
+      `SELECT l.user_id, l.employee_id FROM hr_links l JOIN users u ON u.id::text = l.user_id
+        WHERE u.deleted_at IS NULL AND COALESCE(u.active, true)
+          AND NOT EXISTS (SELECT 1 FROM user_bamboohr b WHERE b.user_id::text = l.user_id)
+          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id::text = l.user_id AND n.dedupe = $1)`, [key]).catch(() => ({ rows: [] }));
+    for (const l of linked) rows.push({ user_id: l.user_id, employee_id: l.employee_id, company: cc });
+  }
   const res = { window: kind, date: today, checked: 0, notified: 0, off: 0, errors: 0 };
   if (!rows.length) return res;
 
@@ -89,13 +99,15 @@ async function tick(now = new Date(), { notify = store.notify } = {}) {
   for (const r of rows) {
     res.checked += 1;
     try {
-      const creds = { subdomain: r.subdomain, api_key: unseal(r.key_sealed) };
+      const creds = r.company ? { subdomain: r.company.subdomain, api_key: r.company.api_key } : { subdomain: r.subdomain, api_key: unseal(r.key_sealed) };
       // the company list first; their own view too (the company key may not see everyone)
       if (P.offOn(shared, r.employee_id, today)) { res.off += 1; continue; }
-      const own = await call(creds, 'GET', '/time_off/whos_out/', { query: { start: today, end: today } }).catch(() => []);
-      if (P.offOn(Array.isArray(own) ? own : [], r.employee_id, today)) { res.off += 1; continue; }
+      if (!r.company) {
+        const own = await call(creds, 'GET', '/time_off/whos_out/', { query: { start: today, end: today } }).catch(() => []);
+        if (P.offOn(Array.isArray(own) ? own : [], r.employee_id, today)) { res.off += 1; continue; }
+      }
       const raw = await call(creds, 'GET', '/time_tracking/timesheet_entries', { query: { start: W.addDays(today, -1), end: today, employeeIds: r.employee_id } });
-      const entries = (Array.isArray(raw) ? raw : []).map(P.normEntry).filter(e => e && (!e.employee_id || e.employee_id === String(r.employee_id)));
+      const entries = (Array.isArray(raw) ? raw : []).map(P.normEntry).filter(e => e && (e.employee_id ? e.employee_id === String(r.employee_id) : !r.company));
       const action = decide(kind, entries, today);
       if (!action) continue;
       res.notified += await notify({

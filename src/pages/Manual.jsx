@@ -9,6 +9,9 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '30 Nov 2026', items: [
+    '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail; your hours are live in CP and only you see yours. Clock in / out and “Ask for time off” open BambooHR — come back and CP has already updated.',
+  ] },
   { date: '25 Nov 2026 — later', items: [
     '⏱ My HR (left menu): connect your own BambooHR once — clock in / out, your hours, time off and balances, who’s out — right in CP, with a 10:00 / 19:00 reminder if you forgot to clock in or out.',
     '⚡ Pages refresh themselves while they’re open, and dark mode looks right now.',
@@ -58,6 +61,11 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '30 Nov 2026', items: [
+    '⏱ My HR, no key needed: CP finds you in BambooHR by your work e-mail. Your hours are live in CP — the timer, today, this week, the month — and only you see yours.',
+    '🟢 Clock in / out: the button (top bar, Home or My HR) opens BambooHR — click Clock In there, come back, and CP has already flipped to your running timer.',
+    '🌴 Time off: your balances and requests are here; “Ask for time off” (or a balance card) opens BambooHR’s request form for that kind. Change or cancel requests in BambooHR.',
+  ] },
   { date: '29 Nov 2026', items: [
     '👋 Joining CP: your personal invite link opens a page with your e-mail — type your name, choose your own password, and you’re in. The first stop connects your Monday, then your BambooHR (a minute each; “I’m not on BambooHR” if you aren’t) — after that everything you do in CP shows as you.',
     '🖼 Your work, in pictures: every task card, the Today list and the task itself show the latest picture — your newest Figma frame or Frame.io cut while it’s in the works (marked “WIP · Not final”), the Dropbox final once it’s delivered.',
@@ -241,25 +249,23 @@ const CREATIVE_CATEGORY = {
     },
     {
       id: 'creative-hr', icon: '⏱', label: 'My HR — clock in, time off',
-      summary: 'Your own BambooHR in CP: clock in / out, hours, time off, who’s out.',
+      summary: 'Your hours live from BambooHR, time off, who’s out — clocking and requests open BambooHR.',
       keywords: ['hr', 'bamboo', 'bamboohr', 'clock', 'clock in', 'clock out', 'hours', 'vacation', 'time off', 'sick', 'holiday'],
       content: [
-        { type: 'guide', title: 'Connect it once (about a minute)', steps: [
-          'Left menu → My HR. Open BambooHR in another tab and sign in.',
-          'Click your name (bottom-left) → “API Keys” → “Add New Key”, call it “CP”, then “Generate Key”.',
-          'Copy the whole key, paste it in My HR, press Connect. (No “API Keys” in your menu? Ask HR to allow it.)',
+        { type: 'guide', title: 'Nothing to connect', steps: [
+          'CP finds you in BambooHR by your work e-mail — no API key. Not found? You’ll see “You’re not in BambooHR yet”; once HR adds you with that e-mail, it fills in by itself.',
+          'Only you see your hours and requests (and HR / Tomer).',
         ]},
         { type: 'guide', title: 'Every day', steps: [
-          'Clock in / Clock out — the big button on My HR, or the pill next to the 🔔 at the top.',
-          'Today and this week: your hours against 9h a day (Sun–Thu).',
-          'Time off: your balances, “Ask for time off” (type, dates, half day, a note), your requests — cancel one that’s still waiting.',
+          'Clock in / Clock out — the button on My HR, Home, or the pill next to the 🔔 opens BambooHR. Click Clock In / Clock Out there and come back: CP shows “Waiting for BambooHR…” and flips to your running timer within seconds.',
+          'Today and this week: your hours against 9h a day (Sun–Thu), live.',
+          'Time off: your balances and requests. “Ask for time off” — or click a balance — opens BambooHR’s request form (that kind already picked). Change or cancel a request in BambooHR.',
           'Who’s out this week / next week, and your details from BambooHR.',
-          'Home → My clock: the same clock in one click, plus your month so far (hours vs. expected, %, what’s left to the month’s target).',
+          'Home → My clock: the timer, plus your month so far (hours vs. expected, %, what’s left to the month’s target).',
         ]},
         { type: 'tips', items: [
           'At 10:00 CP reminds you if you haven’t clocked in; at 19:00 if you’re still clocked in (not on Fri / Sat, holidays or your days off). Turn it off in 🔔 → ⚙️.',
-          'Forgot to clock out yesterday? My HR asks what time you finished and fixes it.',
-          'Your key is kept encrypted on CP’s server — nobody can see it. Disconnect any time (⋯ on My HR).',
+          'Forgot to clock out yesterday? My HR says so — “Fix it in BambooHR” opens your timesheet.',
         ]},
       ],
     },

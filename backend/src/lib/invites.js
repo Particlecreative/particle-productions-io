@@ -168,11 +168,19 @@ async function accept(token, { name, password } = {}) {
 
 // ── The first step: Monday + BambooHR ──────────────────────────────────────────────────────────────────────────────
 async function connections(userId) {
-  const [m, b] = await Promise.all([
+  const [m, b, l] = await Promise.all([
     db.query('SELECT 1 FROM user_monday WHERE user_id = $1', [String(userId)]).then(r => r.rowCount > 0).catch(() => false),
     db.query('SELECT 1 FROM user_bamboohr WHERE user_id::text = $1', [String(userId)]).then(r => r.rowCount > 0).catch(() => false),
+    db.query('SELECT 1 FROM hr_links WHERE user_id = $1', [String(userId)]).then(r => r.rowCount > 0).catch(() => false),
   ]);
-  return { monday: m, bamboo: b };
+  return { monday: m, bamboo: b || l };
+}
+/** BambooHR, automatically (30 Nov 2026): matched through the company key by work e-mail — or not in BambooHR at all. */
+async function bambooFor(user) {
+  try {
+    const st = await require('./hr/personal').status(user.id);   // links them by e-mail on first look
+    return { linked: !!st.connected, unmatched: !st.connected && !!st.unmatched, name: st.name || null };
+  } catch { return { linked: false, unmatched: false, name: null }; }
 }
 async function inviteOf(userId) {
   await ensure();
@@ -186,10 +194,20 @@ async function onboarding(user) {
   const required = user.role === 'Creative' || !!inv;
   const c = await connections(user.id);
   const skipped = !!inv?.bamboo_skipped_at;
-  return { required, monday: c.monday, bamboo: c.bamboo, bamboo_skipped: skipped, done: !required || (c.monday && (c.bamboo || skipped)) };
+  let unmatched = false;
+  let bambooName = null;
+  if (!c.bamboo && !skipped) {
+    const b = await bambooFor(user);
+    if (b.linked) c.bamboo = true;
+    unmatched = b.unmatched;
+    bambooName = b.name;
+    // Not in BambooHR by their e-mail → nothing for them to do; the inviter hears it once
+    if (unmatched && inv) await notifyInviter(inv, `${user.name} isn’t in BambooHR under ${inv.email} — CP can’t show their hours. If they should be, add them in BambooHR with that work e-mail and CP picks them up by itself.`, { dedupe: `invite:noBambooMatch:${user.id}`, link: '/my-hr', meta: { user_id: user.id, step: 'no_bamboo_match' } });
+  }
+  return { required, monday: c.monday, bamboo: c.bamboo, bamboo_skipped: skipped, bamboo_unmatched: unmatched, bamboo_name: bambooName, done: !required || (c.monday && (c.bamboo || skipped || unmatched)) };
 }
 
-const STEP_TEXT = { monday: 'connected Monday', bamboo: 'connected BambooHR' };
+const STEP_TEXT = { monday: 'connected Monday', bamboo: 'is linked to BambooHR (their hours show in CP)' };
 /** Called after a successful Monday / BambooHR connect → the inviter hears it (once per step, plus "all set"). */
 async function milestone(userId, step) {
   try {
@@ -199,7 +217,8 @@ async function milestone(userId, step) {
     const name = rows[0]?.name || inv.email;
     await notifyInviter(inv, `${name} ${STEP_TEXT[step]}`, { dedupe: `invite:${step}:${userId}`, link: `/activity?who=${userId}`, meta: { user_id: userId, step } });
     const c = await connections(userId);
-    if (c.monday && (c.bamboo || inv.bamboo_skipped_at)) {
+    const unmatched = !c.bamboo && !inv.bamboo_skipped_at ? (await bambooFor({ id: userId })).unmatched : false;
+    if (c.monday && (c.bamboo || inv.bamboo_skipped_at || unmatched)) {
       await notifyInviter(inv, `${name} is all set ✅ — Monday${c.bamboo ? ' and BambooHR' : ''} connected`, { dedupe: `invite:ready:${userId}`, link: `/activity?who=${userId}`, meta: { user_id: userId, step: 'ready' } });
     }
   } catch (e) { console.warn('[invites] milestone', e.message); }

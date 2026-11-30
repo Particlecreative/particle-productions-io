@@ -69,12 +69,14 @@ function Onboarding({ onb, setOnb, user, isCreative, mondaySt, setMondaySt }) {
   const [err, setErr] = useState(null);
   const [hr, setHr] = useState(null);
   const [skipping, setSkipping] = useState(false);
-  const step = !onb.monday ? 'monday' : !(onb.bamboo || onb.bamboo_skipped) ? 'bamboo' : 'done';
+  // BambooHR is automatic with the company key (30 Nov 2026): found by work e-mail, or not in BambooHR — only without a
+  // company key does anyone see the paste-a-key step
+  const step = !onb.monday ? 'monday' : !(onb.bamboo || onb.bamboo_skipped || onb.bamboo_unmatched) ? 'bamboo' : 'done';
   const refresh = useCallback(async () => {
     try { const r = await meApi.onboarding(); rememberOnboarding(user?.id, r); setOnb(r); } catch (e) { setErr(e.message); }
   }, [user?.id, setOnb]);
   useEffect(() => { if (step === 'bamboo' && !hr) hrApi.me().then(setHr).catch(() => setHr({})); }, [step, hr]);
-  const steps = [['monday', 'Connect Monday'], ['bamboo', 'Connect BambooHR'], ['done', 'You’re in']];
+  const steps = [['monday', 'Connect Monday'], ['bamboo', 'BambooHR'], ['done', 'You’re in']];
   const at = steps.findIndex(s => s[0] === step);
   const home = isCreative ? '/home' : '/';
   return (
@@ -87,7 +89,7 @@ function Onboarding({ onb, setOnb, user, isCreative, mondaySt, setMondaySt }) {
         <p className="mt-2.5 text-[14.5px] text-white/75 leading-relaxed max-w-[620px]">
           {step === 'monday' ? <>So what you do in CP — moving a task, a comment, a delivery link — lands on Monday <b className="text-white">as you</b>.</>
             : step === 'bamboo' ? 'So you can clock in and out, see your hours and ask for time off right here — and get a nudge at 10:00 / 19:00 if you forgot.'
-              : 'Monday and BambooHR are connected. Your tasks, the brand kit and your hours are waiting.'}
+              : onb.bamboo ? 'Monday is connected and BambooHR found you. Your tasks, the brand kit and your hours are waiting.' : 'Monday is connected. Your tasks and the brand kit are waiting.'}
         </p>
         <ol className="mt-5 flex flex-wrap items-center gap-2" aria-label="Steps">
           {steps.map(([k, label], i) => (
@@ -115,13 +117,15 @@ function Onboarding({ onb, setOnb, user, isCreative, mondaySt, setMondaySt }) {
             <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3.5">
               <span className="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-none"><PartyPopper size={19} /></span>
               <div className="min-w-0 text-emerald-900">
-                <div className="font-semibold">Monday {onb.bamboo ? 'and BambooHR are' : 'is'} connected</div>
-                <div className="text-xs text-emerald-800/70">{onb.bamboo ? 'Clock in from the top bar every morning.' : 'You skipped BambooHR — connect it later from My HR if you get an account.'}</div>
+                <div className="font-semibold">Monday is connected{onb.bamboo ? ` · BambooHR found you${onb.bamboo_name ? ` (${onb.bamboo_name})` : ''}` : ''}</div>
+                <div className="text-xs text-emerald-800/70">{onb.bamboo ? 'Your hours show live in CP. Clocking in / out and time off open BambooHR — the button is in the top bar.'
+                  : onb.bamboo_unmatched ? 'You’re not in BambooHR under your work e-mail — nothing to do; Tomer knows.'
+                    : 'You skipped BambooHR — connect it later from My HR if you get an account.'}</div>
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-2.5 text-[13px]">
               <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><CalendarCheck size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My Studio</b> — your tasks with their pictures; move them, comment, paste your Frame.io / Figma links.</span></div>
-              <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><Clock size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My HR</b> — clock in / out, your hours, time off.</span></div>
+              <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><Clock size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My HR</b> — your hours live, your time off; clocking and requests open BambooHR.</span></div>
             </div>
             <button type="button" onClick={() => nav(home, { replace: true })} className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-white font-semibold" style={{ background: '#0808f8' }}>
               Go to my Home <ArrowRight size={17} />

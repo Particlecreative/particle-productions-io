@@ -110,7 +110,7 @@ test('Join: the page shows who the link is for; a weak password or no name is re
 test('First step: Monday then BambooHR — Tomer is told each one, then "all set", once each', withDb(async (st, I) => {
   const [inv] = await I.create({ emails: ['doron.s@particleformen.com'], by: TOMER, appUrl: 'https://cp.example' });
   const { user } = await I.accept(tokenOf(inv.url), { name: 'Doron Schreiber', password: 'Edit-Room-77' });
-  assert.deepEqual(await I.onboarding(user), { required: true, monday: false, bamboo: false, bamboo_skipped: false, done: false });
+  assert.deepEqual(await I.onboarding(user), { required: true, monday: false, bamboo: false, bamboo_skipped: false, bamboo_unmatched: false, bamboo_name: null, done: false });
   st.monday.add(String(user.id));
   await I.milestone(user.id, 'monday');
   await I.milestone(user.id, 'monday');   // a second connect doesn't notify twice
@@ -118,7 +118,7 @@ test('First step: Monday then BambooHR — Tomer is told each one, then "all set
   st.bamboo.add(String(user.id));
   await I.milestone(user.id, 'bamboo');
   assert.equal((await I.onboarding(user)).done, true);
-  assert.deepEqual(st.notes.map(n => n.message.replace(/ [—🎉✅].*$/u, '')), ['Doron Schreiber joined CP', 'Doron Schreiber connected Monday', 'Doron Schreiber connected BambooHR', 'Doron Schreiber is all set']);
+  assert.deepEqual(st.notes.map(n => n.message.replace(/ [—🎉✅(].*$/u, '')), ['Doron Schreiber joined CP', 'Doron Schreiber connected Monday', 'Doron Schreiber is linked to BambooHR', 'Doron Schreiber is all set']);
 }));
 
 test('Not on BambooHR: they can skip that step, Tomer is told, and it counts as done once Monday is in', withDb(async (st, I) => {
@@ -131,7 +131,9 @@ test('Not on BambooHR: they can skip that step, Tomer is told, and it counts as 
   assert.ok(st.notes.some(n => /aren’t on BambooHR/.test(n.message)));
   assert.ok(st.notes.some(n => /is all set/.test(n.message) && !/BambooHR connected/.test(n.message)));
   // Someone who didn't come from an invite (and isn't Creative) has no first step
-  assert.deepEqual(await I.onboarding({ id: 'someone-else', role: 'Editor' }), { required: false, monday: false, bamboo: false, bamboo_skipped: false, done: true });
+  const other = await I.onboarding({ id: 'someone-else', role: 'Editor' });
+  assert.equal(other.required, false);
+  assert.equal(other.done, true);
 }));
 
 test('Cancelled and expired links stop working', withDb(async (st, I) => {

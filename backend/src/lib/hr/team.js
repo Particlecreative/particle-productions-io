@@ -87,10 +87,22 @@ async function directory(c) {
 
 async function entries(c, from, to, ids) {
   if (!ids.length || from > to) return [];
+  const one = (list) => memo(`hrteam:${c.subdomain}|ts:${from}:${to}:${list.join(',')}`, 60 * 1000, () =>
+    call(c, 'GET', '/time_tracking/timesheet_entries', { query: { start: from, end: to, employeeIds: list.join(',') } }));
   const chunks = [];
   for (let i = 0; i < ids.length; i += 80) chunks.push(ids.slice(i, i + 80));
-  const lists = await Promise.all(chunks.map(ch => memo(`hrteam:${c.subdomain}|ts:${from}:${to}:${ch.join(',')}`, 60 * 1000, () =>
-    call(c, 'GET', '/time_tracking/timesheet_entries', { query: { start: from, end: to, employeeIds: ch.join(',') } }))));
+  const lists = await Promise.all(chunks.map(async (ch) => {
+    try { return await one(ch); } catch (e) {
+      if (ch.length === 1) throw e;
+      // 30 Nov 2026: one person BambooHR won't share (not on time tracking) fails the whole batch → ask per person
+      const each = [];
+      for (let i = 0; i < ch.length; i += 4) {
+        const part = await Promise.all(ch.slice(i, i + 4).map(id => one([id]).catch(() => [])));
+        each.push(...part.flatMap(l => (Array.isArray(l) ? l : [])));
+      }
+      return each;
+    }
+  }));
   return lists.flatMap(l => (Array.isArray(l) ? l : [])).map(P.normEntry).filter(e => e && e.employee_id && e.date);
 }
 
@@ -125,15 +137,20 @@ async function mondayUserIds() {
   } catch { return new Set(); } // nobody connected Monday yet (the table is made on first use)
 }
 
-/** CP users with their My HR and Monday connections. */
+/** CP users with their My HR (own key, or linked through the company key) and Monday connections. */
 async function connections() {
-  const [users, hr, monday] = await Promise.all([cpUsers(), P.connectedRows(), mondayUserIds()]);
+  const [users, hr, monday, links] = await Promise.all([cpUsers(), P.connectedRows(), mondayUserIds(),
+    P.ensure().then(() => db.query('SELECT user_id, employee_id, name, source, linked_at FROM hr_links')).then(r => r.rows).catch(() => [])]);
   const hrBy = new Map(hr.map(r => [String(r.user_id), r]));
+  const linkBy = new Map(links.map(r => [String(r.user_id), r]));
   return users.map(u => {
     const h = hrBy.get(u.id);
+    const l = linkBy.get(u.id);
     return {
       id: u.id, name: u.name, email: u.email, role: u.role, avatar_url: u.avatar_url || null,
-      hr: h ? { connected: true, employee_id: h.employee_id, name: h.name, connected_at: h.connected_at, last_ok_at: h.last_ok_at, error: h.last_error || null } : { connected: false },
+      hr: h ? { connected: true, via: 'own key', employee_id: h.employee_id, name: h.name, connected_at: h.connected_at, last_ok_at: h.last_ok_at, error: h.last_error || null }
+        : l ? { connected: true, via: 'company', employee_id: l.employee_id, name: l.name, connected_at: l.linked_at, source: l.source }
+          : { connected: false },
       monday: monday.has(u.id),
     };
   });

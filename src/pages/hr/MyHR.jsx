@@ -1,3 +1,6 @@
+// 30 Nov 2026 — company mode: the team has no BambooHR API keys; the company key reads each person as THEIR OWN employee
+// (matched by work e-mail on the server). Hours, balances and requests are live here; clocking in / out and asking for
+// time off open BambooHR (lib/bambooWatch notices the clock change by itself).
 // My HR (Tomer, 25 Nov 2026): every CP user connects their own BambooHR and does it all here — clock in / out with a live
 // timer, today's and this week's hours, time off (balances, ask, cancel a pending one), who's out, their own details.
 // Not connected: a friendly how-to (with a drawing of BambooHR's menu) and a paste box. The key never comes back here.
@@ -13,6 +16,7 @@ import {
   hrApi, EXPECTED_DAY_HOURS, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTimer, fmtTime, fmtDay, fmtRange, initials, colorFor,
   firstName, isWorkday, HR_CLOCK_EVENT, announceClock,
 } from '../../lib/hrService';
+import { openBamboo, useBambooWatch } from '../../lib/bambooWatch';
 
 // ── little building blocks ────────────────────────────────────────────────────────────────────────────────────────────
 const TITLE = 'text-[#030b2e] dark:text-gray-100';
@@ -97,8 +101,9 @@ function WeekBars({ days, expected, today }) {
   );
 }
 
-function ClockCard({ clock, today, onChanged }) {
+function ClockCard({ clock, today, onChanged, links = null }) {
   const now = useNow(1000);
+  const watching = useBambooWatch();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -113,8 +118,9 @@ function ClockCard({ clock, today, onChanged }) {
     return (
       <section className="rounded-3xl p-6 text-white relative overflow-clip" style={{ background: 'linear-gradient(135deg,#030b2e 0%,#0b1660 60%,#1a1aa8 120%)' }}>
         <div className="flex items-center gap-2 text-white/70 text-[12px] font-semibold uppercase tracking-wider"><Clock size={14} />Clock</div>
-        <p className="mt-3 text-[15px] font-semibold">Clocking in from CP isn’t available for you yet</p>
+        <p className="mt-3 text-[15px] font-semibold">{links ? 'Your hours can’t be shown here yet' : 'Clocking in from CP isn’t available for you yet'}</p>
         <p className="mt-1 text-[13px] text-white/70 max-w-[520px]">{clock?.error || 'BambooHR didn’t share your time tracking.'}</p>
+        {links && <a href={links.clock} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-white text-[#030b2e] px-5 py-3 text-[14px] font-bold">Open BambooHR <ExternalLink size={15} /></a>}
       </section>
     );
   }
@@ -181,7 +187,19 @@ function ClockCard({ clock, today, onChanged }) {
               </>
             )}
           </div>
-          {!c.open_from_earlier && (
+          {!c.open_from_earlier && links && (
+            <div className="flex flex-col items-stretch sm:items-end gap-2">
+              <button type="button" onClick={() => openBamboo(links.clock, { watch: 'clock', clock: c })}
+                className={`group inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold transition-all active:scale-[0.98] ${c.open
+                  ? 'bg-white/10 hover:bg-white/15 border border-white/25 text-white'
+                  : 'bg-[#fff] text-[#030b2e] hover:shadow-[0_0_0_6px_rgba(255,255,255,.12)]'}`}>
+                {watching ? <Loader2 size={18} className="animate-spin" /> : c.open ? <LogOut size={18} /> : <LogIn size={18} />}
+                {c.open ? 'Clock out at BambooHR' : 'Clock in at BambooHR'}<ExternalLink size={15} className="opacity-60" />
+              </button>
+              <span className="text-[12px] text-white/55 text-center sm:text-right">{watching ? 'Waiting for BambooHR… this updates by itself' : 'Opens BambooHR — come back and your time is here'}</span>
+            </div>
+          )}
+          {!c.open_from_earlier && !links && (
             <div className="flex flex-col items-stretch sm:items-end gap-2">
               <button type="button" disabled={busy} onClick={() => act(c.open ? 'out' : 'in')}
                 className={`group inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-[15px] font-bold transition-all active:scale-[0.98] disabled:opacity-70 ${c.open
@@ -197,7 +215,14 @@ function ClockCard({ clock, today, onChanged }) {
           )}
         </div>
 
-        {c.open_from_earlier && (
+        {c.open_from_earlier && links && (
+          <div className="mt-5 rounded-2xl bg-amber-300/10 border border-amber-200/25 p-4">
+            <p className="text-[13.5px] font-semibold text-amber-100">Looks like you forgot to clock out on {fmtDay(c.open_date, { weekday: 'long', day: 'numeric', month: 'short' })} (in at {fmtTime(c.since)}).</p>
+            <p className="text-[12.5px] text-amber-100/70 mt-0.5">Fix that day on your BambooHR timesheet, then clock in for today.</p>
+            <button type="button" onClick={() => openBamboo(links.timesheet, { watch: 'clock', clock: c })} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#fff] text-[#030b2e] px-4 py-2 text-[13px] font-bold">Fix it in BambooHR <ExternalLink size={14} /></button>
+          </div>
+        )}
+        {c.open_from_earlier && !links && (
           <div className="mt-5 rounded-2xl bg-amber-300/10 border border-amber-200/25 p-4">
             <p className="text-[13.5px] font-semibold text-amber-100">Looks like you forgot to clock out on {fmtDay(c.open_date, { weekday: 'long', day: 'numeric', month: 'short' })} (in at {fmtTime(c.since)}).</p>
             <p className="text-[12.5px] text-amber-100/70 mt-0.5">What time did you finish that day? Then you can clock in for today.</p>
@@ -327,7 +352,7 @@ function RequestForm({ types, onDone, onCancel }) {
   );
 }
 
-function RequestRow({ r, color, onCancelled }) {
+function RequestRow({ r, color, onCancelled, company = false }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -347,7 +372,7 @@ function RequestRow({ r, color, onCancelled }) {
           {r.manager_note && <div className={`text-[11.5px] mt-0.5 ${META}`}>Manager: “{r.manager_note}”</div>}
         </div>
         <Pill status={r.status} />
-        {r.status === 'requested' && !ask && (
+        {r.status === 'requested' && !ask && !company && (
           <button type="button" onClick={() => setAsk(true)} className={`text-[12px] font-semibold px-2 py-1 rounded-lg ${META} hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-400/10 dark:hover:text-rose-300`}>Cancel</button>
         )}
       </div>
@@ -363,7 +388,7 @@ function RequestRow({ r, color, onCancelled }) {
   );
 }
 
-function TimeOffCard({ timeOff, onChanged }) {
+function TimeOffCard({ timeOff, onChanged, links = null }) {
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(null);
   const [all, setAll] = useState(false);
@@ -374,13 +399,18 @@ function TimeOffCard({ timeOff, onChanged }) {
   const shown = all ? requests : requests.slice(0, 5);
   const errs = timeOff?.errors || {};
   return (
-    <Card title="Time off" icon={TreePalm} action={!open && types.length > 0 && (
+    <Card title="Time off" icon={TreePalm} action={links ? (
+      <button type="button" onClick={() => openBamboo(links.request, { watch: 'time_off' })} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0808f8] hover:bg-[#0606d0] text-white px-3 py-1.5 text-[12.5px] font-bold"><Plus size={14} />Ask for time off<ExternalLink size={12} className="opacity-70" /></button>
+    ) : !open && types.length > 0 && (
       <button type="button" onClick={() => { setOpen(true); setSent(null); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0808f8] hover:bg-[#0606d0] text-white px-3 py-1.5 text-[12.5px] font-bold"><Plus size={14} />Ask for time off</button>
     )}>
       {balances.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
           {balances.map(b => (
-            <div key={b.type_id || b.name} className="relative rounded-2xl border border-gray-200 dark:border-white/10 bg-gradient-to-br from-white to-gray-50/80 dark:from-white/[0.04] dark:to-white/[0.01] p-3.5 overflow-hidden">
+            <div key={b.type_id || b.name} role={links ? 'button' : undefined} tabIndex={links ? 0 : undefined} title={links ? `Ask for ${b.name} in BambooHR` : undefined}
+              onClick={links ? () => openBamboo(`${links.request}${b.type_id ? `?categoryId=${encodeURIComponent(b.type_id)}` : ''}`, { watch: 'time_off' }) : undefined}
+              onKeyDown={links ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBamboo(`${links.request}${b.type_id ? `?categoryId=${encodeURIComponent(b.type_id)}` : ''}`, { watch: 'time_off' }); } } : undefined}
+              className={`relative rounded-2xl border border-gray-200 dark:border-white/10 bg-gradient-to-br from-white to-gray-50/80 dark:from-white/[0.04] dark:to-white/[0.01] p-3.5 overflow-hidden ${links ? 'cursor-pointer hover:border-[#0808f8]/40 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-[#0808f8] outline-none' : ''}`}>
               <span className="absolute -right-6 -top-6 w-16 h-16 rounded-full opacity-[0.12]" style={{ background: b.color || '#0808f8' }} />
               <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: b.color || '#9ca3af' }} /><span className={`text-[12px] font-semibold truncate ${META}`}>{b.name}</span></div>
               <div className={`mt-1.5 text-[26px] leading-none font-black tabular-nums ${TITLE}`}>
@@ -403,10 +433,11 @@ function TimeOffCard({ timeOff, onChanged }) {
       {errs.requests ? <Notice tone="amber">{errs.requests}</Notice>
         : requests.length ? (
           <>
-            <ul className="divide-y divide-gray-100 dark:divide-white/5">{shown.map(r => <RequestRow key={r.id} r={r} color={colorOf(r.type?.id)} onCancelled={onChanged} />)}</ul>
+            <ul className="divide-y divide-gray-100 dark:divide-white/5">{shown.map(r => <RequestRow key={r.id} r={r} color={colorOf(r.type?.id)} onCancelled={onChanged} company={!!links} />)}</ul>
             {requests.length > 5 && <button type="button" onClick={() => setAll(a => !a)} className="mt-1 inline-flex items-center gap-1 text-[12px] font-semibold text-[#0808f8] dark:text-[#8b8bff]">{all ? 'Show fewer' : `Show all ${requests.length}`}<ChevronDown size={13} className={all ? 'rotate-180' : ''} /></button>}
           </>
         ) : <div className={`text-[13px] py-3 ${MUTED}`}>No requests yet. When you ask for time off, it shows here with its answer.</div>}
+      {links && <a href={links.time_off} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold text-[#0808f8] dark:text-[#8b8bff] hover:underline">Change or cancel a request in BambooHR <ExternalLink size={11} /></a>}
     </Card>
   );
 }
@@ -792,13 +823,15 @@ export default function MyHR() {
   useEffect(() => { load(); }, [load]);
   // the header pill clocked in / out → show it here too; and a quiet refresh every 5 minutes
   useEffect(() => {
-    const h = (e) => { if (e.detail?.source !== 'my-hr') load({ quiet: true }); };
+    const h = (e) => { if (e.detail?.source === 'my-hr') return; load({ quiet: true, fresh: String(e.detail?.source || '').startsWith('bamboo') }); };
     window.addEventListener(HR_CLOCK_EVENT, h);
     const t = setInterval(() => { if (document.visibilityState === 'visible') load({ quiet: true }); }, 5 * 60000);
     return () => { window.removeEventListener(HR_CLOCK_EVENT, h); clearInterval(t); };
   }, [load]);
 
   const connected = data?.connected && !data?.needs_reconnect;
+  const company = data?.mode === 'company';
+  const links = company ? data?.links || null : null;
   const name = data?.profile?.first_name || firstName(data?.name);
   const today = data?.today || ilToday();
   const quiet = () => load({ quiet: true });
@@ -813,7 +846,7 @@ export default function MyHR() {
           </h1>
           <p className={`mt-1 text-[13.5px] ${META}`}>
             {connected
-              ? <>{fmtDay(today, { weekday: 'long', day: 'numeric', month: 'long' })} · from your BambooHR</>
+              ? <>{fmtDay(today, { weekday: 'long', day: 'numeric', month: 'long' })} · {company ? 'live from BambooHR · only you see your hours' : 'from your BambooHR'}</>
               : 'Clock in and out, ask for time off and see your hours — without opening BambooHR. Connecting takes about a minute.'}
           </p>
         </div>
@@ -822,7 +855,7 @@ export default function MyHR() {
             <button type="button" onClick={() => load({ fresh: true, quiet: true })} aria-label="Refresh" className="p-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-500 dark:text-gray-400 hover:text-[#030b2e] dark:hover:text-gray-100">
               <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
             </button>
-            <SettingsMenu subdomain={data?.subdomain} onRefresh={() => load({ fresh: true, quiet: true })} onDisconnect={() => setAskDisconnect(true)} />
+            {!company && <SettingsMenu subdomain={data?.subdomain} onRefresh={() => load({ fresh: true, quiet: true })} onDisconnect={() => setAskDisconnect(true)} />}
           </div>
         )}
       </header>
@@ -847,12 +880,21 @@ export default function MyHR() {
             </div>
           </Card>
         )
+          : !connected && data?.mode === 'company' && data?.unmatched ? (
+            <Card>
+              <div className="py-8 text-center max-w-[460px] mx-auto">
+                <UserRound className="mx-auto text-gray-400" size={24} />
+                <div className={`mt-2 text-[15px] font-semibold ${TITLE}`}>You’re not in BambooHR yet</div>
+                <div className={`mt-1 text-[13px] ${META}`}>We look you up by your work e-mail and couldn’t find it in BambooHR. Tomer has been told — once you’re linked, your hours and time off show up here by themselves.</div>
+              </div>
+            </Card>
+          )
           : !connected ? <ConnectScreen companySubdomain={data?.company_subdomain || data?.subdomain || null} reconnect={!!data?.needs_reconnect} onConnected={() => { load(); announceClock({ source: 'my-hr-connect' }); }} />
             : (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <div className="lg:col-span-2 flex flex-col gap-5 min-w-0">
-                  <ClockCard clock={data.clock} today={today} onChanged={quiet} />
-                  <TimeOffCard timeOff={data.time_off} onChanged={quiet} />
+                  <ClockCard clock={data.clock} today={today} onChanged={quiet} links={links} />
+                  <TimeOffCard timeOff={data.time_off} onChanged={quiet} links={links} />
                 </div>
                 <div className="flex flex-col gap-5 min-w-0">
                   <DetailsCard profile={data.profile} error={data.profile_error} />
@@ -862,7 +904,7 @@ export default function MyHR() {
             )}
 
       {askDisconnect && <DisconnectDialog onClose={() => setAskDisconnect(false)} onDone={() => { setAskDisconnect(false); load(); }} />}
-      {tab === 'me' && data && !connected && !popupClosed && !error && (
+      {tab === 'me' && data && !connected && data?.mode !== 'company' && !popupClosed && !error && (
         <ConnectPopup companySubdomain={data?.company_subdomain || data?.subdomain || null} reconnect={!!data?.needs_reconnect}
           onConnected={() => { setPopupClosed(true); load(); announceClock({ source: 'my-hr-connect' }); }} onLater={() => setPopupClosed(true)} />
       )}

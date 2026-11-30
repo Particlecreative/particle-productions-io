@@ -1,4 +1,11 @@
 /**
+ * 30 Nov 2026 — COMPANY MODE (Tomer: "my employees don't have the BambooHR API, but I do … make sure each person sees only
+ * their data; clock in / out and asking for time off take them to BambooHR, the time shown in CP is live").
+ * Without a personal key, a person is read through the company key (Studio → Connections) as THEIR OWN employee: linked
+ * once by their exact work e-mail (or by an admin in Team HR — hr_links). Every read names that employee id explicitly —
+ * never BambooHR's "me" endpoints (/employees/0, action=myRequests), which would be the key's owner — and keeps only rows
+ * for that employee. Writes (clock in / out, time off) are refused in company mode: the browser opens BambooHR instead.
+ *
  * My HR (Tomer, 25 Nov 2026): every CP user connects THEIR OWN BambooHR — a personal API key, which acts as them with
  * their own BambooHR permissions — and does it all in CP: clock in / out, today's and this week's hours, ask for time off,
  * balances, their requests (cancel a pending one), who's out, their own details.
@@ -25,9 +32,24 @@ let ready = null;
 function ensure() {
   ready = ready || db.query(`CREATE TABLE IF NOT EXISTS user_bamboohr (
       user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, subdomain TEXT NOT NULL, key_sealed TEXT NOT NULL, employee_id TEXT, name TEXT, email TEXT,
-      connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_ok_at TIMESTAMPTZ, last_error TEXT, last_error_at TIMESTAMPTZ)`)
+      connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_ok_at TIMESTAMPTZ, last_error TEXT, last_error_at TIMESTAMPTZ);
+    CREATE TABLE IF NOT EXISTS hr_links (user_id TEXT PRIMARY KEY, employee_id TEXT NOT NULL UNIQUE, name TEXT,
+      source TEXT NOT NULL DEFAULT 'email', linked_by TEXT, linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`)
     .catch((e) => { ready = null; throw e; });
   return ready;
+}
+
+/** BambooHR's own pages for a person (company mode: clock in / out and time off happen there). Pure. */
+function bambooLinks(subdomain, employeeId) {
+  if (!subdomain) return null;
+  const base = `https://${encodeURIComponent(subdomain)}.bamboohr.com`;
+  const id = encodeURIComponent(String(employeeId || ''));
+  return {
+    clock: `${base}/home`,                                   // "My Time" — the Clock In / Clock Out button
+    timesheet: id ? `${base}/employees/timesheet/?id=${id}` : `${base}/home`,
+    time_off: id ? `${base}/employees/pto/?id=${id}` : `${base}/home`,
+    request: `${base}/app/time_off/requests/create`,         // + ?categoryId=<type> preselects the kind
+  };
 }
 
 // ── small pure helpers (tested) ───────────────────────────────────────────────────────────────────────────────────────
@@ -207,14 +229,72 @@ async function row(userId) {
   return rows[0] || null;
 }
 
-/** The person's creds — throws 409 not_connected when they haven't connected. */
+async function linkRow(userId) {
+  await ensure();
+  const { rows } = await db.query('SELECT user_id, employee_id, name, source, linked_at FROM hr_links WHERE user_id = $1', [String(userId)]);
+  return rows[0] || null;
+}
+
+/**
+ * The company key + this person's OWN employee. Linked by an admin, or matched once by their exact work e-mail in the
+ * company directory (never by name — two people can share one). → null (no company key) | { company, linked, creds? }
+ */
+async function companyContext(userId, { link = true } = {}) {
+  const cc = await company.creds().catch(() => null);
+  if (!cc?.api_key || !cc?.subdomain) return null;
+  let l = await linkRow(userId);
+  if (!l && link) {
+    const { rows } = await db.query('SELECT email FROM users WHERE id::text = $1 AND deleted_at IS NULL', [String(userId)]);
+    const email = String(rows[0]?.email || '').trim().toLowerCase();
+    if (email) {
+      const emps = await require('./team').directory(cc).catch(() => []);
+      const e = emps.find(x => x.email && String(x.email).trim().toLowerCase() === email);
+      if (e) {
+        const ins = await db.query(`INSERT INTO hr_links (user_id, employee_id, name, source) VALUES ($1,$2,$3,'email')
+          ON CONFLICT DO NOTHING RETURNING user_id, employee_id, name, source, linked_at`, [String(userId), String(e.id), e.name || null]);
+        l = ins.rows[0] || await linkRow(userId);
+        if (ins.rows[0]) {
+          forget(userId);
+          try { require('../invites').milestone(userId, 'bamboo'); } catch { /* fine */ }
+        }
+      }
+    }
+  }
+  if (!l) return { company: cc, linked: false };
+  return { company: cc, linked: true, creds: { subdomain: cc.subdomain, api_key: cc.api_key, employee_id: String(l.employee_id), name: l.name || null, mode: 'company', link: l } };
+}
+
+/** An admin links / unlinks a CP user to a BambooHR employee (Team HR) — for e-mails that don't match. */
+async function setLink(userId, employeeId, by) {
+  await ensure();
+  if (!employeeId) { await db.query('DELETE FROM hr_links WHERE user_id = $1', [String(userId)]); forget(userId); return { linked: false }; }
+  if (!/^\d{1,12}$/.test(String(employeeId))) throw bad('That isn’t a BambooHR employee number', 400);
+  await db.query('DELETE FROM hr_links WHERE employee_id = $1 AND user_id <> $2', [String(employeeId), String(userId)]);
+  await db.query(`INSERT INTO hr_links (user_id, employee_id, source, linked_by) VALUES ($1,$2,'admin',$3)
+    ON CONFLICT (user_id) DO UPDATE SET employee_id = EXCLUDED.employee_id, source = 'admin', linked_by = EXCLUDED.linked_by, linked_at = NOW()`,
+  [String(userId), String(employeeId), by || null]);
+  forget(userId);
+  return { linked: true, employee_id: String(employeeId) };
+}
+
+/**
+ * The person's creds: their own key (personal mode) or the company key as their own employee (company mode).
+ * Throws 409 not_connected (nothing set up) / not_in_bamboo (company key, but their e-mail isn't in BambooHR).
+ */
 async function credsFor(userId) {
   const r = await row(userId);
-  if (!r) throw bad('You haven’t connected your BambooHR yet', 409, 'not_connected');
-  let api_key;
-  try { api_key = unseal(r.key_sealed); } catch { throw bad('Your BambooHR connection needs to be set up again — connect it once more', 409, 'not_connected'); }
-  return { subdomain: r.subdomain, api_key, employee_id: r.employee_id, name: r.name, row: r };
+  if (r) {
+    let api_key;
+    try { api_key = unseal(r.key_sealed); } catch { throw bad('Your BambooHR connection needs to be set up again — connect it once more', 409, 'not_connected'); }
+    return { subdomain: r.subdomain, api_key, employee_id: r.employee_id, name: r.name, row: r, mode: 'personal' };
+  }
+  const cc = await companyContext(userId);
+  if (cc?.linked) return cc.creds;
+  if (cc) throw bad('We couldn’t find you in BambooHR by your work e-mail — once HR adds you with it, CP picks you up by itself', 409, 'not_in_bamboo');
+  throw bad('You haven’t connected your BambooHR yet', 409, 'not_connected');
 }
+const NOT_SET = new Set(['not_connected', 'not_in_bamboo']);
+const useBamboo = (c, what) => Object.assign(bad(`${what} in BambooHR — the button opens it for you`, 409, 'use_bamboo'), { links: bambooLinks(c.subdomain, c.employee_id) });
 
 const okNoted = new Map();
 function noteOk(userId) {
@@ -232,8 +312,19 @@ function noteError(userId, err) {
 /** What the browser may know about the connection. Never the key. */
 async function status(userId) {
   const r = await row(userId);
-  if (!r) return { connected: false, company_subdomain: await companySubdomain(), expected_day_hours: EXPECTED_DAY_HOURS };
+  if (!r) {
+    const cc = await companyContext(userId).catch(() => null);
+    if (cc?.linked) {
+      return {
+        connected: true, mode: 'company', name: cc.creds.name, employee_id: cc.creds.employee_id, subdomain: cc.company.subdomain,
+        linked_at: cc.creds.link?.linked_at || null, links: bambooLinks(cc.company.subdomain, cc.creds.employee_id),
+        needs_reconnect: false, expected_day_hours: EXPECTED_DAY_HOURS,
+      };
+    }
+    return { connected: false, mode: cc ? 'company' : 'personal', unmatched: !!cc, company_subdomain: cc?.company?.subdomain || await companySubdomain(), expected_day_hours: EXPECTED_DAY_HOURS };
+  }
   return {
+    mode: 'personal', links: bambooLinks(r.subdomain, r.employee_id),
     connected: true, name: r.name || null, email: r.email || null, employee_id: r.employee_id || null, subdomain: r.subdomain,
     connected_at: r.connected_at || null, last_ok_at: r.last_ok_at || null, last_error: r.last_error || null,
     needs_reconnect: !!r.last_error, expected_day_hours: EXPECTED_DAY_HOURS,
@@ -241,13 +332,17 @@ async function status(userId) {
 }
 
 async function fetchProfile(creds) {
+  // Company mode: THIS person's record — /employees/0 would be the key's owner
+  const path = creds.mode === 'company' ? `/employees/${encodeURIComponent(String(creds.employee_id))}` : '/employees/0';
   try {
-    return await call(creds, 'GET', '/employees/0', { query: { fields: PROFILE_FIELDS } });
+    return await call(creds, 'GET', path, { query: { fields: PROFILE_FIELDS } });
   } catch (e) {
     if (e.bambooStatus !== 400) throw e;
-    return call(creds, 'GET', '/employees/0', { query: { fields: PROFILE_FIELDS_SAFE } });
+    return call(creds, 'GET', path, { query: { fields: PROFILE_FIELDS_SAFE } });
   }
 }
+/** A row belongs to this person: company mode needs the employee id on it; personal mode trusts a row without one. */
+const mine = (c, rowEmployeeId) => (rowEmployeeId ? String(rowEmployeeId) === String(c.employee_id) : c.mode !== 'company');
 
 /** Paste a personal key (BambooHR → your name, lower left → API Keys → Add new key). */
 async function connect(userId, apiKey, subdomainInput) {
@@ -301,7 +396,7 @@ async function entriesFor(c, userId, from, to, { force = false } = {}) {
   const raw = await memo(`hr:${userId}|ts:${from}:${to}`, READ_TTL, () => call(c, 'GET', '/time_tracking/timesheet_entries', {
     query: { start: from, end: to, employeeIds: c.employee_id }, messages: TT_MSG,
   }), { force });
-  return (Array.isArray(raw) ? raw : []).map(normEntry).filter(e => e && (!e.employee_id || e.employee_id === String(c.employee_id)));
+  return (Array.isArray(raw) ? raw : []).map(normEntry).filter(e => e && mine(c, e.employee_id));
 }
 
 /** Clock state + this week's hours from timesheet entries. */
@@ -339,19 +434,20 @@ function clockFrom(entries, { today, weekStart, nowMs, off = [] }) {
 }
 
 /** Light clock state for the header pill (one call, cached). */
-async function clockState(userId) {
+async function clockState(userId, { force = false } = {}) {
   let c;
-  try { c = await credsFor(userId); } catch (e) { if (e.code === 'not_connected') return { connected: false }; throw e; }
+  try { c = await credsFor(userId); } catch (e) { if (NOT_SET.has(e.code)) return { connected: false, unmatched: e.code === 'not_in_bamboo' }; throw e; }
   const nowMs = Date.now();
   const today = W.localDate(nowMs);
+  const extra = { mode: c.mode, links: bambooLinks(c.subdomain, c.employee_id) };
   try {
-    const entries = await entriesFor(c, userId, W.addDays(today, -1), today);
+    const entries = await entriesFor(c, userId, W.addDays(today, -1), today, { force });
     noteOk(userId);
     const cl = clockFrom(entries, { today, weekStart: W.sundayOf(nowMs), nowMs });
-    return { connected: true, open: cl.open, since: cl.since, open_from_earlier: cl.open_from_earlier, open_date: cl.open_date, today_hours: cl.today_hours, today_closed_hours: cl.today_closed_hours, generated_at: new Date(nowMs).toISOString() };
+    return { connected: true, ...extra, open: cl.open, since: cl.since, open_from_earlier: cl.open_from_earlier, open_date: cl.open_date, today_hours: cl.today_hours, today_closed_hours: cl.today_closed_hours, generated_at: new Date(nowMs).toISOString() };
   } catch (e) {
     noteError(userId, e);
-    return { connected: true, error: e.message, code: e.code || null, needs_reconnect: e.bambooStatus === 401 };
+    return { connected: true, ...extra, error: e.message, code: e.code || null, needs_reconnect: c.mode !== 'company' && e.bambooStatus === 401 };
   }
 }
 
@@ -363,6 +459,7 @@ async function myRequests(c, userId, today, { force = false } = {}) {
   const start = W.addDays(today, -180);
   const end = W.addDays(today, 365);
   const raw = await memo(`hr:${userId}|req`, READ_TTL, async () => {
+    if (c.mode === 'company') return call(c, 'GET', '/time_off/requests', { query: { employeeId: c.employee_id, start, end } });   // never "myRequests" — that's the key's owner
     try {
       return await call(c, 'GET', '/time_off/requests', { query: { action: 'myRequests', start, end } });
     } catch (e) {
@@ -372,7 +469,7 @@ async function myRequests(c, userId, today, { force = false } = {}) {
   }, { force });
   const order = { requested: 0, approved: 1, denied: 2, canceled: 3, superceded: 4 };
   return (Array.isArray(raw) ? raw : []).map(normRequest)
-    .filter(r => !r.employee_id || r.employee_id === String(c.employee_id))
+    .filter(r => mine(c, r.employee_id))
     .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || String(b.start).localeCompare(String(a.start)))
     .slice(0, 40);
 }
@@ -397,7 +494,7 @@ const settledError = (r) => (r.status === 'rejected' ? (r.reason?.message || 'Co
 /** Everything My HR shows, in one go. Each part loads on its own — one failing doesn't hide the rest. */
 async function me(userId, { force = false } = {}) {
   let c;
-  try { c = await credsFor(userId); } catch (e) { if (e.code === 'not_connected') return status(userId); throw e; }
+  try { c = await credsFor(userId); } catch (e) { if (NOT_SET.has(e.code)) return status(userId); throw e; }
   if (force) forget(userId);
   const nowMs = Date.now();
   const today = W.localDate(nowMs);
@@ -415,7 +512,7 @@ async function me(userId, { force = false } = {}) {
   ]);
 
   const base = await status(userId);
-  if (profileR.status === 'rejected' && profileR.reason?.bambooStatus === 401) {
+  if (c.mode !== 'company' && profileR.status === 'rejected' && profileR.reason?.bambooStatus === 401) {
     noteError(userId, profileR.reason);
     return { ...base, needs_reconnect: true, error: 'BambooHR no longer accepts your key (it may have been deleted). Make a new key and connect again.' };
   }
@@ -467,6 +564,7 @@ async function afterWrite(userId) {
 /** Clock in now (Israel time). */
 async function clockIn(userId, { note } = {}) {
   const c = await credsFor(userId);
+  if (c.mode === 'company') throw useBamboo(c, 'Clock in');
   const n = String(note || '').trim().slice(0, 200);
   const messages = { 409: 'You’re already clocked in.', 412: TT_MSG[412] };
   let entry;
@@ -486,6 +584,7 @@ async function clockIn(userId, { note } = {}) {
 /** Clock out now — or, for an entry left open on an earlier day, at the time they finished ({ date, end: "HH:MM" }). */
 async function clockOut(userId, { date, end } = {}) {
   const c = await credsFor(userId);
+  if (c.mode === 'company') throw useBamboo(c, 'Clock out');
   const today = W.localDate(Date.now());
   const body = { timezone: TZ };
   if (date != null && date !== '') {
@@ -514,6 +613,7 @@ async function clockOut(userId, { date, end } = {}) {
 /** Ask for time off. { type_id, start, end, amount?, note?, half_day? } */
 async function requestTimeOff(userId, input = {}) {
   const c = await credsFor(userId);
+  if (c.mode === 'company') throw useBamboo(c, 'Ask for time off');
   const typeId = String(input.type_id ?? '').trim();
   if (!/^\d+$/.test(typeId)) throw bad('Pick the kind of time off', 400);
   const start = String(input.start || '').trim();
@@ -565,6 +665,7 @@ async function cancelTimeOff(userId, requestId) {
   const id = String(requestId || '');
   if (!/^\d+$/.test(id)) throw bad('Unknown request', 400);
   const c = await credsFor(userId);
+  if (c.mode === 'company') throw useBamboo(c, 'Cancel time off');
   const today = W.localDate(Date.now());
   const mine = await myRequests(c, userId, today, { force: true });
   const r = mine.find(x => x.id === id);
@@ -588,7 +689,7 @@ async function cancelTimeOff(userId, requestId) {
  */
 async function monthFor(userId, month) {
   let c;
-  try { c = await credsFor(userId); } catch (e) { if (e.code === 'not_connected') return { connected: false }; throw e; }
+  try { c = await credsFor(userId); } catch (e) { if (NOT_SET.has(e.code)) return { connected: false }; throw e; }
   const nowMs = Date.now();
   const today = W.localDate(nowMs);
   const m = /^\d{4}-\d{2}$/.test(String(month || '')) ? month : today.slice(0, 7);
@@ -621,7 +722,7 @@ async function monthFor(userId, month) {
 
 module.exports = {
   EXPECTED_DAY_HOURS, ensure, connect, disconnect, status, me, clockState, clockIn, clockOut, requestTimeOff, cancelTimeOff,
-  credsFor, connectedRows, forget, noteError, monthFor, entriesFor, whosOutFor, normBalances,
+  credsFor, connectedRows, forget, noteError, monthFor, entriesFor, whosOutFor, normBalances, companyContext, setLink, linkRow, bambooLinks, mine,
   // pure (tested)
   cleanKey, cleanSubdomain, anniversary, normProfile, normEntry, entryHours, dayTotals, offOn, planDays, normRequest, clockFrom, isYmd,
 };

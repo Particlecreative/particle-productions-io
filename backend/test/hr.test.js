@@ -13,6 +13,7 @@ require.cache[dbPath] = {
   exports: {
     query: async (sql, params = []) => {
       if (/^\s*(CREATE|ALTER)/i.test(sql)) return { rows: [] };
+      if (/hr_links/.test(sql) && !/CREATE TABLE/.test(sql)) return { rows: [], rowCount: 0 };   // company-mode links (30 Nov 2026) — none here
       if (/INSERT INTO user_bamboohr/.test(sql)) {
         const [user_id, subdomain, key_sealed, employee_id, name, email] = params;
         state.hr.set(user_id, { user_id, subdomain, key_sealed, employee_id, name, email, connected_at: '2026-11-25T08:00:00Z', last_ok_at: null, last_error: null });
