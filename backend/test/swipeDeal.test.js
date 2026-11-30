@@ -79,3 +79,12 @@ test('image prompts always carry the no-text rules', () => {
   const p = fullPrompt('A man in a sunlit bathroom, morning');
   assert.match(p, /sunlit bathroom/); assert.match(p, /No text/); assert.match(p, /no logos/);
 });
+
+test('Monday file types come with a dot (".jpg") — references are still found', () => {
+  const { isImage } = require('../src/lib/swipe/tickets');
+  assert.equal(isImage({ file_extension: '.jpg', name: 'f8798099.jpg' }), true);
+  assert.equal(isImage({ file_extension: 'PNG' }), true);
+  assert.equal(isImage({ file_extension: '', name: 'Primal Viking.webp' }), true);
+  assert.equal(isImage({ file_extension: '.pdf', name: 'brief.pdf' }), false);
+  assert.equal(isImage({ file_extension: '.mp4' }), false);
+});

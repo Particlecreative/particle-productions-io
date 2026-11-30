@@ -221,11 +221,40 @@ async function ticket(itemId) {
   const up = await monday.mondayQuery(`query ($ids: [ID!]) { items(ids: $ids) { updates(limit: 50) { id text_body created_at creator { id name } } assets { id name public_url file_extension } } }`, { ids: [String(itemId)] }).catch(() => null);
   const updates = up?.items?.[0]?.updates || [];
   const first = [...updates].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0] || null;
-  const assets = (up?.items?.[0]?.assets || []).filter(a => /^(png|jpe?g|webp|gif)$/i.test(a.file_extension || '')).slice(0, 8).map(a => ({ id: a.id, name: a.name, url: a.public_url }));
+  const assets = (up?.items?.[0]?.assets || []).filter(a => isImage(a)).slice(0, 8).map(a => ({ id: String(a.id), name: a.name, url: a.public_url }));
   const dest = await destination(t, { cfg, withMap: true });
   const evidence = { match: await archetypeMatch(dest, t).catch(() => null) };
   const { rows: runs } = await db.query('SELECT id, mode, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
   return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, destination: dest, evidence, runs, mode: cfg.mode };
+}
+
+/** Monday writes file_extension with a dot (".jpg") — the name is the fallback. (pure) */
+function isImage(a) {
+  const ext = String(a?.file_extension || '').replace(/^\./, '').toLowerCase() || (String(a?.name || '').match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
+  return /^(png|jpe?g|webp|gif)$/.test(ext);
+}
+
+/**
+ * The ticket's reference images as base64 for Claude / Higgsfield (fresh public URLs — they expire after about an hour).
+ * Big files are skipped (Claude takes images up to ~5 MB). → [{ name, mimeType, base64 }]
+ */
+async function referenceImages(refs = [], { max = 3 } = {}) {
+  const ids = refs.map(r => r.id).filter(Boolean).slice(0, max);
+  if (!ids.length) return [];
+  const fresh = await monday.assetsByIds(ids).catch(() => []);
+  const out = [];
+  for (const a of fresh.filter(isImage)) {
+    try {
+      const r = await fetch(a.public_url, { signal: AbortSignal.timeout(30000) });
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 3.6 * 1024 * 1024) continue;
+      const ext = String(a.file_extension || '').replace(/^\./, '').toLowerCase();
+      const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+      out.push({ name: a.name, mimeType, base64: buf.toString('base64') });
+    } catch { /* a reference that can't be read is skipped */ }
+  }
+  return out;
 }
 
 /** The 2026 archetype the ticket reads as, with a real past section of that kind (same page first). */
@@ -256,4 +285,4 @@ async function clearOverride(itemId) {
   await db.query(`DELETE FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin'`, [String(itemId)]);
 }
 
-module.exports = { WANT, columns, shape, queue, itemIdFrom, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };
+module.exports = { WANT, columns, shape, queue, itemIdFrom, isImage, referenceImages, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };

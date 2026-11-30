@@ -27,7 +27,12 @@ async function generateFor(runId, conceptId, prompt, { by = null } = {}) {
   if (!c) throw Object.assign(new Error('That variation isn’t in this run'), { status: 404, noRetry: true });
   const scene = String(prompt || c.card.image_prompt || c.card.headline).trim();
   const higgsfield = require('../higgsfield');
-  const img = await higgsfield.generateImage(fullPrompt(scene), [], { aspect: '9:16', context: `Swipe — ${c.card.name}` });
+  let refs = [];
+  if (c.card.use_reference) {
+    const { rows: [r] } = await db.query('SELECT ticket FROM swipe_runs WHERE id = $1', [runId]);
+    refs = await require('./tickets').referenceImages(r?.ticket?.references || [], { max: 2 }).catch(() => []);
+  }
+  const img = await higgsfield.generateImage(fullPrompt(scene) + (refs.length ? '\nFollow the attached reference for composition and mood only — do not copy its text, logos or product.' : ''), refs, { aspect: '9:16', context: `Swipe — ${c.card.name}` });
   const { rows: [saved] } = await db.query('INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
     [runId, conceptId, scene, img.mimeType || 'image/jpeg', img.buffer, by]);
   const card = { ...c.card, image_prompt: scene, image_id: saved.id, image_at: new Date().toISOString() };
