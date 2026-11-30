@@ -1,0 +1,143 @@
+// SWIPE 🃏 — local preview data. Every ticket, person and section here is made up; pages are laid out like the real
+// MEDIA files (a month header, then a row of sections 500 px apart) so the mini-map and placement look true.
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+const state = {
+  mode: 'rehearsal',
+  access: 'admin',
+  switch_log: [{ id: 1, from_mode: null, to_mode: 'rehearsal', admin_name: 'Install', reason: 'default on install', at: '2026-11-30T08:00:00Z' }],
+  overrides: {},
+  crawling: false,
+  version: 7,
+};
+
+const row = (y, specs) => {
+  let x = 0;
+  return specs.map(([id, name, w]) => { const n = { id, type: 'SECTION', name, x, y, w, h: 3100 }; x += w + 500; return n; });
+};
+const PAGES = {
+  '1:6': { label: 'Face Cream', group: '🧴 Single Products', nodes: [
+    { id: '1:900', type: 'FRAME', name: '10', x: 0, y: 0, w: 30000, h: 572, band: true },
+    ...row(1072, [['1:901', 'Face Cream | Meta | Morning Mirror Moment | ALEX', 4000], ['1:950', 'Face Cream | Meta | Comparison Grid | SAM', 2700], ['1:977', 'Face Cream | Meta | Before & After Slogan | Rae', 5300]]),
+    { id: '2:100', type: 'FRAME', name: '11', x: 0, y: 4672, w: 30000, h: 572, band: true },
+    ...row(5744, [['2:120', 'Face Cream | Meta | Review Bubbles Hero | ALEX', 4000], ['2:188', 'Face Cream | Meta | Quote Card Dark | SAM', 2700], ['2:240', 'Face Cream | Meta | Bold Claim Slogan | ALEX', 4000], ['2:301', 'Face Cream | Meta | Annotated Face Zones | Rae', 2700]]),
+  ] },
+  '1:7': { label: 'Neck Cream', group: '🧴 Single Products', nodes: [
+    { id: '3:1', type: 'FRAME', name: '11', x: 0, y: 0, w: 30000, h: 572, band: true },
+    ...row(1072, [['3:10', 'Neck Cream | Meta | Tech Neck Chart | SAM', 4000], ['3:44', 'Neck Cream | Meta | Model + Slogan | ALEX', 2700]]),
+  ] },
+  '9:1': { label: 'BFCM SALE', group: null, nodes: [
+    { id: '9:2', type: 'FRAME', name: '11', x: 0, y: 0, w: 30000, h: 572, band: true },
+    ...row(1072, [['9:20', 'Neck Cream | Black Friday 2026 | Meta | Extra 25 | ALEX', 4000], ['9:31', 'Gravité | Black Friday 2026 | Meta | Sale Hero Gold | SAM', 4000], ['9:47', 'Face Cream | Black Friday 2026 | Meta | Receipt Offer | Rae', 2700]]),
+  ] },
+};
+const FILES = [
+  { file_key: 'FAKEPRODUCTS0000000000', name: 'MEDIA-Products-2026', role: 'products', year: 2026, pages: [
+    { page_id: '1:6', label: 'Face Cream', group: '🧴 Single Products', sections: 7 },
+    { page_id: '1:7', label: 'Neck Cream', group: '🧴 Single Products', sections: 2 },
+    { page_id: '242:48', label: 'Gravité', group: '🧴 Single Products', sections: 31 },
+    { page_id: '1:23', label: 'NeoRoot', group: '🧴 Single Products', sections: 22 },
+    { page_id: '7353:1285', label: 'Multiple Products', group: '📦 Bundles', sections: 9 },
+  ] },
+  { file_key: 'FAKEHOLIDAYS0000000000', name: 'MEDIA-Holidays-2026', role: 'holidays', year: 2026, pages: [
+    { page_id: '9:1', label: 'BFCM SALE', group: null, sections: 3 },
+    { page_id: '9:5', label: 'Easter', group: null, sections: 12 },
+  ] },
+];
+
+const SIZES = ['1200x1200', '1080x1350', '900x1600'];
+function layout(variants) {
+  const frames = []; let y = 100;
+  for (const s of SIZES) { const [w, h] = s.split('x').map(Number); for (let v = 0; v < variants; v++) frames.push({ size: s, w, h, v: v + 1, x: 100 + v * 1300, y }); y += h + 100; }
+  return { width: 100 + 1300 * variants, height: y - 100 + 100, frames };
+}
+const TICKETS = [
+  { id: '19000000001', name: 'Face Cream | Meta | Claude | Crow’s Feet Funnel Static', products: ['Face Cream'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['11'], names: ['Alex Rivers'] }, requested_by: ['Jordan Lee'], versions: 3, status: 'Ready for Assignment', deadline: '2026-12-04', page: '1:6', file: 0, confidence: 0.98, rule: 5, reason: 'Product “Face Cream” → alias', concept: 'Crow’s Feet Funnel', creator: 'ALEX', arch: ['before_after', 'Before & after'],
+    supporting: 'V1: Most face creams do nothing.\nV2: Your crow’s feet called. They’re leaving.\nV3: 8 minutes a day. 30 days. Look.', briefText: 'Static for Meta, 3 copy versions. Use the before & after split from the reference, warm light, product bottom right. Sizes 1x1, 4x5, 9x16.' },
+  { id: '19000000002', name: 'Neck Cream | Black Friday 2026 | Meta | Extra 25', products: ['Neck Cream'], campaigns: ['Black Friday 2026'], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: [], names: [] }, requested_by: ['Jordan Lee'], versions: 2, status: 'Ready for Assignment', deadline: '2026-12-01', page: '9:1', file: 1, confidence: 0.96, rule: 2, reason: 'Sale / holiday: “Black Friday 2026”', concept: 'Extra 25', creator: 'SWIPE', campaign: 'Black Friday 2026', arch: ['sale_hero', 'Sale hero'],
+    supporting: 'V1: Extra 25% off — today only\nV2: The neck cream everyone’s gifting. Extra 25% off.', briefText: 'BFCM sale static, gold accents, extra 25% off on top of the bundle price.' },
+  { id: '19000000003', name: 'Recovery Gel | Meta | Gym Bag Hero', products: ['Recovery Gel'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['12'], names: ['Rae Morgan'] }, requested_by: ['Sam Cole'], versions: 4, status: 'Pending', deadline: null, page: null, file: 0, confidence: 0, rule: 6, reason: 'No page for “Recovery Gel” in MEDIA-Products-2026', concept: 'Gym Bag Hero', creator: 'Rae',
+    supporting: '', briefText: 'Product hero in a gym bag, 4 hooks.' },
+  { id: '19000000004', name: 'Neck Cream | Meta | Upspring | Tech Neck Chart V2', products: ['Neck Cream'], campaigns: [], holiday: null, platform: 'Meta', brand: 'Particle', designer: { ids: ['13'], names: ['Sam Cole'] }, requested_by: ['Jordan Lee'], versions: 1, status: 'Working', deadline: '2026-12-09', page: '1:7', file: 0, confidence: 0.97, rule: 5, reason: 'Product “Neck Cream” → page name', concept: 'Tech Neck Chart', creator: 'SAM',
+    supporting: 'Your phone weighs 60 lbs to your neck.', briefText: 'Chart static, one version.' },
+];
+
+function nextSlot(nodes, w, h) {
+  const sections = nodes.filter(n => n.type === 'SECTION');
+  const bands = nodes.filter(n => n.band).sort((a, b) => a.y - b.y);
+  const last = bands[bands.length - 1];
+  const row = sections.filter(s => !last || s.y >= last.y + last.h);
+  const right = row.length ? Math.max(...row.map(s => s.x + s.w)) : 0;
+  return { x: row.length ? right + 500 : 0, y: row.length ? Math.min(...row.map(s => s.y)) : (last ? last.y + last.h + 500 : 0), w, h, reason: last ? `after the newest section under month header “${last.name}”` : 'after the newest section on the page', gap: 500 };
+}
+
+function destination(t, withMap) {
+  const variants = t.versions || 1;
+  const lay = layout(variants);
+  const ov = state.overrides[t.id];
+  const pageId = ov?.page_id || t.page;
+  const f = ov ? FILES.find(x => x.file_key === ov.file_key) : FILES[t.file];
+  const route = pageId
+    ? { rule: ov ? 'override' : t.rule, file_key: f.file_key, file_name: f.name, page_id: pageId, page_label: f.pages.find(p => p.page_id === pageId)?.label || PAGES[pageId]?.label, confidence: ov ? 1 : t.confidence, reason: ov ? 'Picked by Tomer Demo' : t.reason, inbox: false }
+    : { rule: 6, file_key: f.file_key, file_name: f.name, page_id: null, page_label: null, confidence: 0, reason: t.reason, inbox: true };
+  const base = { route, concept: t.concept, variants, variants_from: t.versions ? 'Versions column' : 'default (no Versions)', sizes: SIZES, layout: { width: lay.width, height: lay.height }, model_version: state.version };
+  if (route.inbox) return base;
+  const pg = PAGES[pageId] || { label: route.page_label, group: null, nodes: [] };
+  const slot = ov?.slot ? { ...ov.slot, w: lay.width, h: lay.height, reason: 'Placed by Tomer Demo' } : nextSlot(pg.nodes, lay.width, lay.height);
+  const parts = { product: t.campaign ? t.products[0] : pg.label, campaign: t.campaign || null, channel: 'Meta', concept: t.concept, creator: t.creator };
+  const section = [parts.product, parts.campaign, parts.channel, parts.concept, parts.creator].filter(Boolean).join(' | ');
+  return {
+    ...base, slot, parts, section_name: section,
+    frames: lay.frames.map(fr => ({ ...fr, name: `${section} ${fr.w}x${fr.h} V${fr.v}` })),
+    figma_url: '#', page: withMap ? { label: pg.label, group: pg.group, nodes: pg.nodes, grid: { padding: 100, pitch: 1300, gap: 500 } } : { label: pg.label, group: pg.group }, rebuild: false,
+  };
+}
+const listRow = (t) => ({ id: t.id, name: t.name, url: '#', status: t.status, requested_by: t.requested_by, products: t.products, campaigns: t.campaigns, platform: t.platform, brand: t.brand, designer: t.designer, versions: t.versions, deadline: t.deadline, created_at: '2026-11-29T10:00:00Z', destination: destination(t, false) });
+
+const ARCH = [['comparison', 'Comparison', 41], ['social_proof', 'Social proof', 37], ['before_after', 'Before & after', 29], ['bold', 'Bold statement', 26], ['model_slogan', 'Model + slogan', 22], ['sale_hero', 'Sale hero', 19], ['quote', 'Quote card', 14], ['text_led', 'Text-led', 12], ['annotated', 'Annotated face', 9], ['chart', 'Chart', 7], ['receipt', 'Receipt offer', 5], ['partner', 'Partner proof', 4], ['amazon', 'Amazon badge', 3]];
+
+export async function fixtureCall(path, { method = 'GET', body } = {}) {
+  const [p] = path.split('?');
+  const qs = new URLSearchParams(path.split('?')[1] || '');
+  if (p === '/overview') return {
+    mode: state.mode, access: state.access, admin: true, test_file_key: 'FAKETESTFILE0000000000',
+    structure: { version: state.version, crawled_at: '2026-11-30T03:02:00Z', files: FILES.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, pages: f.pages.length, sections: f.pages.reduce((n, x) => n + x.sections, 0) })), crawling: state.crawling ? 'running' : null },
+    runs: { n: 0, active: 0 },
+    connections: { figma: { connected: true, account: 'captain', write: 'plugin', note: 'Reading with the Captain’s Figma account until Swipe has its own' }, monday: { connected: true, mode: 'read only in Rehearsal' }, claude: { connected: true }, higgsfield: { connected: true }, upspring: { connected: true }, afterlife: { connected: true } },
+  };
+  if (p === '/tickets') return { items: TICKETS.map(listRow), fallback: true, statuses: ['Ready for Assignment', 'Pending', 'Working'], missing_trigger: ['Ready for Swipe'], model_version: state.version };
+  const tm = p.match(/^\/tickets\/(\d+)(\/destination)?$/);
+  if (tm) {
+    const t = TICKETS.find(x => x.id === tm[1]);
+    if (!t) throw Object.assign(new Error('That ticket isn’t on the Design board'), { status: 404 });
+    if (tm[2] && method === 'PUT') state.overrides[t.id] = body;
+    if (tm[2] && method === 'DELETE') delete state.overrides[t.id];
+    return { ...listRow(t), sizes: ['1x1', '4x5', '9x16'], other_sizes: null, supporting: t.supporting, concept: '', brief: { text: t.briefText, by: t.requested_by[0], at: '2026-11-29T10:00:00Z' }, references: [], destination: destination(t, true), evidence: { match: t.arch ? { key: t.arch[0], name: t.arch[1], example: { page: 'Face Cream', name: `Face Cream | Meta | ${t.arch[1]} Slogan | Rae` }, seen: 29 } : null }, runs: [], mode: state.mode };
+  }
+  if (p === '/library') return { version: state.version, sections: 412, unclassified: 184, archetypes: ARCH.map(([key, name, count]) => ({ key, name, count, share: count / 412, status: 'learning', win_rate: null, examples: [1, 2, 3].map(i => ({ file_key: FILES[0].file_key, file: 'MEDIA-Products-2026', page: 'Face Cream', page_id: '1:6', id: `${key}:${i}`, name: `Face Cream | Meta | ${name} ${i} | ALEX`, concept: `${name} ${i}` })) })) };
+  if (p === '/thumbs') return { thumbs: Object.fromEntries((qs.get('ids') || '').split(',').map(id => [id, null])) };
+  if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_fallback_statuses: ['Ready for Assignment', 'Pending', 'Working'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };
+  if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; return fixtureCall('/settings'); }
+  if (p === '/mode' || p === '/kill') {
+    const to = p === '/kill' ? 'rehearsal' : body.to;
+    if (to === 'on_air' && String(body?.confirm || '').trim().toUpperCase() !== 'ON AIR') throw Object.assign(new Error('Type ON AIR to switch to live'), { status: 400 });
+    if (state.mode !== to) state.switch_log.unshift({ id: Date.now(), from_mode: state.mode, to_mode: to, admin_name: 'Tomer Demo', reason: p === '/kill' ? 'kill switch' : null, at: new Date().toISOString() });
+    state.mode = to;
+    return { settings: (await fixtureCall('/settings')).settings, switch_log: state.switch_log };
+  }
+  if (p === '/structure') return {
+    version: state.version, crawl: { version: state.version, finished_at: '2026-11-30T03:02:00Z', diff: { added: [{ label: 'Recovery Gel', group: '🧴 Single Products' }, { label: 'VARROS 2', group: '🧴 Single Products' }], removed: [], renamed: [], sections: [{ label: 'Face Cream', from: 5, to: 7 }], tables: { aliases: 3, creators: 1 } } },
+    files: FILES.map(f => ({ ...f, pages: f.pages.map(x => ({ ...x, grid: { padding: 100, pitch: 1300, rows: ['1200x1200', '900x1600'], section_h: 3100, gap: 500, header_gap: 500 }, grammar: { channel_case: 'title', frame_creator: true, sep: ' ', v_pad: 1 } })) })),
+    crawls: [{ version: 7, status: 'done', started_by: 'nightly', started_at: '2026-11-30T03:00:00Z', finished_at: '2026-11-30T03:02:00Z' }, { version: 6, status: 'done', started_by: 'nightly', started_at: '2026-11-29T03:00:00Z', finished_at: '2026-11-29T03:02:10Z' }],
+    unparsed: [{ file: 'MEDIA-Products-2026', page: 'Face Cream', id: '5:1', name: 'Untitled section' }, { file: 'MEDIA-Products-2026', page: 'G Wash', id: '5:2', name: 'Article sponsor' }],
+  };
+  if (p === '/crawl') { state.crawling = true; setTimeout(() => { state.crawling = false; state.version += 1; }, 4000); return { job_id: 1, queued: true, note: 'Crawling the MEDIA files (read-only) — a minute or two' }; }
+  if (p === '/aliases') return { aliases: [{ alias: 'Gravite', canonical: 'Gravité', source: 'learned', locked: false }, { alias: 'Sunscreen', canonical: 'Invisible Sunscreen™', source: 'admin', locked: true }, { alias: 'Face Cream', canonical: 'Face Cream', source: 'monday', locked: false }] };
+  if (p === '/creators') return { creators: [{ figma_name: 'ALEX', person_name: 'Alex Rivers', seen: 61, locked: false }, { figma_name: 'SAM', person_name: 'Sam Cole', seen: 44, locked: false }, { figma_name: 'Rae', person_name: 'Rae Morgan', seen: 18, locked: true }] };
+  if (p === '/rules') return { rules: [] };
+  if (p === '/runs') return { runs: [] };
+  if (p === '/jobs') return { jobs: [] };
+  if (p === '/files') return { files: FILES };
+  await sleep(10);
+  return {};
+}

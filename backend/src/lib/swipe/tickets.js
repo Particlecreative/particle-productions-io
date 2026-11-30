@@ -1,0 +1,225 @@
+/**
+ * SWIPE 🃏 — tickets from the Design board (read-only), and where each one would land in Figma.
+ *
+ * Columns are found by title at runtime (Status, Product, Campaign, Holiday Campaign, Platform, Designer, Figma Link,
+ * Supporting Text, Concept, Versions, Sizes, Brands…) — never hardcoded ids. The board has no "Copy V1/V2/V3" columns
+ * (spec §3.5 assumed them): the number of copy variants comes from Versions until the deal reads the copy itself.
+ */
+const db = require('../../db');
+const monday = require('../monday');
+const { ensure } = require('./schema');
+const { getConfig } = require('./config');
+const G = require('./grammar');
+const { routeTicket, pkey } = require('./route');
+const { sectionLayout, nextSlot, rowsFor } = require('./place');
+const structure = require('./structure');
+
+const WANT = {
+  status: ['status', /^status$/i],
+  product: ['dropdown', /^product$/i],
+  campaign: ['dropdown', /^campaign$/i],
+  holiday: ['status', /^holiday campaign$/i],
+  platform: ['status', /^platform$/i],
+  brand: ['status', /^brands?$/i],
+  designer: ['people', /^designer$/i],
+  requested: ['people', /^requested by$/i],
+  figma: ['link', /^figma link$/i],
+  supporting: ['long_text', /^supporting text$/i],
+  concept: ['long_text', /^concept$/i],
+  versions: ['numbers', /^versions?$/i],
+  sizes: ['dropdown', /^sizes$/i],
+  other_sizes: ['text', /^other sizes$/i],
+  deadline: ['date', /^deadline$/i],
+  department: ['status', /^department$/i],
+};
+
+async function columns(boardId) {
+  const meta = await monday.boardMeta(boardId);
+  const cols = {};
+  for (const [key, [type, re]] of Object.entries(WANT)) {
+    const c = Object.values(meta.columns).find(x => re.test(x.title) && (x.type === type || (type === 'status' && x.type === 'color')));
+    if (c) cols[key] = c.id;
+  }
+  return { meta, cols };
+}
+
+const textOf = (item, id) => (id ? item.column_values?.find(v => v.id === id) : null);
+const list = (s) => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+
+/** A Monday item → the fields Swipe reads (pure apart from the column map). */
+function shape(item, cols) {
+  const v = (k) => textOf(item, cols[k]);
+  const t = (k) => G.clean(v(k)?.text || '');
+  const holiday = t('holiday');
+  const persons = (k) => (v(k)?.persons_and_teams || []).filter(p => p.kind === 'person').map(p => String(p.id));
+  const figmaUrl = (() => { const raw = v('figma'); try { return JSON.parse(raw?.value || '{}').url || null; } catch { return raw?.text || null; } })();
+  return {
+    id: String(item.id), name: G.clean(item.name), url: item.url, group: item.group?.title || null, created_at: item.created_at,
+    status: t('status') || null,
+    products: list(t('product')), campaigns: list(t('campaign')), holiday: holiday && !/^(none|-)$/i.test(holiday) ? holiday : null,
+    platform: t('platform') || null, brand: t('brand') || null, department: t('department') || null,
+    designer: { ids: persons('designer'), names: list(t('designer')) },
+    requested_by: list(t('requested')),
+    figma_link: figmaUrl,
+    supporting: v('supporting')?.text || '', concept: v('concept')?.text || '',
+    versions: Number(t('versions')) || null, sizes: list(t('sizes')), other_sizes: t('other_sizes') || null,
+    deadline: t('deadline') || null,
+  };
+}
+
+/** Is a status label on the board (and active)? */
+const hasLabel = (meta, colId, label) => {
+  const m = meta.statusMaps?.[colId];
+  const idx = m?.byLabel?.[String(label).toLowerCase().replace(/\s+/g, ' ').trim()];
+  return idx != null && !m.byIndex?.[idx]?.deactivated ? Number(idx) : null;
+};
+
+async function tables() {
+  await ensure();
+  const [aliases, creators, rules] = await Promise.all([
+    db.query('SELECT * FROM swipe_aliases').then(r => r.rows),
+    db.query('SELECT * FROM swipe_creators ORDER BY seen DESC').then(r => r.rows),
+    db.query('SELECT * FROM swipe_rules ORDER BY pinned DESC, priority, id').then(r => r.rows),
+  ]);
+  return { aliases, creators, rules };
+}
+
+/** The latest correction an admin made for this ticket on the Swipe screen (page pick / slot drag). */
+async function override(itemId) {
+  const { rows } = await db.query(`SELECT * FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin' ORDER BY seen_at DESC LIMIT 1`, [String(itemId)]);
+  return rows[0] || null;
+}
+
+/** The section name parts for a ticket on a page. */
+function sectionParts(ticket, page, { creators, fallback = 'SWIPE', aliases = [] }) {
+  const holidaysPage = page.role === 'holidays';
+  const alias = (n) => aliases.find(a => pkey(a.alias) === pkey(n))?.canonical || n;
+  const products = ticket.products.map(alias);
+  const product = page.role === 'products' && !/multiple products/i.test(page.label) && !holidaysPage ? page.label
+    : products.length > 1 ? products.join(' + ') : (products[0] || page.label);
+  const year = new Date(ticket.created_at || Date.now()).getFullYear();
+  const campaign = holidaysPage
+    ? (ticket.campaigns[0] || (ticket.holiday ? `${ticket.holiday} ${year}` : page.label))
+    : null;
+  const channel = ticket.platform && !/^other$/i.test(ticket.platform) ? ticket.platform : 'Meta';
+  const concept = G.conceptFromTitle(ticket.name, { product: ticket.products[0], campaign: ticket.campaigns[0], channel });
+  const creator = ticket.designer.names[0] ? G.creatorTag(ticket.designer.names[0], creators, fallback) : fallback;
+  return { product, campaign, channel, concept, creator };
+}
+
+/**
+ * Where a ticket lands: route (file + page) → the page as last crawled → section size → next free slot → names.
+ * Uses the stored model only (no Figma calls), so the queue can show it for every row.
+ */
+async function destination(ticket, { cfg, model, tabs, withMap = false } = {}) {
+  cfg = cfg || await getConfig();
+  model = model || await structure.latest();
+  tabs = tabs || await tables();
+  const files = model.files.map(f => ({ file_key: f.file_key, name: f.name, role: f.role, pages: f.pages }));
+  let route = routeTicket(ticket, { files, aliases: tabs.aliases, rules: tabs.rules, min: cfg.confidence_min });
+  const ov = await override(ticket.id);
+  if (ov?.after?.page_id) {
+    const f = files.find(x => x.file_key === ov.after.file_key);
+    const p = f?.pages.find(x => x.page_id === ov.after.page_id);
+    if (p) route = { ...route, rule: 'override', file_key: f.file_key, file_name: f.name, page_id: p.page_id, page_label: p.label, group: p.group, confidence: 1, inbox: false, reason: `Picked by ${ov.by_user || 'an admin'}` };
+  }
+  const variants = Math.max(1, Math.min(ticket.versions || 1, 8));
+  const layout = sectionLayout(variants, cfg.sizes, cfg.grid);
+  const concept = G.conceptFromTitle(ticket.name, { product: ticket.products[0], campaign: ticket.campaigns[0], channel: ticket.platform });
+  const out = { route, concept, variants, variants_from: ticket.versions ? 'Versions column' : 'default (no Versions)', sizes: rowsFor(cfg.sizes), layout: { width: layout.width, height: layout.height }, model_version: model.version };
+  if (!model.version) return { ...out, needs_crawl: true };
+  if (route.inbox || !route.page_id) return out;
+  const pg = await structure.page(route.file_key, route.page_id);
+  if (!pg) return out;
+  const role = files.find(f => f.file_key === route.file_key)?.role;
+  const grid = { padding: pg.grid?.padding ?? cfg.grid.padding, pitch: pg.grid?.pitch ?? cfg.grid.pitch, rowGap: cfg.grid.rowGap };
+  const sized = sectionLayout(variants, cfg.sizes, grid);
+  const { rows: [prev] } = await db.query('SELECT * FROM swipe_placements WHERE monday_item_id = $1 AND mode = $2 AND file_key = $3', [ticket.id, cfg.mode, route.file_key]);
+  const slot = ov?.after?.slot && ov.after.page_id === route.page_id
+    ? { ...ov.after.slot, w: sized.width, h: sized.height, reason: `Placed by ${ov.by_user || 'an admin'}` }
+    : nextSlot(pg.nodes || [], { w: sized.width, h: sized.height }, { existing: prev?.page_id === route.page_id ? prev.bounds : null });
+  const parts = sectionParts(ticket, { ...pg, role }, { creators: tabs.creators, fallback: cfg.creator_fallback, aliases: tabs.aliases });
+  const style = { channelCase: pg.grammar?.channel_case, frameCreator: pg.grammar?.frame_creator, sep: pg.grammar?.sep, vPad: pg.grammar?.v_pad };
+  const section = G.formatSection(parts, style);
+  const frames = sized.frames.map(f => ({ ...f, name: G.formatFrame(parts, f.w, f.h, f.v, style) }));
+  return {
+    ...out, layout: { width: sized.width, height: sized.height }, slot, parts, section_name: section, frames,
+    figma_url: `https://www.figma.com/design/${route.file_key}/?node-id=${encodeURIComponent(route.page_id.replace(':', '-'))}`,
+    page: withMap ? { label: pg.label, group: pg.group, grid: pg.grid, grammar: pg.grammar, nodes: (pg.nodes || []).map(n => ({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, w: n.w, h: n.h, band: n.band })) } : { label: pg.label, group: pg.group },
+    rebuild: !!prev,
+  };
+}
+
+/** The queue: Design items in the trigger status — or, while that status doesn't exist yet, Particle · Meta tickets waiting. */
+async function queue({ limit = 40 } = {}) {
+  const cfg = await getConfig();
+  const { meta, cols } = await columns(cfg.design_board);
+  if (!cols.status) throw new Error('The Design board has no Status column');
+  const trigger = cfg.trigger_statuses.map(l => ({ label: l, idx: hasLabel(meta, cols.status, l) })).filter(x => x.idx != null);
+  const fallback = !trigger.length;
+  const use = fallback ? cfg.queue_fallback_statuses.map(l => ({ label: l, idx: hasLabel(meta, cols.status, l) })).filter(x => x.idx != null) : trigger;
+  if (!use.length) return { items: [], fallback, statuses: [], missing_trigger: cfg.trigger_statuses };
+  const { items } = await monday.fetchAllItems(cfg.design_board, {
+    cols: Object.values(cols),
+    queryParams: { rules: [{ column_id: cols.status, compare_value: use.map(x => x.idx), operator: 'any_of' }], order_by: [{ column_id: '__creation_log__', direction: 'desc' }] },
+    limit: 100, maxPages: 2,
+  });
+  let rows = items.map(i => shape(i, cols));
+  if (fallback) rows = rows.filter(r => (!r.brand || /particle/i.test(r.brand)) && (!r.platform || /meta/i.test(r.platform)));
+  rows = rows.slice(0, limit);
+  const model = await structure.latest();
+  const tabs = await tables();
+  const out = [];
+  for (const r of rows) {
+    const d = await destination(r, { cfg, model, tabs }).catch(e => ({ error: e.message }));
+    out.push({ ...r, supporting: undefined, concept: undefined, destination: d });
+  }
+  return { items: out, fallback, statuses: use.map(x => x.label), missing_trigger: fallback ? cfg.trigger_statuses : [], model_version: model.version };
+}
+
+/** One ticket: the brief (columns + the first update), and where it lands, with the page mini-map. */
+async function ticket(itemId) {
+  const cfg = await getConfig();
+  const { cols } = await columns(cfg.design_board);
+  const items = await monday.itemsByIds([String(itemId)], { cols: Object.values(cols) });
+  if (!items[0]) throw Object.assign(new Error('That ticket isn’t on the Design board'), { status: 404 });
+  const t = shape(items[0], cols);
+  const up = await monday.mondayQuery(`query ($ids: [ID!]) { items(ids: $ids) { updates(limit: 50) { id text_body created_at creator { id name } } assets { id name public_url file_extension } } }`, { ids: [String(itemId)] }).catch(() => null);
+  const updates = up?.items?.[0]?.updates || [];
+  const first = [...updates].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0] || null;
+  const assets = (up?.items?.[0]?.assets || []).filter(a => /^(png|jpe?g|webp|gif)$/i.test(a.file_extension || '')).slice(0, 8).map(a => ({ id: a.id, name: a.name, url: a.public_url }));
+  const dest = await destination(t, { cfg, withMap: true });
+  const evidence = { match: await archetypeMatch(dest, t).catch(() => null) };
+  const { rows: runs } = await db.query('SELECT id, mode, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
+  return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, destination: dest, evidence, runs, mode: cfg.mode };
+}
+
+/** The 2026 archetype the ticket reads as, with a real past section of that kind (same page first). */
+async function archetypeMatch(dest, t) {
+  const { classify, ARCHETYPES } = require('./library');
+  const key = classify(dest?.parts?.concept || t.name) || classify(`${t.name} ${t.concept} ${t.supporting}`);
+  if (!key) return null;
+  const arch = ARCHETYPES.find(a => a.key === key);
+  const model = await structure.latest({ withNodes: true });
+  const pick = [];
+  for (const f of model.files) for (const p of f.pages) for (const n of p.nodes || []) {
+    if (n.type !== 'SECTION') continue;
+    const parsed = G.parseSection(n.name);
+    if (parsed.ok && classify(parsed.concept) === key) pick.push({ file_key: f.file_key, page: p.label, page_id: p.page_id, id: n.id, name: G.unescape(n.name), same: p.page_id === dest?.route?.page_id });
+  }
+  pick.sort((a, b) => (b.same - a.same) || (G.idKey(b.id) - G.idKey(a.id)));
+  return { key, name: arch.name, example: pick[0] || null, seen: pick.length };
+}
+
+/** An admin picks another page or drags the slot on the mini-map → stored as a correction the learner reads. */
+async function setOverride(itemId, { file_key, page_id, slot = null }, user) {
+  await ensure();
+  const before = await override(itemId);
+  await db.query(`INSERT INTO swipe_corrections (monday_item_id, kind, before, after, source, by_user) VALUES ($1, $2, $3, $4, 'admin', $5)`,
+    [String(itemId), slot ? 'move' : 'page', JSON.stringify(before?.after || null), JSON.stringify({ file_key, page_id, slot }), user?.name || user?.email || null]);
+}
+async function clearOverride(itemId) {
+  await db.query(`DELETE FROM swipe_corrections WHERE monday_item_id = $1 AND source = 'admin'`, [String(itemId)]);
+}
+
+module.exports = { WANT, columns, shape, queue, ticket, destination, sectionParts, setOverride, clearOverride, tables, hasLabel };

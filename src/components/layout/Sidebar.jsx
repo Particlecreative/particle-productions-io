@@ -5,7 +5,7 @@ import {
   History, FileText, FileSignature, Clapperboard, Users2, GripVertical,
   GanttChartSquare, Check, Star, Sun, Moon, Grid3x3, X as XIcon, Scroll, CheckSquare, Presentation, Radar, Library, Landmark, SpellCheck, Sparkles,
   EyeOff, Plus, Rocket, Activity, Megaphone, Smartphone, Tv, Radio, Home, KanbanSquare, Gauge,
- KeyRound, Timer, Hourglass, Film, Palette } from 'lucide-react';
+ KeyRound, Timer, Hourglass, Film, Palette, GalleryHorizontalEnd } from 'lucide-react';
 import {
   DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
@@ -59,6 +59,8 @@ const DEFAULT_NAV_ITEMS = [
   { to: '/creative-reports', icon: Presentation,   label: 'Creative Weekly', accountingHide: true, studioHide: true, particleOnly: true, editorOnly: true },
   { to: '/captain',        icon: SpellCheck,       label: 'Captain Caption', accountingHide: true, studioHide: true, particleOnly: true, editorOnly: true },
   { to: '/medium',         icon: Sparkles,         label: 'Medium',      accountingHide: true, studioHide: true, particleOnly: true, editorOnly: true },
+  // Swipe (30 Nov 2026): Meta ad first drafts in Figma — Admins only in the pilot (swipe.access)
+  { to: '/swipe',          icon: GalleryHorizontalEnd, label: 'Swipe',   sub: 'ad drafts in Figma', accountingHide: true, studioHide: true, particleOnly: true, adminOnly: true },
   { to: '/gantts',         icon: GanttChartSquare, label: 'Gantts',      accountingHide: true, studioHide: true },
   { to: '/call-sheets',    icon: FileText,         label: 'Call Sheets', accountingHide: true, studioHide: true },
   { to: '/financial',      icon: DollarSign,       label: 'Budget Overview', studioHide: true },
@@ -204,6 +206,7 @@ export default function Sidebar({ open, onToggle }) {
     .filter(i => !isStudio || !i.studioHide)
     .filter(i => !i.particleOnly || brand.id === 'particle')
     .filter(i => !i.editorOnly || isEditor)
+    .filter(i => !i.adminOnly || isAdmin)
     .filter(i => !i.editorOrStudio || isEditor || isStudio)
     .filter(i => !i.nonEditorOnly || !isEditor)
     // The Library replaced Links: groups that had Links get the Library

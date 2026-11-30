@@ -62,6 +62,7 @@ const CreativeReportSharePage = lazyPage(() => import('./pages/creative/Creative
 const FinancePage = lazyPage(() => import('./pages/finance/FinancePage'));
 const CaptainPage = lazyPage(() => import('./pages/captain/CaptainPage'));
 const MediumPage = lazyPage(() => import('./pages/medium/MediumPage'));
+const SwipePage = lazyPage(() => import('./pages/swipe/SwipePage'));
 const FinanceViewPage = lazyPage(() => import('./pages/finance/FinanceViewPage'));
 const CreativeStudioPage = lazyPage(() => import('./pages/growth/CreativeStudio'));
 const NewTicketPage = lazyPage(() => import('./pages/growth/NewTicketPage'));
@@ -221,6 +222,7 @@ function AppRoutes() {
         <Route path="/studio" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<StudioPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/captain" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<CaptainPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/medium" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<MediumPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/swipe/*" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<SwipePage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/gantts" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary><Gantts /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/casting-rights" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><CastingRights /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/call-sheets" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary><CallSheets /></ErrorBoundary></AppShell></ProtectedRoute>} />

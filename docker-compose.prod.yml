@@ -83,6 +83,18 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # SWIPE 🃏 — the Figma structure crawl (nightly, read-only) and, next, concept dealing and builds
+  swipe-worker:
+    build: ./backend
+    command: ["node", "src/swipeWorker.js"]
+    environment: *api_env
+    mem_limit: 512m
+    cpus: 0.5
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
   # ── PostgreSQL ──
   db:
     image: postgres:16-alpine

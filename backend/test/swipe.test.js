@@ -1,0 +1,200 @@
+// SWIPE 🃏 (30 Nov 2026) — the pure parts: naming grammar, routing, placement, the learner's page reading, the write guard.
+//   cd backend && node --test test/swipe.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const G = require('../src/lib/swipe/grammar');
+const { routeTicket, eventOf } = require('../src/lib/swipe/route');
+const P = require('../src/lib/swipe/place');
+const { labelPages, learnPage, diffModels } = require('../src/lib/swipe/structure');
+const { classify } = require('../src/lib/swipe/library');
+const { writer } = require('../src/lib/swipe/figma');
+const { cleanPatch, mayUse, DEFAULTS } = require('../src/lib/swipe/config');
+
+test('section names: evergreen, campaign, concepts with " | " inside, creators', () => {
+  const a = G.parseSection("Face Cream | Meta | Crow's Feet Funnel - Before & After Slogan | Kerry");
+  assert.equal(a.ok, true); assert.equal(a.shape, 'evergreen');
+  assert.equal(a.product, 'Face Cream'); assert.equal(a.channel, 'Meta'); assert.equal(a.creator, 'Kerry');
+  assert.equal(a.concept, "Crow's Feet Funnel - Before & After Slogan");
+
+  const b = G.parseSection('Neck Cream | Black Friday 2026 | Meta | Extra 25 | DAN');
+  assert.equal(b.shape, 'campaign'); assert.equal(b.campaign, 'Black Friday 2026'); assert.equal(b.concept, 'Extra 25'); assert.equal(b.creator, 'DAN');
+
+  const c = G.parseSection('Recovery Gel | META | 55+ Angle | ADGE | Targeted Relief, Proven Science | DAN');
+  assert.equal(c.channel, 'META'); assert.equal(c.concept, '55+ Angle | ADGE | Targeted Relief, Proven Science'); assert.equal(c.creator, 'DAN');
+
+  const d = G.parseSection('Face Cream | Meta | Comparison');   // no creator: a one-word concept stays the concept
+  assert.equal(d.ok, true); assert.equal(d.concept, 'Comparison'); assert.equal(d.creator, null);
+
+  assert.equal(G.parseSection('1').ok, false);
+  assert.equal(G.parseSection('Article sponsor').ok, false);
+  assert.equal(G.parseSection('Gravité &amp; Co | Meta | X | DAN').product, 'Gravité & Co');
+});
+
+test('frame names: both habits', () => {
+  assert.deepEqual(
+    (({ base, w, h, v, sep, vPad }) => ({ base, w, h, v, sep, vPad }))(G.parseFrame('Face Cream | Meta | Man to Man Images | DAN 1200x1200 V1')),
+    { base: 'Face Cream | Meta | Man to Man Images | DAN', w: 1200, h: 1200, v: 1, sep: ' ', vPad: 1 });
+  const f = G.parseFrame('Recovery Gel | META | Say Goodbye 900x1600_V02');
+  assert.equal(f.w, 900); assert.equal(f.h, 1600); assert.equal(f.v, 2); assert.equal(f.sep, '_'); assert.equal(f.vPad, 2);
+});
+
+test('names are written in the page’s own style', () => {
+  const parts = { product: 'Face Cream', channel: 'Meta', concept: "Crow's Feet Funnel", creator: 'DAN' };
+  assert.equal(G.formatSection(parts), "Face Cream | Meta | Crow's Feet Funnel | DAN");
+  assert.equal(G.formatSection(parts, { channelCase: 'upper' }), "Face Cream | META | Crow's Feet Funnel | DAN");
+  assert.equal(G.formatFrame(parts, 900, 1600, 2), "Face Cream | Meta | Crow's Feet Funnel | DAN 900x1600 V2");
+  assert.equal(G.formatFrame(parts, 900, 1600, 2, { frameCreator: false, sep: '_', vPad: 2 }), "Face Cream | Meta | Crow's Feet Funnel 900x1600_V02");
+  // a "|" inside a part can't break the grammar
+  assert.equal(G.formatSection({ ...parts, concept: 'A | B' }), 'Face Cream | Meta | A / B | DAN');
+});
+
+test('concept from a Monday title: product, channel, tool and size noise go', () => {
+  assert.equal(G.conceptFromTitle('Face Cream | Meta | Claude | Crow’s Feet Funnel Static V2', { product: 'Face Cream', channel: 'Meta' }), 'Crow’s Feet Funnel');
+  assert.equal(G.conceptFromTitle('Gravité | Black Friday 2026 | Meta | Extra 25 1080x1350', { product: 'Gravité', campaign: 'Black Friday 2026' }), 'Extra 25');
+  assert.equal(G.conceptFromTitle('Just a title'), 'Just a title');
+});
+
+test('creator tags follow the team’s own way of signing', () => {
+  const creators = [{ figma_name: 'DAN', person_name: 'Dan Levi' }, { figma_name: 'Kerry', person_name: 'Kerry Adams' }];
+  assert.equal(G.creatorTag('Dan Levi', creators), 'DAN');
+  assert.equal(G.creatorTag('Kerry Adams', creators), 'Kerry');
+  assert.equal(G.creatorTag('Natalie Stone', creators), 'NATALIE');
+  assert.equal(G.creatorTag('', creators), 'SWIPE');
+});
+
+const FILES = [
+  { file_key: 'P', name: 'MEDIA-Products-2026', role: 'products', pages: [
+    { page_id: '1:6', label: 'Face Cream', group: '🧴 Single Products' },
+    { page_id: '242:48', label: 'Gravité', group: '🧴 Single Products' },
+    { page_id: '1:8', label: 'Invisible Sunscreen™', group: '🧴 Single Products' },
+    { page_id: '1:23', label: 'NeoRoot', group: '🧴 Single Products' },
+    { page_id: '14121:538', label: 'Gravite Bundle', group: '📦 Bundles' },
+    { page_id: '7353:1285', label: 'Multiple Products', group: '📦 Bundles' },
+  ] },
+  { file_key: 'H', name: 'MEDIA-Holidays-2026', role: 'holidays', pages: [
+    { page_id: '9:1', label: 'BFCM SALE', group: null },
+    { page_id: '9:2', label: 'Easter', group: null },
+  ] },
+];
+const ALIASES = [{ alias: 'Sunscreen', canonical: 'Invisible Sunscreen™', page_id: '1:8' }, { alias: 'Gravite', canonical: 'Gravité', page_id: '242:48' }];
+
+test('routing: rules in order — pinned, holiday, bundle, several products, one product, inbox', () => {
+  const t = (over) => ({ id: '1', name: 'X | Meta | Concept', products: [], campaigns: [], holiday: null, brand: 'Particle', ...over });
+  assert.equal(routeTicket(t({ products: ['Face Cream'] }), { files: FILES, aliases: ALIASES }).page_label, 'Face Cream');
+  const g = routeTicket(t({ products: ['Gravite'] }), { files: FILES, aliases: ALIASES });
+  assert.equal(g.page_label, 'Gravité'); assert.equal(g.rule, 5);
+  assert.equal(routeTicket(t({ products: ['Sunscreen'] }), { files: FILES, aliases: ALIASES }).page_label, 'Invisible Sunscreen™');
+  const bf = routeTicket(t({ products: ['Neck Cream'], campaigns: ['Black Friday 2026'] }), { files: FILES, aliases: ALIASES });
+  assert.equal(bf.rule, 2); assert.equal(bf.page_label, 'BFCM SALE'); assert.equal(bf.file_key, 'H');
+  assert.equal(routeTicket(t({ products: ['Gravite Bundle'] }), { files: FILES, aliases: ALIASES }).rule, 3);
+  const multi = routeTicket(t({ products: ['Face Cream', 'NeoRoot'] }), { files: FILES, aliases: ALIASES });
+  assert.equal(multi.rule, 4); assert.equal(multi.page_label, 'Multiple Products');
+  const none = routeTicket(t({ products: ['Recovery Gel'] }), { files: FILES, aliases: ALIASES });
+  assert.equal(none.inbox, true); assert.equal(none.rule, 6);
+  const pinned = routeTicket(t({ products: ['Face Cream'] }), { files: FILES, aliases: ALIASES, rules: [{ id: 1, priority: 10, pinned: true, match: { product: 'Face Cream' }, target_file: 'P', target_page: '1:23' }] });
+  assert.equal(pinned.rule, 1); assert.equal(pinned.page_label, 'NeoRoot');
+  // a holiday with no page never makes one: Inbox
+  const ny = routeTicket(t({ products: ['Face Cream'], holiday: "New Year's" }), { files: FILES, aliases: ALIASES });
+  assert.equal(ny.inbox, true); assert.match(ny.reason, /no page/);
+  // other brands aren't in the MEDIA files
+  assert.equal(routeTicket(t({ products: ['Joint Mobility'], brand: 'Ashford' }), { files: FILES }).inbox, true);
+  assert.equal(eventOf(t({ holiday: 'None' })), null);
+});
+
+test('section layout: 3 sizes → 4550 tall, the team’s 2 sizes → 3100; width = 100 + 1300 × variants', () => {
+  const three = P.sectionLayout(3, { '1200x1200': true, '1080x1350': true, '900x1600': true });
+  assert.equal(three.width, 4000); assert.equal(three.height, 4550); assert.equal(three.frames.length, 9);
+  const two = P.sectionLayout(2, ['1200x1200', '900x1600']);
+  assert.equal(two.width, 2700); assert.equal(two.height, 3100);
+  assert.deepEqual(two.frames.map(f => [f.size, f.x, f.y]), [['1200x1200', 100, 100], ['1200x1200', 1400, 100], ['900x1600', 100, 1400], ['900x1600', 1400, 1400]]);
+});
+
+// A page laid out like the real ones: a month header, then a row of sections with a 500 px gap
+const PAGE = [
+  { id: '19432:2459', type: 'FRAME', name: '8', x: 0, y: 15516, w: 31509, h: 572 },
+  { id: '19432:4266', type: 'SECTION', name: 'A | Meta | One | DAN', x: 0, y: 16588, w: 5300, h: 3100 },
+  { id: '19482:93', type: 'SECTION', name: 'A | Meta | Two | DAN', x: 5800, y: 16588, w: 2700, h: 3100 },
+  { id: '19516:232', type: 'SECTION', name: 'A | Meta | Three | DAN', x: 9000, y: 16588, w: 9200, h: 3100 },
+  { id: '19571:2', type: 'SECTION', name: 'A | Meta | Four | NATALIE', x: 18700, y: 16588, w: 2700, h: 3100 },
+  { id: '19495:98', type: 'FRAME', name: 'Article sponsor', x: 21900, y: 16600, w: 72, h: 102 },
+];
+
+test('placement: next free slot after the newest section in the newest row, past anything in the way', () => {
+  const s = P.nextSlot(PAGE, { w: 4000, h: 4550 });
+  // the rightmost section ends at 21400 → +500 = 21900, but a small frame sits there → moved past it
+  assert.equal(s.y, 16588);
+  assert.equal(s.x, 21900 + 72 + 500);
+  assert.match(s.reason, /moved past 1/);
+  assert.equal(PAGE.some(n => P.overlaps(s, n)), false);
+  // a re-run reuses its own spot
+  assert.deepEqual((({ x, y }) => ({ x, y }))(P.nextSlot(PAGE, { w: 4000, h: 4550 }, { existing: { x: 100, y: 200, w: 4000, h: 4550 } })), { x: 100, y: 200 });
+  // empty page → origin; header only → under it with the page's header gap
+  assert.equal(P.nextSlot([], { w: 10, h: 10 }).x, 0);
+  const h = P.nextSlot([PAGE[0]], { w: 4000, h: 3100 });
+  assert.equal(h.y, 15516 + 572 + 500);
+  // check after writing
+  assert.equal(P.verify(PAGE, { id: 'new', ...s }, s).ok, true);
+  assert.equal(P.verify(PAGE, { id: 'new', x: 0, y: 16588, w: 10, h: 10 }, null).ok, false);
+});
+
+test('learner: pages under their dividers, grid and habits measured', () => {
+  const pages = labelPages([
+    { id: '2655:2988', name: '🧴 Single Products' }, { id: '1:18', name: '       ↪ AFC' }, { id: '1:6', name: '       ↪ Face Cream' },
+    { id: '2003:4', name: '-' }, { id: '2655:2989', name: '📦 Bundles' }, { id: '14096:93', name: '       ↪ Advanced Bundle' }, { id: '2004:7', name: 'cover' },
+  ]);
+  assert.deepEqual(pages.map(p => [p.label, p.group]), [['AFC', '🧴 Single Products'], ['Face Cream', '🧴 Single Products'], ['Advanced Bundle', '📦 Bundles']]);
+  // a file without ↪ pages: every page is a target
+  assert.deepEqual(labelPages([{ id: '1', name: 'Easter' }, { id: '2', name: 'BFCM SALE' }]).map(p => p.label), ['Easter', 'BFCM SALE']);
+
+  const sample = { id: '19571:2', type: 'SECTION', name: 'A | META | Four | NATALIE', x: 18700, y: 16588, w: 2700, h: 3100, children: [
+    { type: 'FRAME', name: 'A | META | Four 1200x1200_V1', x: 18800, y: 16688, w: 1200, h: 1200 },
+    { type: 'FRAME', name: 'A | META | Four 1200x1200_V2', x: 20100, y: 16688, w: 1200, h: 1200 },
+    { type: 'FRAME', name: 'A | META | Four 900x1600_V1', x: 18800, y: 17988, w: 900, h: 1600 },
+  ] };
+  const l = learnPage(PAGE, [sample]);
+  assert.equal(l.grid.padding, 100); assert.equal(l.grid.pitch, 1300); assert.deepEqual(l.grid.rows, ['1200x1200', '900x1600']);
+  assert.equal(l.grid.gap, 500); assert.equal(l.grid.header_gap, 500);
+  assert.equal(l.grammar.sep, '_'); assert.equal(l.grammar.frame_creator, false);
+  assert.equal(l.parsed.filter(s => s.parsed.ok).length, 4);
+});
+
+test('learner diff: new, removed, renamed pages and section counts', () => {
+  const d = diffModels(
+    [{ file_key: 'P', page_id: '1', label: 'Face Cream', sections: 10 }, { file_key: 'P', page_id: '2', label: 'Old', sections: 1 }],
+    [{ file_key: 'P', page_id: '1', label: 'Face Cream', sections: 12 }, { file_key: 'P', page_id: '3', label: 'Recovery Gel', grp: '🧴 Single Products', sections: 3 }]);
+  assert.deepEqual(d.added.map(x => x.label), ['Recovery Gel']);
+  assert.deepEqual(d.removed.map(x => x.label), ['Old']);
+  assert.deepEqual(d.sections, [{ file_key: 'P', label: 'Face Cream', from: 10, to: 12 }]);
+});
+
+test('archetypes from concept names', () => {
+  assert.equal(classify('Coffee Comparison'), 'comparison');
+  assert.equal(classify("Crow's Feet - Before & After Slogan"), 'before_after');
+  assert.equal(classify('Review Bubbles Hero'), 'social_proof');
+  assert.equal(classify('Extra 25'), 'sale_hero');
+  assert.equal(classify('Something else entirely'), null);
+});
+
+test('write guard: Rehearsal writes only to the test file; On Air only to registered files', () => {
+  const cfg = { test_file_key: 'TESTFILE' };
+  const files = [{ file_key: 'MEDIA1' }, { file_key: 'DUP', rehearsal_target: true }];
+  const r = writer({ mode: 'rehearsal', cfg, files });
+  assert.equal(r.check('TESTFILE'), true);
+  assert.equal(r.check('DUP'), true);
+  assert.throws(() => r.check('MEDIA1'), /Rehearsal writes only to the test file/);
+  const live = writer({ mode: 'on_air', cfg, files });
+  assert.equal(live.check('MEDIA1'), true);
+  assert.throws(() => live.check('SOMEONE_ELSES'), /isn’t a registered MEDIA file/);
+});
+
+test('settings: the mode can’t be changed through a settings save; access levels', () => {
+  assert.equal('mode' in cleanPatch({ mode: 'on_air', access: 'editor' }), false);
+  assert.throws(() => cleanPatch({ access: 'root' }), /access/);
+  assert.throws(() => cleanPatch({ test_file_key: 'nope' }), /file key/);
+  assert.equal(DEFAULTS.mode, 'rehearsal');
+  assert.equal(mayUse({ role: 'Admin' }, { access: 'admin' }), true);
+  assert.equal(mayUse({ role: 'Editor' }, { access: 'admin' }), false);
+  assert.equal(mayUse({ role: 'Editor' }, { access: 'editor' }), true);
+  assert.equal(mayUse({ role: 'Accounting' }, { access: 'everyone' }), false);
+});
