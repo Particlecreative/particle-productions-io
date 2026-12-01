@@ -81,3 +81,10 @@ test('gradients and shadows keep what the plugin needs; hidden paints are droppe
   assert.equal(g.stops[1].color.a, 0.8);
   assert.equal(C.paint({ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 0.5 }, opacity: 0.5 }).opacity, 0.25);
 });
+
+test('a cropped picture (the bottle cutout) keeps the designer’s crop', () => {
+  const crop = C.paint({ type: 'IMAGE', imageRef: 'bottle', scaleMode: 'STRETCH', imageTransform: [[0.2, 0, 0.4], [0, 0.6, 0.2]] });
+  assert.equal(crop.scaleMode, 'CROP');
+  assert.deepEqual(crop.transform, [[0.2, 0, 0.4], [0, 0.6, 0.2]]);
+  assert.equal(C.paint({ type: 'IMAGE', imageRef: 'x', scaleMode: 'STRETCH' }).scaleMode, 'FILL', 'no transform → fill, never a squash');
+});

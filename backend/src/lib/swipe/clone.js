@@ -26,7 +26,12 @@ function paint(p) {
     return { type: p.type, opacity, handles: (p.gradientHandlePositions || []).slice(0, 3).map(h => ({ x: r2(h.x), y: r2(h.y) })),
       stops: (p.gradientStops || []).map(s => ({ position: r2(s.position), color: color(s.color) })) };
   }
-  if (p.type === 'IMAGE' && p.imageRef) return { type: 'IMAGE', ref: p.imageRef, scaleMode: p.scaleMode || 'FILL', opacity };
+  if (p.type === 'IMAGE' && p.imageRef) {
+    // REST "STRETCH" = the designer's crop: the plugin's CROP with the same imageTransform (else a cutout gets squashed)
+    const t = p.imageTransform;
+    if (p.scaleMode === 'STRETCH' && Array.isArray(t) && t.length === 2) return { type: 'IMAGE', ref: p.imageRef, scaleMode: 'CROP', transform: t.map(row => row.map(v => Math.round(Number(v) * 10000) / 10000)), opacity };
+    return { type: 'IMAGE', ref: p.imageRef, scaleMode: p.scaleMode === 'STRETCH' ? 'FILL' : (p.scaleMode || 'FILL'), opacity };
+  }
   return null;
 }
 const paints = (list) => (list || []).map(paint).filter(Boolean);

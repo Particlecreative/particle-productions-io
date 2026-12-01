@@ -107,7 +107,12 @@ function toPaint(p) {
   const op = p.opacity == null ? 1 : p.opacity;
   if (p.type === 'SOLID') return { type: 'SOLID', color: p.color, opacity: op };
   if (/^GRADIENT_/.test(p.type)) return { type: p.type, gradientTransform: gradT(p.handles), gradientStops: (p.stops || []).map(s => ({ position: s.position, color: s.color })), opacity: op };
-  if (p.type === 'IMAGE') { const k = p.image != null ? `img:${p.image}` : `ref:${p.ref}`; return images.has(k) ? { type: 'IMAGE', scaleMode: p.scaleMode || 'FILL', imageHash: images.get(k), opacity: op } : null; }
+  if (p.type === 'IMAGE') {
+    const k = p.image != null ? `img:${p.image}` : `ref:${p.ref}`;
+    if (!images.has(k)) return null;
+    if (p.scaleMode === 'CROP' && p.transform) return { type: 'IMAGE', scaleMode: 'CROP', imageTransform: p.transform, imageHash: images.get(k), opacity: op };
+    return { type: 'IMAGE', scaleMode: p.scaleMode === 'CROP' ? 'FILL' : (p.scaleMode || 'FILL'), imageHash: images.get(k), opacity: op };
+  }
   return null;
 }
 const toPaints = (l) => (l || []).map(toPaint).filter(Boolean);

@@ -16,11 +16,16 @@ function background(paints = [], ctx) {
       layers.unshift({ bg: `linear-gradient(${deg}deg, ${(p.stops || []).map(s => `${rgba(s.color, p.opacity ?? 1)} ${Math.round(s.position * 100)}%`).join(', ')})` });
     } else if (p.type === 'IMAGE') {
       const url = p.image != null ? ctx.photo : ctx.refs?.[p.ref];
-      if (url) layers.unshift({ bg: `url("${url}")`, size: p.scaleMode === 'FIT' ? 'contain' : 'cover' });
+      if (url && p.scaleMode === 'CROP' && p.transform) {
+        // the designer's crop: transform maps the layer to the part of the picture it shows
+        const [[a, , tx], [, d, ty]] = p.transform;
+        const pos = (t, k) => (k >= 0.999 ? 0 : Math.round((t / (1 - k)) * 1000) / 10);
+        layers.unshift({ bg: `url("${url}")`, size: `${Math.round(10000 / a) / 100}% ${Math.round(10000 / d) / 100}%`, position: `${pos(tx, a)}% ${pos(ty, d)}%` });
+      } else if (url) layers.unshift({ bg: `url("${url}")`, size: p.scaleMode === 'FIT' ? 'contain' : 'cover' });
     }
   }
   if (!layers.length) return {};
-  return { backgroundImage: layers.map(l => l.bg).join(', '), backgroundSize: layers.map(l => l.size || 'cover').join(', '), backgroundPosition: 'center', backgroundRepeat: 'no-repeat' };
+  return { backgroundImage: layers.map(l => l.bg).join(', '), backgroundSize: layers.map(l => l.size || 'cover').join(', '), backgroundPosition: layers.map(l => l.position || 'center').join(', '), backgroundRepeat: 'no-repeat' };
 }
 
 function shadows(effects = []) {
