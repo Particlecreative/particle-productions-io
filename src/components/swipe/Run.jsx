@@ -448,7 +448,17 @@ export default function Run({ notify, overview }) {
   return (
     <div className="flex flex-col gap-4">{head}
       {run.status === 'FAILED' && <div className="sw-panel px-4 py-3 text-[13px]" style={{ color: 'var(--sw-kill)' }}>{run.error}</div>}
-      {run.status === 'BUILDING' && !b && <div className="sw-panel px-4 py-3 text-[13px] flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Preparing the build and the Higgsfield pictures (about a minute)…</div>}
+      {run.status === 'BUILDING' && !b && (() => {
+        // what it's doing right now, and for how long (Tomer, 1 Dec 2026: "stuck for very long time" — it was cleaning pictures)
+        const last = (run.steps || [])[run.steps.length - 1];
+        const mins = last?.at ? Math.max(0, Math.round((Date.now() - new Date(last.at).getTime()) / 60000)) : 0;
+        return (
+          <div className="sw-panel px-4 py-3 text-[13px] flex items-start gap-2"><Loader2 size={14} className="animate-spin mt-0.5 flex-none" />
+            <div><div>{last?.text || 'Preparing the build…'}{mins >= 1 ? ` · ${mins} min` : ''}</div>
+              <div className="sw-note text-[12px] mt-0.5">Cleaning the drawn pictures takes Higgsfield 1–3 minutes (all at once); our own ads are copied from Figma in about a minute. A picture that takes longer than 3 minutes is skipped and that card builds from its layout.</div></div>
+          </div>
+        );
+      })()}
       {b && <div className="text-[13px]" style={{ color: 'var(--sw-muted)' }}>Building in <b style={{ color: 'var(--sw-text)' }}>{b.file_name}</b> › {b.page_name}. Nothing goes to Monday.</div>}
       {waitingPlugin && (
         <div className="sw-panel p-4 text-[13px] flex flex-col gap-2" style={{ borderColor: 'var(--sw-safe)', background: 'color-mix(in srgb, var(--sw-safe) 30%, var(--sw-panel))' }}>

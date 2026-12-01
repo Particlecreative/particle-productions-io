@@ -131,8 +131,8 @@ async function buildJob({ run_id, images = true, choice = null, by = null }) {
       await step(runId, `Taking ${todo.length} picture${todo.length === 1 ? '' : 's'} apart: a clean background (Higgsfield) and a layout map (Claude) for each`);
       const { cleanCard } = require('./render');
       const { mapCard } = require('./rebuild');
-      for (let i = 0; i < todo.length; i += 3) {
-        const part = todo.slice(i, i + 3);
+      for (let i = 0; i < todo.length; i += 6) {   // all at once (up to 6): the slowest picture sets the pace, not the sum
+        const part = todo.slice(i, i + 6);
         const res = await Promise.allSettled(part.map(async (c) => {
           await Promise.all([c.card.clean_id ? null : cleanCard(runId, c.id, { by }), c.card.map ? null : mapCard(runId, c.id)]);
         }));
@@ -195,6 +195,8 @@ async function next({ key, file_key, file_name }) {
     const same = file_key ? plan.file_key === file_key : plan.file_name === file_name;
     if (!same) continue;
     if (plan.file_key !== cfg.test_file_key && plan.mode === 'rehearsal') continue;   // the guard, again
+    // handed out already and still being drawn → don't hand it out twice (it used to be built twice, 1 Dec 2026)
+    if (r.result.claimed_at && Date.now() - Date.parse(r.result.claimed_at) < 10 * 60 * 1000) continue;
     await db.query(`UPDATE swipe_runs SET result = jsonb_set(result, '{claimed_at}', to_jsonb($2::text)) WHERE id = $1`, [r.id, new Date().toISOString()]);
     await step(r.id, `The plugin picked it up${file_name ? ` in “${file_name}”` : ''}`);
     return { plan };

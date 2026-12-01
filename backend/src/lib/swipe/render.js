@@ -101,10 +101,10 @@ async function capCheck(runId, mode, cfg) {
 }
 
 /** Generate with the chosen engine; if the engine refuses the Element, once more without it. */
-async function generate(prompt, refs, choice, { elements = [], context, aspect = '9:16' }) {
+async function generate(prompt, refs, choice, { elements = [], context, aspect = '9:16', timeoutMs = 6 * 60 * 1000 }) {
   const hf = require('../higgsfield');
   const e = choice.engine?.info || {};
-  const opts = { aspect, model: choice.model, params: choice.params, refRole: e.ref_role || 'image_references', maxRefs: e.max_refs || 14, context, timeoutMs: 6 * 60 * 1000 };
+  const opts = { aspect, model: choice.model, params: choice.params, refRole: e.ref_role || 'image_references', maxRefs: e.max_refs || 14, context, timeoutMs };
   try {
     return await hf.generateImage(prompt, refs, opts);
   } catch (err) {
@@ -241,7 +241,9 @@ async function cleanCard(runId, conceptId, { by = null } = {}) {
   if (!c?.card.render_id) throw new Error('This card has no picture yet');
   const { rows: [r] } = await db.query('SELECT mime, bytes FROM swipe_images WHERE id = $1', [c.card.render_id]);
   const choice = await engines.resolveChoice(cfg.clean_engine || engines.DEFAULT_CHOICE);
-  const img = await generate(CLEAN_PROMPT, [{ base64: Buffer.from(r.bytes).toString('base64'), mimeType: r.mime || 'image/jpeg' }], choice, { context: `Swipe — clean plate — ${c.card.name}` });
+  // 3 minutes at most (Tomer, 1 Dec 2026: one hung Higgsfield job held the whole build for 8 minutes) — a card whose clean
+  // background doesn't come back builds from its template instead
+  const img = await generate(CLEAN_PROMPT, [{ base64: Buffer.from(r.bytes).toString('base64'), mimeType: r.mime || 'image/jpeg' }], choice, { context: `Swipe — clean plate — ${c.card.name}`, timeoutMs: 3 * 60 * 1000 });
   const { rows: [saved] } = await db.query(`INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, source, created_by) VALUES ($1, $2, $3, $4, $5, 'clean', $6) RETURNING id`,
     [runId, c.id, CLEAN_PROMPT, img.mimeType || 'image/jpeg', img.buffer, by]);
   await patchCard(c.id, { clean_id: saved.id, image_id: saved.id });
