@@ -62,6 +62,16 @@ function reader() {
       }
       return out;
     },
+    /** Whole frames, every layer with its style (the house style reads the designers' text layers). { id: document } */
+    async trees(fileKey, ids) {
+      const out = {};
+      for (let i = 0; i < ids.length; i += 6) {
+        const part = ids.slice(i, i + 6);
+        const r = await get(`/v1/files/${fileKey}/nodes?ids=${encodeURIComponent(part.join(','))}`);
+        for (const [id, v] of Object.entries(r.nodes || {})) if (v?.document) out[id] = v.document;
+      }
+      return out;
+    },
     /** PNG render URLs (expire in ~30 days — keep the URL, refetch when old). */
     async renders(fileKey, ids, { scale = 0.25 } = {}) {
       const out = {};

@@ -197,6 +197,32 @@ CREATE TABLE IF NOT EXISTS swipe_jobs (
   finished_at   TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX IF NOT EXISTS swipe_jobs_dedupe ON swipe_jobs (dedupe_key) WHERE status IN ('queued', 'running') AND dedupe_key IS NOT NULL;
+-- the picture engines Higgsfield offers (refreshed daily from its catalog, with each one's price per 9:16 picture)
+CREATE TABLE IF NOT EXISTS swipe_engines (
+  id          TEXT PRIMARY KEY,                    -- Higgsfield model id (nano_banana_pro, gpt_image_2_6 …)
+  name        TEXT NOT NULL,
+  provider    TEXT,
+  info        JSONB NOT NULL DEFAULT '{}'::jsonb,  -- description, tags, purpose, params, ref role/max, aspect ratios
+  credits     NUMERIC,                             -- per 9:16 picture at its default settings
+  available   BOOLEAN NOT NULL DEFAULT TRUE,
+  first_seen  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- how each product really looks: its product sheet (Dropbox) + Higgsfield product elements (Tomer, 1 Dec 2026)
+CREATE TABLE IF NOT EXISTS swipe_products (
+  key         TEXT PRIMARY KEY,                    -- normalised product name (facecream)
+  label       TEXT NOT NULL,
+  sheet       JSONB,                               -- { path, rev, name, size } in the product-sheets folder
+  sheet_jpeg  BYTEA,                               -- the sheet, ≤2048 px JPEG (what the engines get)
+  elements    JSONB NOT NULL DEFAULT '[]'::jsonb,  -- Higgsfield prop elements that look like this product
+  element_id  TEXT,                                -- the one Swipe uses ('' = none, NULL = automatic)
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS swipe_element_thumbs (
+  id     TEXT PRIMARY KEY,
+  mime   TEXT NOT NULL,
+  bytes  BYTEA NOT NULL
+);
 `;
 
 // The two 2026 MEDIA files the audit read (30 Nov 2026). More are registered in the backpanel (Files & routing).

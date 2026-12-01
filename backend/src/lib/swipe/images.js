@@ -1,6 +1,6 @@
 /**
  * SWIPE 🃏 — scene images for a variation (Tomer, 30 Nov 2026: "regenerate an image for a variation with a prompt, and it
- * replaces inside Figma too"). Nano Banana Pro on Higgsfield (the plan's credits, ~2 a frame), one 9:16 image per variation
+ * replaces inside Figma too"). The picked Higgsfield engine (Nano Banana Pro by default, ~2 credits), one 9:16 image per variation
  * — the frames FILL-crop it to 1:1 and 4:5. No text, logos or product labels in the image: all copy stays live Figma text,
  * the product is the real cutout (spec §8). Images are kept in swipe_images; the plugin fetches them through the bridge.
  */
@@ -18,7 +18,7 @@ async function countForRun(runId) {
 }
 
 /** Generate one image for a concept and make it the variation's image. Returns { image_id }. */
-async function generateFor(runId, conceptId, prompt, { by = null } = {}) {
+async function generateFor(runId, conceptId, prompt, { by = null, choice = null } = {}) {
   const cfg = await getConfig();
   const { rows: [run] } = await db.query('SELECT mode FROM swipe_runs WHERE id = $1', [runId]);
   const cap = run?.mode === 'on_air' ? cfg.caps.higgsfield_per_run : cfg.caps.rehearsal_higgsfield_per_run;
@@ -32,7 +32,10 @@ async function generateFor(runId, conceptId, prompt, { by = null } = {}) {
     const { rows: [r] } = await db.query('SELECT ticket FROM swipe_runs WHERE id = $1', [runId]);
     refs = await require('./tickets').referenceImages(r?.ticket || {}, { max: 2 }).catch(() => []);
   }
-  const img = await higgsfield.generateImage(fullPrompt(scene) + (refs.length ? '\nFollow the attached reference for composition and mood only — do not copy its text, logos or product.' : ''), refs, { aspect: '9:16', context: `Swipe — ${c.card.name}` });
+  // the engine the person picked (Backpanel default, or the regenerate picker) — Nano Banana Pro when none
+  const pick = await require('./engines').resolveChoice(choice || cfg.engine);
+  const img = await higgsfield.generateImage(fullPrompt(scene) + (refs.length ? '\nFollow the attached reference for composition and mood only — do not copy its text, logos or product.' : ''), refs,
+    { aspect: '9:16', context: `Swipe — ${c.card.name}`, model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs });
   const { rows: [saved] } = await db.query('INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
     [runId, conceptId, scene, img.mimeType || 'image/jpeg', img.buffer, by]);
   const card = { ...c.card, image_prompt: scene, image_id: saved.id, image_at: new Date().toISOString() };

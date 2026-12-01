@@ -4,8 +4,10 @@
  * frame-relative. Text stays inside the safe area; every frame carries a locked, hidden "Safe zone" layer.
  * The Figma plugin draws exactly this list — no code from the model ever runs.
  */
-const FONT = { family: 'Sofia Sans Extra Condensed', style: 'Black Italic', fallback: { family: 'Inter', style: 'Bold' } };
-const BODY = { family: 'Inter', style: 'Medium', fallback: { family: 'Inter', style: 'Regular' } };
+const HEAD_FONT = { family: 'Sofia Sans Extra Condensed', style: 'Black Italic', fallback: { family: 'Inter', style: 'Bold' } };
+const BODY_FONT = { family: 'Inter', style: 'Medium', fallback: { family: 'Inter', style: 'Regular' } };
+const FONT = HEAD_FONT;
+const BODY = BODY_FONT;
 
 const TEMPLATES = {
   bold: 'Bold statement — big headline, product beside it',
@@ -33,7 +35,11 @@ const lum = (hex) => { const n = parseInt(String(hex).slice(1), 16); const r = (
  * One frame's layers. size: { w, h }. safe: { top, bottom, left, right } (px Meta may cover). lane: Particle | GT | SFY | WAC.
  * Returns [{ kind: 'rect'|'text'|'ellipse'|'safe', name, x, y, w, h, fill, radius?, text?, font?, size?, align?, color?, opacity? }]
  */
-function frameLayers(card, { w, h }, { safe = {}, lane = 'Particle' } = {}) {
+function frameLayers(card, { w, h }, { safe = {}, lane = 'Particle', house = null } = {}) {
+  // the team's own fonts when the page's ads have been read (house style), else Swipe's defaults
+  const { fontFor } = require('./house');
+  const FONT = fontFor(house, 'headline', HEAD_FONT);
+  const BODY = fontFor(house, 'body', BODY_FONT);
   const tall = h / w > 1.4;
   const wide = w / h >= 1;
   const pad = Math.round(w * 0.07);

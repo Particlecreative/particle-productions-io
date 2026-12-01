@@ -25,9 +25,11 @@ async function draw(frame, l) {
     node.resize(Math.max(1, l.w), Math.max(1, l.h));
     if (l.image != null && images.has(`img:${l.image}`)) {
       node.fills = [{ type: 'IMAGE', scaleMode: 'FILL', imageHash: images.get(`img:${l.image}`) }];
-      node.setPluginData('swipe-role', 'bg-image');
+      node.setPluginData('swipe-role', l.role || 'bg-image');
     } else node.fills = solid(l.fill, l.opacity);
     if (l.radius && l.kind === 'rect') node.cornerRadius = l.radius;
+    // frosted panels: blur what's behind them (the picture-to-layers rebuild, 1 Dec 2026)
+    if (Array.isArray(l.effects)) node.effects = l.effects.filter(e => e && /^(BACKGROUND|LAYER)_BLUR$/.test(e.type)).map(e => ({ type: e.type, radius: Math.max(0, Math.min(250, Number(e.radius) || 0)), visible: true, blurType: 'NORMAL' }));
   } else if (l.kind === 'scrim') {
     node = figma.createRectangle();
     node.resize(l.w, l.h);
@@ -41,7 +43,8 @@ async function draw(frame, l) {
     node.fills = solid(l.color || '#FFFFFF');
     node.textAlignHorizontal = l.align || 'LEFT';
     if (l.tracking) node.letterSpacing = { unit: 'PERCENT', value: l.tracking };
-    node.lineHeight = { unit: 'PERCENT', value: l.font && /Condensed/.test(l.font.family) ? 92 : 125 };
+    node.lineHeight = { unit: 'PERCENT', value: l.lineHeight || (l.font && /Condensed/.test(l.font.family) ? 92 : 125) };
+    if (l.textCase === 'UPPER') node.textCase = 'UPPER';
     node.textAutoResize = 'HEIGHT';
     node.resize(Math.max(20, l.w), node.height);
     if (l.opacity != null) node.opacity = l.opacity;
@@ -57,6 +60,10 @@ async function draw(frame, l) {
   node.name = l.name;
   frame.appendChild(node);
   node.x = l.x; node.y = l.y;
+  if (l.kind !== 'safe') {
+    if (l.visible === false) node.visible = false;
+    if (l.locked) node.locked = true;
+  }
   if (l.label && l.kind === 'rect') {
     const t = figma.createText();
     t.fontName = await font({ family: 'Inter', style: 'Medium' });

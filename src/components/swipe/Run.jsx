@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion, useMotionValue, useTransform, animate, AnimatePresence } from 'motion/react';
-import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Sparkles, Undo2, X, Check, ArrowUp, ImagePlus, Hammer, Eye } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Undo2, X, Check, ArrowUp, ImagePlus, Hammer, Eye, Wand2, AlertTriangle } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
 import { useSwipeNav } from './nav';
+import EnginePicker from './EnginePicker';
 
 const KILL_REASONS = ['off-brand', 'weak hook', 'wrong product', 'seen it'];
 const reduce = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -57,6 +58,13 @@ function MiniAd({ layers = [], imageId }) {
   );
 }
 
+/** A card's finished picture, whole (9:16). */
+function Picture({ id, alt, preview }) {
+  const fetched = useAuthImage(preview ? null : id);
+  const url = preview || fetched;   // preview: the local fixture's stand-in picture
+  return url ? <img src={url} alt={alt} className="w-full h-full object-contain" draggable={false} /> : <div className="w-full h-full flex items-center justify-center"><Loader2 size={18} className="animate-spin text-white/60" /></div>;
+}
+
 /** One swipeable card: tilt with the drag, SHIP IT / KILL stamps fading in, flick up to remix. */
 function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
   const x = useMotionValue(0);
@@ -101,7 +109,17 @@ function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
       }}
       whileTap={top ? { cursor: 'grabbing' } : undefined}
       role="group" aria-roledescription="concept card" aria-label={`Concept ${index + 1}: ${c.card.name} — ${c.card.headline}`}>
-      <div className="absolute inset-x-0 top-0 bottom-[118px]"><MiniAd layers={c.preview} imageId={c.card.image_id} /></div>
+      <div className="absolute inset-x-0 top-0 bottom-[118px]" style={{ background: '#05081a' }}>
+        {c.card.render_id ? <Picture id={c.card.render_id} preview={c.card.render_preview} alt={`${c.card.name}, drawn`} /> : <MiniAd layers={c.preview} imageId={c.card.image_id} />}
+        {['queued', 'drawing'].includes(c.card.render_status) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white sw-drawing">
+            <Loader2 size={22} className="animate-spin" />
+            <div className="text-[13px] font-semibold">{c.card.render_status === 'queued' ? 'In line…' : `Drawing on ${c.card.render_engine?.name || 'Higgsfield'}…`}</div>
+          </div>
+        )}
+        {c.card.render_status === 'failed' && <div className="absolute left-3 right-3 bottom-3 rounded-lg px-3 py-2 text-[12px] text-white flex gap-2 items-start" style={{ background: 'rgba(226,72,61,.92)' }}><AlertTriangle size={13} className="mt-0.5 flex-none" /> {c.card.render_error || 'The picture failed'}</div>}
+        {c.card.render_id && c.card.render_engine?.name && <span className="absolute top-3 left-3 sw-chip !bg-black/55 !text-white">{c.card.render_engine.name}</span>}
+      </div>
       <div className="absolute inset-x-0 bottom-0 h-[118px] px-5 py-3.5 text-white" style={{ background: '#030B2E' }}>
         <div className="sw-display text-[28px] leading-none truncate">{c.card.name}</div>
         <div className="text-[12px] mt-1.5 opacity-70 truncate">{(c.archetype || '').replace(/_/g, ' ')} · {c.card.template.replace(/_/g, ' ')}{c.card.copy_v ? ` · copy V${c.card.copy_v}` : ''}</div>
@@ -157,12 +175,15 @@ export default function Run({ notify, overview }) {
   const [safe, setSafe] = useState(false);
   const [regen, setRegen] = useState(null);       // { cid, prompt }
   const [busy, setBusy] = useState(false);
+  const [choice, setChoice] = useState(null);      // the picture engine for this run (Higgsfield, live)
+  const [redraw, setRedraw] = useState(null);      // { c, prompt } — redraw one card
+  const [drawing, setDrawing] = useState(false);
   const dealtKey = `sw_dealt_${runId}`;
   const dealt = useRef((() => { try { return sessionStorage.getItem(dealtKey) === '1'; } catch { return false; } })());
 
   const load = useCallback(() => swipeApi.run(runId).then((r) => { setRun(r); setError(null); return r; }).catch(setError), [runId]);
   useEffect(() => { load(); }, [load]);
-  const working = run && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting);
+  const working = run && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting || run.concepts?.some(c => ['queued', 'drawing'].includes(c.card.render_status)));
   useEffect(() => { if (!working) return undefined; const t = setInterval(load, 2500); return () => clearInterval(t); }, [working, load]);
   useEffect(() => {
     if (run?.status !== 'DEALT' || dealt.current) return undefined;
@@ -201,10 +222,16 @@ export default function Run({ notify, overview }) {
     setBusy(true);
     try { setRun(await swipeApi.build(runId, { images })); } catch (e) { notify(e.message, true); } finally { setBusy(false); }
   };
-  const regenerate = async () => {
+  const regenerate = async (pick) => {
     if (!regen?.prompt?.trim()) return;
-    try { const r = await swipeApi.regenerate(runId, regen.cid, regen.prompt); notify(r.note); setRegen({ ...regen, waiting: true }); setTimeout(() => setRegen(null), 90000); }
+    try { const r = await swipeApi.regenerate(runId, regen.cid, regen.prompt, pick || choice); notify(r.note); setRegen({ ...regen, waiting: true }); setTimeout(() => setRegen(null), 150000); }
     catch (e) { notify(e.message, true); }
+  };
+  // draw the cards as finished ads on the chosen engine (all that have no picture, or one with a new scene)
+  const draw = async (pick, { ids, prompt } = {}) => {
+    setDrawing(true);
+    try { setRun(await swipeApi.render(runId, { choice: pick, ...(ids ? { concept_ids: ids } : {}), ...(prompt ? { prompt } : {}) })); setRedraw(null); }
+    catch (e) { notify(e.message, true); } finally { setDrawing(false); }
   };
 
   if (error) return <div className="sw-panel p-4 text-sm" style={{ color: 'var(--sw-kill)' }}>{error.message}</div>;
@@ -259,8 +286,15 @@ export default function Run({ notify, overview }) {
   // ── the deal ──
   if (run.status === 'DEALT') {
     const top = deck[0];
+    const undrawn = run.concepts.filter(c => !c.card.render_id && c.decision !== 'kill' && !['queued', 'drawing'].includes(c.card.render_status));
+    const anyDrawn = run.concepts.some(c => c.card.render_id || ['queued', 'drawing'].includes(c.card.render_status));
     return (
       <div className="flex flex-col gap-4">{head}
+        <div className="flex flex-col gap-1.5">
+          <EnginePicker value={choice} onChange={setChoice} count={undrawn.length} notify={notify} admin
+            goLabel={undrawn.length ? `Draw ${undrawn.length} card${undrawn.length === 1 ? '' : 's'}` : 'All drawn'} disabled={!undrawn.length} busy={drawing} onGo={(pick) => draw(pick)} />
+          <div className="sw-note text-[12px]">{anyDrawn ? 'Each card is drawn as a finished ad — the product from its own sheet, the type like this page’s hand-made ads. Swipe on the pictures; the shipped ones are rebuilt as layers in Figma.' : 'Draw the cards as finished ads to swipe on real pictures (the product from its sheet, the type like this page’s own ads) — or swipe the layout cards as they are.'}</div>
+        </div>
         <div className="grid gap-5 items-start" style={{ gridTemplateColumns: 'minmax(160px, 220px) minmax(320px, 1fr) minmax(160px, 220px)' }}>
           {/* the kill pile */}
           <div className="flex flex-col gap-2">
@@ -277,7 +311,7 @@ export default function Run({ notify, overview }) {
           <div className="flex flex-col items-center gap-4">
             {deck.length ? (
               <>
-                <div className="relative w-full max-w-[400px]" style={{ aspectRatio: '1080 / 1468' }} role="list" aria-label={`${deck.length} concepts left`}>
+                <div className={`relative ${anyDrawn ? '' : 'w-full max-w-[400px]'}`} style={anyDrawn ? { aspectRatio: '900 / 1866', height: 'min(660px, calc(100vh - 480px))', minHeight: 440, maxWidth: '100%' } : { aspectRatio: '1080 / 1468' }} role="list" aria-label={`${deck.length} concepts left`}>
                   <AnimatePresence>
                     {deck.slice(0, 4).reverse().map((c) => {
                       const i = deck.indexOf(c);
@@ -290,6 +324,7 @@ export default function Run({ notify, overview }) {
                   <button type="button" className="sw-btn ghost" onClick={() => setRemix(top)}><ArrowUp size={16} /> Remix <kbd className="sw-note text-[10px]">↑</kbd></button>
                   <button type="button" className="sw-btn" onClick={() => decide(top, 'ship')}><Check size={16} /> Ship it <kbd className="text-[10px] opacity-70">→</kbd></button>
                 </div>
+                {top && <button type="button" className="sw-pill !py-1 !text-[12px]" disabled={['queued', 'drawing'].includes(top.card.render_status)} onClick={() => setRedraw({ c: top, prompt: top.card.image_prompt || '' })}><Wand2 size={12} /> {top.card.render_id ? 'Redraw this card' : 'Draw just this card'}</button>}
                 <div className="sw-note flex items-center gap-3">
                   <span>Card {run.concepts.length - deck.length + 1} of {run.concepts.length}</span>
                   {history.length > 0 && <button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={undo}><Undo2 size={12} /> Undo (Z)</button>}
@@ -308,7 +343,8 @@ export default function Run({ notify, overview }) {
                 <div className="text-[16px]">{shipped.length ? <><b>{shipped.length}</b> concept{shipped.length === 1 ? '' : 's'} to build. <b>{shipped.length * sizes}</b> frames across {sizes} sizes.</> : 'Put a card back from the pile, or deal again from the ticket.'}</div>
                 {shipped.length > 0 && (
                   <>
-                    <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={images} onChange={e => setImages(e.target.checked)} /> Generate a scene image for each (Higgsfield, about 2 credits each)</label>
+                    {shipped.some(c => c.card.render_id) && <div className="sw-note text-[13px] max-w-[46ch]"><b>{shipped.filter(c => c.card.render_id).length}</b> rebuilt from their pictures: a clean background (one more picture each) and live layers in this page’s own fonts. The original picture sits hidden on top to compare.</div>}
+                    {shipped.some(c => !c.card.render_id) && <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={images} onChange={e => setImages(e.target.checked)} /> Generate a scene image for the {shipped.some(c => c.card.render_id) ? 'cards without a picture' : 'cards'} (Higgsfield)</label>}
                     <button type="button" className="sw-btn" onClick={build} disabled={busy}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Hammer size={15} />} Build in Figma</button>
                     <div className="sw-note">Rehearsal: it goes to the Captain Caption test file, on a 🧪 copy of the page.</div>
                   </>
@@ -321,14 +357,26 @@ export default function Run({ notify, overview }) {
           <div className="flex flex-col gap-2">
             <div className="sw-label">Shipped ({shipped.length})</div>
             {shipped.map((c, i) => (
-              <div key={c.id} className="sw-panel px-3 py-2 text-[13px]">
-                <div className="font-semibold truncate">V{i + 1} · {c.card.name}</div>
-                <div className="sw-note truncate">{c.card.headline}</div>
+              <div key={c.id} className="sw-panel px-3 py-2 text-[13px] flex gap-2.5 items-center">
+                {c.card.render_id && <div className="w-[34px] h-[60px] rounded-[4px] overflow-hidden flex-none bg-black"><Picture id={c.card.render_id} preview={c.card.render_preview} alt="" /></div>}
+                <div className="min-w-0"><div className="font-semibold truncate">V{i + 1} · {c.card.name}</div>
+                  <div className="sw-note truncate">{c.card.headline}</div></div>
               </div>
             ))}
           </div>
         </div>
 
+        {redraw && (
+          <div className="sw-sheet-back" onClick={() => setRedraw(null)}>
+            <div className="sw-sheet !max-w-[640px]" onClick={e => e.stopPropagation()} role="dialog" aria-label="Redraw this card">
+              <div className="sw-stamp text-[30px]" style={{ color: 'var(--sw-ink)' }}>{redraw.c.card.render_id ? 'Redraw' : 'Draw'} “{redraw.c.card.name}”</div>
+              <div className="sw-note mt-1">The scene (the copy, colours and product stay the card’s):</div>
+              <textarea className="sw-input w-full mt-2 text-[13px]" rows={4} value={redraw.prompt} onChange={e => setRedraw({ ...redraw, prompt: e.target.value })} autoFocus />
+              <div className="mt-3"><EnginePicker compact value={choice} onChange={setChoice} count={1} goLabel={redraw.c.card.render_id ? 'Redraw' : 'Draw'} busy={drawing} notify={notify}
+                onGo={(pick) => draw(pick, { ids: [redraw.c.id], prompt: redraw.prompt.trim() !== (redraw.c.card.image_prompt || '').trim() ? redraw.prompt : null })} /></div>
+            </div>
+          </div>
+        )}
         {remix && (
           <div className="sw-sheet-back" onClick={() => setRemix(null)}>
             <motion.div className="sw-sheet" initial={reduce() ? false : { rotateY: 90 }} animate={{ rotateY: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 30 }} onClick={e => e.stopPropagation()} role="dialog" aria-label="Remix the hook">
@@ -397,11 +445,9 @@ export default function Run({ notify, overview }) {
                       regen?.cid === c.id && !regen.waiting ? (
                         <div className="flex flex-col gap-1.5 mt-2">
                           <textarea className="sw-input text-[13px]" rows={4} value={regen.prompt} onChange={e => setRegen({ ...regen, prompt: e.target.value })} autoFocus />
-                          <div className="flex gap-2">
-                            <button type="button" className="sw-btn small" onClick={regenerate}><Sparkles size={12} /> Regenerate</button>
-                            <button type="button" className="sw-btn ghost small" onClick={() => setRegen(null)}>Cancel</button>
-                          </div>
-                          <div className="sw-note text-[11px]">One 9:16 image on Higgsfield (~2 credits); it replaces this variation’s background in all 3 sizes, in Swipe and in Figma.</div>
+                          <EnginePicker compact value={choice} onChange={setChoice} count={1} goLabel="Regenerate" notify={notify} onGo={(pick) => regenerate(pick)} />
+                          <button type="button" className="sw-btn ghost small self-start" onClick={() => setRegen(null)}>Cancel</button>
+                          <div className="sw-note text-[11px]">One 9:16 picture{c.card.render_id ? ' — an edit of its clean background, so the copy keeps its place' : ''}; it replaces this variation’s background in all 3 sizes, in Swipe and in Figma.</div>
                         </div>
                       ) : (
                         <button type="button" className="sw-pill !py-1 !text-[12px] mt-2" disabled={pending || (regen?.cid === c.id && regen.waiting)} onClick={() => setRegen({ cid: c.id, prompt: c.card.image_prompt || '' })}>

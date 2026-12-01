@@ -241,13 +241,15 @@ function toJpeg(buffer) {
 }
 
 /**
- * One 16:9 storyboard frame with Nano Banana Pro (2 credits). referenceImages: [{ base64, mimeType }] — the first ones
- * matter most. Returns { buffer, mimeType, jobId }.
+ * One picture. Default: a 16:9 storyboard frame with Nano Banana Pro at 2k (2 credits). referenceImages: [{ base64, mimeType }]
+ * — the first ones matter most. Returns { buffer, mimeType, jobId }.
+ * opts: aspect ('16:9' default, Swipe asks '9:16'), context (shown in Higgsfield's history), and for Swipe's engine choice
+ * model (any Higgsfield image model id), params (its own settings, e.g. { resolution: '2k', quality: 'high' }),
+ * refRole ('image_references' or 'image' — what that model calls a reference) and maxRefs.
  */
-// opts.aspect ('16:9' default, Swipe asks '9:16') and opts.context (shown in Higgsfield's history)
 async function generateImage(prompt, referenceImages = [], opts = {}) {
   const session = await openSession();
-  const refs = referenceImages.filter(r => r?.base64 && REF_TYPES[(r.mimeType || 'image/jpeg').toLowerCase()]).slice(0, 14);
+  const refs = referenceImages.filter(r => r?.base64 && REF_TYPES[(r.mimeType || 'image/jpeg').toLowerCase()]).slice(0, Math.max(0, Math.min(16, opts.maxRefs ?? 14)));
 
   // Reference photos go into Higgsfield's storage first — a generation takes their media ids, not the bytes
   let medias = [];
@@ -266,18 +268,18 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
       if (!r.ok) throw new HiggsfieldError(`A reference photo didn't upload to Higgsfield (${r.status})`);
     }));
     await callTool(session, 'media_confirm', { type: 'image', media_ids: uploads.map(u => u.media_id) });
-    medias = uploads.map(u => ({ value: u.media_id, role: 'image_references' }));
+    medias = uploads.map(u => ({ value: u.media_id, role: opts.refRole || 'image_references' }));
   }
 
   const submitted = await callTool(session, 'generate_image_batch', {
     context: opts.context || 'Storyboard frame for a commercial script in Particle CP',
-    requests: [{ index: 0, params: { model: IMAGE_MODEL, prompt, aspect_ratio: opts.aspect || '16:9', resolution: '2k', use_unlim: false, ...(medias.length ? { medias } : {}) } }],
+    requests: [{ index: 0, params: { model: opts.model || IMAGE_MODEL, prompt, aspect_ratio: opts.aspect || '16:9', ...(opts.params || { resolution: '2k' }), use_unlim: false, ...(medias.length ? { medias } : {}) } }],
   });
   const jobId = submitted.jobs?.[0]?.job_id;
   if (!jobId) throw toolError(String(submitted.jobs?.[0]?.error || submitted.errors?.[0]?.error || submitted.text || "the frame wasn't accepted"));
 
-  // Nano Banana Pro takes ~45s; jobs_wait holds each call for up to 15s
-  const deadline = Date.now() + 4 * 60 * 1000;
+  // Nano Banana Pro takes ~45s (some engines a few minutes); jobs_wait holds each call for up to 15s
+  const deadline = Date.now() + (opts.timeoutMs || 4 * 60 * 1000);
   for (;;) {
     const w = await callTool(session, 'jobs_wait', { jobs: [{ index: 0, job_id: jobId }], timeout_seconds: 15 });
     const job = w.jobs?.[0];

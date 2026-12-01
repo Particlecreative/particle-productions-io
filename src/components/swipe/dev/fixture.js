@@ -133,6 +133,18 @@ function preview(c) {
   return L;
 }
 const stepNow = (r, text) => r.steps.push({ at: new Date().toISOString(), text });
+
+// ── picture engines (local preview: a slice of Higgsfield's real catalog, fake prices) ──
+const ENGINES = [
+  { id: 'nano_banana_pro', name: 'Nano Banana Pro', provider: 'Google', credits: 2, description: 'Ultimate quality, text and diagrams', tags: ['quality', 'text-rendering', 'photorealistic'], params: [{ name: 'resolution', options: ['1k', '2k', '4k'], default: '2k' }], elements: true, good_text: true },
+  { id: 'gpt_image_2_6', name: 'GPT Image 2.6', provider: 'OpenAI', credits: 1.5, description: 'GPT Image 2.6 Sunburst image generation and editing', tags: ['text-rendering', 'editing'], params: [{ name: 'quality', options: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'], default: 'low' }, { name: 'resolution', options: ['1k', '2k', '4k'], default: '1k' }], elements: true, good_text: true },
+  { id: 'nano_banana_2_1', name: 'Nano Banana 2.1', provider: 'Google', credits: 1, description: 'Nano Banana 2.1 image generation with image and video references', tags: ['fast'], params: [{ name: 'resolution', options: ['1k', '2k', '4k'], default: '1k' }], elements: false, good_text: false, new: true },
+  { id: 'seedream_v4_5', name: 'Seedream 4.5', provider: 'Bytedance', credits: 1, description: '4K output, precise control, transformations', tags: ['4k'], params: [{ name: 'quality', options: ['basic', 'high'], default: 'basic' }], elements: true, good_text: false },
+  { id: 'flux_3_image', name: 'FLUX 3 Image', provider: 'Black Forest Labs', credits: 1.2, description: 'FLUX 3 image generation and editing with up to ten reference images', tags: ['multi-reference'], params: [{ name: 'resolution', options: ['768sq', '1k', '1.5k', '2k', '4k'], default: '1k' }], elements: false, good_text: false, new: true },
+  { id: 'ideogram_4_6', name: 'Ideogram 4.6', provider: 'Ideogram', credits: 1.8, description: 'Ideogram 4.6 image generation, references and masked editing', tags: ['typography'], params: [{ name: 'quality', options: ['low', 'medium', 'high'], default: 'medium' }, { name: 'resolution', options: ['2k', '4k'], default: '2k' }], elements: false, good_text: true },
+];
+const priceOf = (model, params = {}) => { const e = ENGINES.find(x => x.id === model) || ENGINES[0]; let c = e.credits; if (params.resolution === '4k') c *= 2; if (/high|xhigh|max/.test(params.quality || '')) c *= params.quality === 'max' ? 4 : 2.5; return Math.round(c * 10) / 10; };
+const swatch = (c) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1600"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.background}"/><stop offset="1" stop-color="${c.accent}"/></linearGradient></defs><rect width="900" height="1600" fill="url(#g)"/><rect x="330" y="980" width="240" height="430" rx="30" fill="#ffffff" opacity=".18"/><text x="450" y="560" font-family="Sofia Sans Extra Condensed, sans-serif" font-weight="900" font-style="italic" font-size="96" fill="${c.text_color}" text-anchor="middle">${String(c.headline).replace(/[<&>]/g, '').slice(0, 22).toUpperCase()}</text><text x="450" y="660" font-family="Inter, sans-serif" font-size="34" fill="${c.text_color}" text-anchor="middle" opacity=".8">drawn (local preview)</text></svg>`)}`;
 function runView(r) {
   return { ...r, concepts: r.concepts.map(c => ({ ...c, preview: preview(c.card) })) };
 }
@@ -172,7 +184,20 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     setTimeout(() => { r.concepts = CARDS.map(([name, archetype, template, headline, background, accent, text_color, v], i) => ({ id: id * 100 + i, position: i, archetype, headline, decision: null, card: { name, archetype, template, headline, background, accent, text_color, copy_v: v, why: v ? `Ticket copy V${v} · ${template.replace('_', ' ')} is used on this page in 2026` : 'A new hook in a layout the team uses on NeoRoot', alt_hooks: ['Thinning Is A Choice Now.', 'Your Scalp Called. It Wants Back In.', 'Once A Week Beats Never.'], image_prompt: 'A man in his 40s in a sunlit bathroom, looking at his crown in a hand mirror, calm morning light' } })); r.status = 'DEALT'; r.credits = { claude_usd: 0.11 }; stepNow(r, 'Dealt 6 concepts (Claude, 11¢)'); }, 1800);
     return runView(r);
   }
-  const rm = p.match(/^\/runs\/(\d+)(\/decide|\/build|\/thumbs|\/concepts\/(\d+)\/image)?$/);
+  if (p === '/engines') return { engines: ENGINES, choice: state.engine || { model: 'nano_banana_pro', params: { resolution: '2k' } }, clean_choice: { model: 'nano_banana_pro', params: { resolution: '2k' } }, meta: { refreshed_at: new Date(Date.now() - 4 * 3600e3).toISOString(), by: 'nightly', count: ENGINES.length, balance: { credits: 184322, plan: 'enterprise' }, added: ['flux_3_image'], gone: [] }, refreshing: false };
+  if (p === '/engines/quote') { let params = {}; try { params = JSON.parse(qs.get('params') || '{}'); } catch { /* */ } return { model: qs.get('model'), params, credits: priceOf(qs.get('model'), params) }; }
+  if (p === '/engines/refresh') return { queued: true, note: 'Reading Higgsfield’s engines — about a minute' };
+  if (p === '/products' || p === '/products/refresh' || p.startsWith('/products/')) {
+    if (p === '/products/refresh') return { queued: true, note: 'Reading the product sheets and Higgsfield elements — a minute or two' };
+    state.products ||= [
+      { key: 'facecream', label: 'Face Cream', has_sheet: true, elements: [{ id: 'el-fc', name: 'face-cream', project: 'Face cream_Comedy', description: '' }], element_id: null, auto_element: 'el-fc' },
+      { key: 'instanteyefirmingcream', label: 'Instant Eye Firming Cream', has_sheet: true, elements: [{ id: 'el-on', name: 'prop_iefc-cap-on-v2', project: 'IEFC commercial', description: 'CAP ON (v2, with 360° product sheet)' }, { id: 'el-off', name: 'prop_iefc-cap-off-v2', project: 'IEFC commercial', description: 'CAP OFF (v2)' }], element_id: null, auto_element: 'el-on' },
+      { key: 'shampoo', label: 'Shampoo', has_sheet: true, elements: [], element_id: null, auto_element: null },
+    ];
+    if (method === 'PUT') { const k = decodeURIComponent(p.split('/')[2]); state.products = state.products.map(x => (x.key === k ? { ...x, element_id: body.element_id === 'auto' ? null : body.element_id } : x)); return { products: state.products }; }
+    return { products: state.products, sheets_url: 'https://www.dropbox.com/scl/fo/FAKE/sheets?dl=0', meta: { refreshed_at: new Date(Date.now() - 4 * 3600e3).toISOString(), notes: ['10 product sheets', '61 Higgsfield elements read, 4 show a product'] }, refreshing: false };
+  }
+  const rm = p.match(/^\/runs\/(\d+)(\/decide|\/build|\/thumbs|\/render|\/concepts\/(\d+)\/image)?$/);
   if (rm) {
     const r = runs[rm[1]];
     if (!r) throw Object.assign(new Error('No such run (the local preview forgets runs on reload)'), { status: 404 });
@@ -194,6 +219,17 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
       return runView(r);
     }
     if (rm[2] === '/thumbs') return { thumbs: {} };
+    if (rm[2] === '/render') {
+      const e = ENGINES.find(x => x.id === body?.choice?.model) || ENGINES[0];
+      const todo = body?.concept_ids?.length ? r.concepts.filter(c => body.concept_ids.includes(c.id)) : r.concepts.filter(c => !c.card.render_id && c.decision !== 'kill');
+      todo.forEach((c, i) => {
+        c.card = { ...c.card, render_status: 'queued', render_error: null, render_engine: { model: e.id, name: e.name } };
+        setTimeout(() => { c.card = { ...c.card, render_status: 'drawing' }; }, 400 + i * 300);
+        setTimeout(() => { c.card = { ...c.card, render_status: 'done', render_id: 9000 + c.id, render_preview: swatch(c.card), ...(body.prompt ? { image_prompt: body.prompt } : {}) }; }, 2600 + i * 700);
+      });
+      stepNow(r, `Drawing ${todo.length} cards on ${e.name} (${priceOf(e.id, body?.choice?.params)} credits each)`);
+      return runView(r);
+    }
     if (rm[3]) {
       const c = r.concepts.find(x => x.id === Number(rm[3]));
       const op = { id: `op${Date.now()}`, v: r.concepts.filter(x => x.decision === 'ship').indexOf(c) + 1, done: false };
@@ -207,7 +243,7 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
   if (p === '/library') return { version: state.version, sections: 412, unclassified: 184, archetypes: ARCH.map(([key, name, count]) => ({ key, name, count, share: count / 412, status: 'learning', win_rate: null, examples: [1, 2, 3].map(i => ({ file_key: FILES[0].file_key, file: 'MEDIA-Products-2026', page: 'Face Cream', page_id: '1:6', id: `${key}:${i}`, name: `Face Cream | Meta | ${name} ${i} | ALEX`, concept: `${name} ${i}` })) })) };
   if (p === '/thumbs') return { thumbs: Object.fromEntries((qs.get('ids') || '').split(',').map(id => [id, null])) };
   if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_groups: ['Form Requests'], queue_statuses: ['Pending', 'Ready for Assignment'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };
-  if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; return fixtureCall('/settings'); }
+  if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; if (body.engine) state.engine = body.engine; return fixtureCall('/settings'); }
   if (p === '/mode' || p === '/kill') {
     const to = p === '/kill' ? 'rehearsal' : body.to;
     if (to === 'on_air' && String(body?.confirm || '').trim().toUpperCase() !== 'ON AIR') throw Object.assign(new Error('Type ON AIR to switch to live'), { status: 400 });

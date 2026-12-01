@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Loader2, RefreshCw, Trash2, ArrowUp, ArrowDown, Lock, CheckCircle2, XCircle, ExternalLink } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
+import EnginePicker, { loadEngines } from './EnginePicker';
+import { AuthImg } from './References';
 
 const SECTIONS = [
-  ['mode', 'Mode'], ['files', 'Files & routing'], ['structure', 'Learned structure'], ['templates', 'Templates'],
+  ['mode', 'Mode'], ['files', 'Files & routing'], ['structure', 'Learned structure'], ['pictures', 'Pictures'], ['templates', 'Templates'],
   ['output', 'Output rules'], ['connections', 'Connections'], ['access', 'Access & limits'], ['runs', 'Runs log'],
 ];
 // statuses that start a Captain Caption review — the hand-off status must not be one of them
@@ -36,6 +38,7 @@ export default function Admin({ overview, reload, notify }) {
             {section === 'mode' && <ModeSection settings={settings} log={log} onChanged={(r) => { setSettings(r.settings); setLog(r.switch_log); reload(); }} save={save} notify={notify} />}
             {section === 'files' && <FilesSection notify={notify} />}
             {section === 'structure' && <StructureSection overview={overview} notify={notify} reload={reload} />}
+            {section === 'pictures' && <PicturesSection settings={settings} save={save} notify={notify} />}
             {section === 'templates' && <TemplatesSection />}
             {section === 'output' && <OutputSection settings={settings} save={save} />}
             {section === 'connections' && <ConnectionsSection overview={overview} notify={notify} />}
@@ -54,6 +57,81 @@ function Panel({ title, note, children, right }) {
       <div className="flex items-start gap-3"><div><h3 className="sw-h2">{title}</h3>{note && <p className="sw-note mt-0.5 max-w-[72ch]">{note}</p>}</div>{right && <div className="ml-auto flex items-center gap-2">{right}</div>}</div>
       {children}
     </section>
+  );
+}
+
+// ── Pictures: engines (Higgsfield, live) and how each product looks (Tomer, 1 Dec 2026) ──
+function PicturesSection({ settings, save, notify }) {
+  const [eng, setEng] = useState(null);
+  const [prod, setProd] = useState(null);
+  const [url, setUrl] = useState(settings.product_sheets_url || '');
+  const loadProducts = useCallback(() => swipeApi.products().then(setProd).catch(e => notify(e.message, true)), [notify]);
+  useEffect(() => { loadEngines(true).then(setEng).catch(() => null); loadProducts(); }, [loadProducts]);
+  useEffect(() => {
+    if (!prod?.refreshing && !eng?.refreshing) return undefined;
+    const t = setInterval(() => { loadProducts(); loadEngines(true).then(setEng).catch(() => null); }, 8000);
+    return () => clearInterval(t);
+  }, [prod?.refreshing, eng?.refreshing, loadProducts]);
+  const meta = eng?.meta;
+  const refreshEngines = async () => { try { const r = await swipeApi.refreshEngines(); notify(r.note); setEng(e => ({ ...e, refreshing: true })); } catch (e) { notify(e.message, true); } };
+  const refreshProducts = async () => { try { const r = await swipeApi.refreshProducts(); notify(r.note); setProd(p => ({ ...p, refreshing: true })); } catch (e) { notify(e.message, true); } };
+  const pick = async (key, element_id) => { try { const r = await swipeApi.pickElement(key, element_id); setProd(p => ({ ...p, products: r.products })); notify('Saved'); } catch (e) { notify(e.message, true); } };
+  return (
+    <>
+      <Panel title="Picture engines" note="Higgsfield’s own catalog, read every morning at 05:00 with each engine’s price per 9:16 picture. New engines appear by themselves (marked NEW for two weeks); gone ones drop out. Every Draw / Regenerate button lets the person pick, with a live price."
+        right={<button type="button" className="sw-btn ghost small" onClick={refreshEngines} disabled={eng?.refreshing}><RefreshCw size={12} className={eng?.refreshing ? 'animate-spin' : ''} /> Refresh from Higgsfield</button>}>
+        <div className="flex flex-wrap gap-2 text-[12px]">
+          <span className="sw-chip">{eng?.engines?.length ?? '…'} engines</span>
+          <span className="sw-chip">Read {fmt(meta?.refreshed_at)}{meta?.by ? ` · ${meta.by}` : ''}</span>
+          {meta?.balance?.credits != null && <span className="sw-chip">Plan: {Math.round(meta.balance.credits).toLocaleString()} credits left</span>}
+          {meta?.added?.length > 0 && <span className="sw-chip">New since last read: {meta.added.join(', ')}</span>}
+          {meta?.gone?.length > 0 && <span className="sw-chip">Gone: {meta.gone.join(', ')}</span>}
+        </div>
+        <div className="flex flex-col gap-1.5"><div className="sw-label">Default for drawing the cards</div>
+          <EnginePicker value={settings.engine} onChange={(v) => save({ engine: v }, 'Default engine saved')} notify={notify} admin /></div>
+        <div className="flex flex-col gap-1.5"><div className="sw-label">Clean-up (takes the words out of a picture, for the Figma background) — pick one that edits without changing the rest</div>
+          <EnginePicker value={settings.clean_engine} onChange={(v) => save({ clean_engine: v }, 'Clean-up engine saved')} notify={notify} /></div>
+      </Panel>
+      <Panel title="Product looks" note="So the product is the real one: each engine gets the product’s own sheet as its first reference, and engines that take Higgsfield Elements also get the product’s element. Read every morning; pick an element per product, or none."
+        right={<button type="button" className="sw-btn ghost small" onClick={refreshProducts} disabled={prod?.refreshing}><RefreshCw size={12} className={prod?.refreshing ? 'animate-spin' : ''} /> Refresh</button>}>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 flex-1 min-w-[280px]"><span className="sw-label">Product-sheets folder (Dropbox shared link — kept in the database, never in the code)</span>
+            <input className="sw-input" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.dropbox.com/scl/fo/…" /></label>
+          <button type="button" className="sw-btn small" disabled={url === (settings.product_sheets_url || '')} onClick={async () => { await save({ product_sheets_url: url }, 'Link saved — refreshing'); refreshProducts(); }}>Save link</button>
+        </div>
+        {prod?.meta && <div className="sw-note text-[12px]">Read {fmt(prod.meta.refreshed_at)} · {(prod.meta.notes || []).join(' · ')}</div>}
+        {!prod ? <Loader2 className="animate-spin" size={16} /> : !prod.products.length ? <div className="sw-note">No products yet — save the sheets link and refresh.</div> : (
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+            {prod.products.map(p => {
+              const using = p.element_id === '' ? null : p.element_id || p.auto_element;
+              return (
+                <div key={p.key} className="sw-panel p-3 flex flex-col gap-2">
+                  <div className="flex items-center gap-2"><div className="font-semibold">{p.label}</div><span className="ml-auto sw-note text-[11px]">{p.has_sheet ? 'sheet ✓' : 'no sheet'}</span></div>
+                  {p.has_sheet && <AuthImg src={`/api/swipe/products/${encodeURIComponent(p.key)}/sheet`} alt={`${p.label} product sheet`} className="w-full aspect-[16/9] object-cover rounded-md" />}
+                  <div className="sw-label">Higgsfield element {p.element_id == null ? '(automatic)' : ''}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" className={`sw-pill !py-1 !text-[11px] ${p.element_id == null ? 'on' : ''}`} onClick={() => pick(p.key, 'auto')}>Automatic</button>
+                    <button type="button" className={`sw-pill !py-1 !text-[11px] ${p.element_id === '' ? 'on' : ''}`} onClick={() => pick(p.key, '')}>None</button>
+                  </div>
+                  {p.elements.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {p.elements.map(e => (
+                        <button key={e.id} type="button" title={`${e.name} · ${e.project}${e.description ? `\n${e.description}` : ''}`} onClick={() => pick(p.key, e.id)}
+                          className="flex flex-col items-center gap-1 w-[76px] rounded-lg p-1" style={{ outline: using === e.id ? '2px solid var(--sw-signal)' : '1px solid var(--sw-line)' }}>
+                          <AuthImg src={`/api/swipe/elements/${e.id}/thumb`} alt={e.name} className="w-[66px] h-[66px] object-cover rounded-md" />
+                          <span className="text-[10.5px] leading-tight text-center line-clamp-2">{e.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : <div className="sw-note text-[12px]">No Higgsfield element shows this product — the sheet does the work.</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+      <Panel title="House style" note="Fonts and layer names come from the designers’ own hand-made frames on the page each ticket lands on (its newest sections, read through the Figma API at build time). The picture engines are told those fonts too, and the build log says which it used." />
+    </>
   );
 }
 

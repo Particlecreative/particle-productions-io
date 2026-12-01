@@ -1,7 +1,8 @@
 /**
  * swipe-worker — Swipe's separate process (docker-compose service "swipe-worker"). The API only queues; the structure
  * crawl (and, next, concept dealing and Figma builds) runs here so CP Panel never waits on Figma.
- * Its clock: the nightly read-only crawl of the MEDIA files at 05:00 Asia/Jerusalem (Settings → crawl).
+ * Its clock: the nightly read-only crawl of the MEDIA files at 05:00 Asia/Jerusalem (Settings → crawl), and with it the
+ * daily read of Higgsfield's picture engines (prices included) and the product looks (sheets + Higgsfield elements).
  */
 require('dotenv').config();
 
@@ -25,11 +26,20 @@ startWorker({
       }
     },
     swipe_build: (p) => require('./lib/swipe/build').buildJob(p),
+    // the cards drawn as finished ads, on the engine the person picked
+    swipe_render: (p) => require('./lib/swipe/render').renderJob(p),
+    // the daily reads: Higgsfield's engines (with prices) and how each product looks
+    swipe_engines: (p) => require('./lib/swipe/engines').refresh({ by: p.by || 'nightly' }),
+    swipe_products: async (p) => require('./lib/swipe/products').refresh(await getConfig(), { by: p.by }),
     // a variation's new image → swapped into Figma by the plugin when the run is built
     swipe_image: async (p) => {
       const step = (text) => db.query(`UPDATE swipe_runs SET steps = steps || $2::jsonb WHERE id = $1`, [p.run_id, JSON.stringify([{ at: new Date().toISOString(), text }])]);
       try {
-        const r = await require('./lib/swipe/images').generateFor(p.run_id, p.concept_id, p.prompt, { by: p.by });
+        const { rows: [c] } = await db.query('SELECT card FROM swipe_concepts WHERE id = $1', [p.concept_id]);
+        // a card rebuilt from a picture gets a new scene as an edit of its clean background (same composition)
+        const r = c?.card?.render_id
+          ? await require('./lib/swipe/render').newScene(p.run_id, p.concept_id, p.prompt, p.choice, { by: p.by })
+          : await require('./lib/swipe/images').generateFor(p.run_id, p.concept_id, p.prompt, { by: p.by, choice: p.choice });
         await step('New scene image generated (Higgsfield)');
         await require('./lib/swipe/build').queueImageSwap(p.run_id, p.concept_id);
         return r;
@@ -57,6 +67,9 @@ const tick = async () => {
     if (rows.length) return;
     const id = await enqueue('swipe_crawl', { by: 'nightly' }, { dedupeKey: `crawl:${date}` });
     if (id) console.log(`[swipe-worker] nightly crawl queued (job ${id})`);
+    // and Higgsfield's engines + the product looks, once a day too
+    await enqueue('swipe_engines', { by: 'nightly' }, { dedupeKey: `engines:${date}` });
+    await enqueue('swipe_products', { by: 'nightly' }, { dedupeKey: `products:${date}` });
   } catch (e) { console.warn('[swipe-worker] tick failed:', e.message); }
 };
 setTimeout(tick, 20 * 1000);

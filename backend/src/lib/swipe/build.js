@@ -12,6 +12,7 @@ const db = require('../../db');
 const { getConfig } = require('./config');
 const { reader, writer } = require('./figma');
 const { frameLayers, safeZoneIssues } = require('./layout');
+const { frameFromMap } = require('./rebuild');
 const { verify } = require('./place');
 const structure = require('./structure');
 
@@ -47,12 +48,15 @@ async function prepareBuild(runId, user) {
   const snapshot = near.map(n => ({ id: n.id, kind: n.type === 'SECTION' ? 'section' : 'frame', name: String(n.name).replace(/&amp;/g, '&'), x: n.x, y: n.y, w: n.w, h: n.h, url: urls[n.id] || null }));
 
   const lane = ticket.lane || 'Particle';
+  // the designers' own fonts and layer names, read from the newest hand-made frames on this page
+  const house = await require('./house').houseStyle({ route: dest.route });
   const frames = [];
   for (const f of dest.frames) {
     const c = concepts[f.v - 1];
     if (!c) continue;
     const safe = cfg.safe_zones?.[f.size] || {};
-    const layers = frameLayers(c.card, { w: f.w, h: f.h }, { safe, lane });
+    // a card drawn as a finished picture is rebuilt from it (layout map + clean plate); the others use their template
+    const layers = c.card.map && c.card.render_id ? frameFromMap(c.card, { w: f.w, h: f.h }, { safe, house }) : frameLayers(c.card, { w: f.w, h: f.h }, { safe, lane, house });
     frames.push({ name: f.name, size: f.size, v: f.v, x: f.x, y: f.y, w: f.w, h: f.h, concept: c.card.name, layers, issues: safeZoneIssues(layers, { w: f.w, h: f.h }, safe) });
   }
   const { rows: [prev] } = await db.query('SELECT * FROM swipe_placements WHERE monday_item_id = $1 AND mode = $2 AND file_key = $3', [ticket.id, 'rehearsal', cfg.test_file_key]);
@@ -70,6 +74,8 @@ async function prepareBuild(runId, user) {
   const issues = frames.flatMap(f => f.issues.map(i => `${f.name}: ${i.layer} sits ${i.px}px into the ${i.side} safe zone`));
   await db.query(`UPDATE swipe_runs SET status = 'BUILDING', target = $2, result = $3 WHERE id = $1`,
     [runId, JSON.stringify({ ...run.target, route: dest.route, slot: dest.slot, section_name: dest.section_name }), JSON.stringify({ plan, urls: snapshot.map(s => s.url), queued_at: new Date().toISOString(), queued_by: user?.name || null, progress: { done: 0, total: frames.length } })]);
+  if (house?.roles?.headline) await step(runId, `Fonts from this page’s own ads (${house.frames} frames): headline ${house.roles.headline.family} ${house.roles.headline.style}${house.roles.body ? `, body ${house.roles.body.family} ${house.roles.body.style}` : ''}${Object.keys(house.layer_names || {}).length ? ` · layer names ${Object.values(house.layer_names).slice(0, 4).join(', ')}` : ''}`);
+  else await step(runId, 'Couldn’t read this page’s own ads for fonts — using Swipe’s defaults');
   await step(runId, `Planned ${frames.length} frames (${concepts.length} cop${concepts.length === 1 ? 'y' : 'ies'} × ${dest.sizes.length} sizes) in ${testFile.name} › ${plan.page_name}, with ${snapshot.length} snapshots of the real page`);
   if (issues.length) await step(runId, `Safe zones: ${issues.slice(0, 3).join(' · ')}${issues.length > 3 ? ` (+${issues.length - 3})` : ''}`);
   await step(runId, 'Waiting for the Swipe plugin in the test file');
@@ -98,10 +104,26 @@ async function newKey(user) {
 async function buildJob({ run_id, images = false, by = null }) {
   const runId = Number(run_id);
   try {
+    // cards drawn as pictures: the clean plate (Background) and the layout map (the layers), three at a time
+    const { rows: drawn } = await db.query(`SELECT id, card FROM swipe_concepts WHERE run_id = $1 AND decision = 'ship' AND card ? 'render_id' AND card->>'render_id' IS NOT NULL ORDER BY decided_at, position`, [runId]);
+    const todo = drawn.filter(c => !c.card.clean_id || !c.card.map);
+    if (todo.length) {
+      await step(runId, `Taking ${todo.length} picture${todo.length === 1 ? '' : 's'} apart: a clean background (Higgsfield) and a layout map (Claude) for each`);
+      const { cleanCard } = require('./render');
+      const { mapCard } = require('./rebuild');
+      for (let i = 0; i < todo.length; i += 3) {
+        const part = todo.slice(i, i + 3);
+        const res = await Promise.allSettled(part.map(async (c) => {
+          await Promise.all([c.card.clean_id ? null : cleanCard(runId, c.id, { by }), c.card.map ? null : mapCard(runId, c.id)]);
+        }));
+        res.forEach((r, k) => { if (r.status === 'rejected') step(runId, `“${part[k].card.name}” couldn’t be taken apart (${r.reason?.message || r.reason}) — it builds from its template`); });
+      }
+      await step(runId, 'Pictures taken apart');
+    }
     if (images) {
       const { generateFor } = require('./images');
       const { rows: shipped } = await db.query(`SELECT id, card FROM swipe_concepts WHERE run_id = $1 AND decision = 'ship' ORDER BY decided_at, position`, [runId]);
-      const todo = shipped.filter(c => !c.card.image_id);
+      const todo = shipped.filter(c => !c.card.image_id && !c.card.render_id);
       if (todo.length) await step(runId, `Generating ${todo.length} scene image${todo.length === 1 ? '' : 's'} on Higgsfield (Nano Banana Pro, about a minute)`);
       for (let i = 0; i < todo.length; i += 3) {
         const part = todo.slice(i, i + 3);

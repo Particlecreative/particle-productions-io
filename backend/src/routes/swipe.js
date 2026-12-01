@@ -5,6 +5,9 @@
  *   GET  /tickets · /tickets/:id      the queue (where each lands) · one ticket: brief, references, destination + mini-map
  *   PUT  /tickets/:id/destination     (admin) another page or slot → stored as a correction · DELETE resets it
  *   GET  /library · /thumbs           archetypes learned from 2026 · section thumbnails (Figma renders, cached)
+ *   GET  /engines · /engines/quote    Higgsfield's picture engines (refreshed daily) · a live price for one choice
+ *   POST /runs/:id/render             draw cards as finished ads on the chosen engine (swipe-worker)
+ *   GET  /products · PUT /products/:key   how each product looks (sheets + Higgsfield elements) · pick the element
  *   ── backpanel (admin) ──
  *   GET|PUT /settings                 output rules, statuses, caps, access (never the mode)
  *   POST /mode {to, confirm}          Rehearsal ⇄ On Air (On Air needs confirm "ON AIR") · POST /kill → Rehearsal now
@@ -196,13 +199,30 @@ router.post('/runs/:id/build', wrap(async (req, res) => {
   await enqueue('swipe_build', { run_id: r.id, images: !!req.body?.images, by: req.user.name || null });
   res.status(202).json(await runOut(r.id));
 }));
+// Draw cards as finished ads (Tomer, 1 Dec 2026) on the engine the person picked. Body: { choice: { model, params },
+// concept_ids?: [] (default: every card without a picture), prompt?: a new scene for one card }
+router.post('/runs/:id/render', wrap(async (req, res) => {
+  const { cleanChoice } = require('../lib/swipe/config');
+  const runId = Number(req.params.id);
+  const choice = cleanChoice(req.body?.choice || req.swipe.engine || { model: 'nano_banana_pro' });
+  const { rows: all } = await db.query('SELECT id, card, decision FROM swipe_concepts WHERE run_id = $1 ORDER BY position', [runId]);
+  if (!all.length) return res.status(404).json({ error: 'No cards in this run yet' });
+  const asked = Array.isArray(req.body?.concept_ids) && req.body.concept_ids.length ? req.body.concept_ids.map(Number) : null;
+  const ids = (asked ? all.filter(c => asked.includes(c.id)) : all.filter(c => !c.card.render_id && c.decision !== 'kill')).filter(c => !['queued', 'drawing'].includes(c.card.render_status)).map(c => c.id);
+  if (!ids.length) return res.status(400).json({ error: asked ? 'Those cards are already being drawn' : 'Every card already has a picture — redraw one from its card' });
+  const prompt = ids.length === 1 && req.body?.prompt ? String(req.body.prompt).trim().slice(0, 1200) : null;
+  for (const id of ids) await db.query('UPDATE swipe_concepts SET card = card || $2::jsonb WHERE id = $1', [id, JSON.stringify({ render_status: 'queued', render_error: null })]);
+  await enqueue('swipe_render', { run_id: runId, concept_ids: ids, choice, prompt, by: req.user.name || null }, { maxAttempts: 1 });
+  res.status(202).json(await runOut(runId));
+}));
 // Regenerate a variation's image with a prompt — and, when it's built, swap it in Figma
 router.post('/runs/:id/concepts/:cid/image', wrap(async (req, res) => {
   const prompt = String(req.body?.prompt || '').trim();
   if (prompt.length < 4) return res.status(400).json({ error: 'Describe the scene you want' });
   const { rows: [c] } = await db.query(`SELECT id FROM swipe_concepts WHERE id = $1 AND run_id = $2 AND decision = 'ship'`, [Number(req.params.cid), Number(req.params.id)]);
   if (!c) return res.status(404).json({ error: 'That variation isn’t shipped in this run' });
-  const job = await enqueue('swipe_image', { run_id: Number(req.params.id), concept_id: c.id, prompt: prompt.slice(0, 1200), by: req.user.name || null }, { dedupeKey: `img:${c.id}` });
+  const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
+  const job = await enqueue('swipe_image', { run_id: Number(req.params.id), concept_id: c.id, prompt: prompt.slice(0, 1200), choice, by: req.user.name || null }, { dedupeKey: `img:${c.id}` });
   res.status(202).json({ queued: !!job, note: job ? 'Generating — about a minute' : 'That variation is already generating' });
 }));
 router.get('/images/:id', wrap(async (req, res) => {
@@ -222,6 +242,53 @@ router.get('/runs/:id/thumbs', wrap(async (req, res) => {
 router.post('/bridge-key', admin, wrap(async (req, res) => {
   const key = await require('../lib/swipe/build').newKey(req.user);
   res.json({ key, note: 'Paste this into the Swipe builder plugin once. It’s shown only now — make a new one if it’s lost.' });
+}));
+
+// ── picture engines (Higgsfield's catalog, read daily) and product looks ──
+const jobRunning = async (kind) => (await db.query(`SELECT 1 FROM swipe_jobs WHERE kind = $1 AND status IN ('queued', 'running') LIMIT 1`, [kind])).rows.length > 0;
+router.get('/engines', wrap(async (req, res) => {
+  const engines = require('../lib/swipe/engines');
+  const out = await engines.list(req.swipe);
+  // first visit: nothing read yet → read now in the background
+  if (!out.engines.length && !(await jobRunning('swipe_engines'))) await enqueue('swipe_engines', { by: req.user.name || 'first visit' }, { dedupeKey: 'engines:first' });
+  res.json({ ...out, refreshing: await jobRunning('swipe_engines') });
+}));
+// A live price for one choice (Higgsfield's estimate — free, cached a few hours)
+router.get('/engines/quote', wrap(async (req, res) => {
+  const engines = require('../lib/swipe/engines');
+  const { cleanChoice } = require('../lib/swipe/config');
+  let params = {};
+  try { params = JSON.parse(String(req.query.params || '{}')); } catch { /* defaults */ }
+  const choice = cleanChoice({ model: req.query.model, params });
+  const resolved = await engines.resolveChoice(choice);
+  const credits = await engines.quote(resolved.model, resolved.params);
+  res.json({ model: resolved.model, params: resolved.params, credits });
+}));
+router.post('/engines/refresh', admin, wrap(async (req, res) => {
+  const id = await enqueue('swipe_engines', { by: req.user.name || 'admin' }, { dedupeKey: 'engines:manual' });
+  res.status(202).json({ queued: !!id, note: id ? 'Reading Higgsfield’s engines — about a minute' : 'Already reading' });
+}));
+router.get('/products', admin, wrap(async (req, res) => {
+  const products = require('../lib/swipe/products');
+  res.json({ products: await products.list(), sheets_url: req.swipe.product_sheets_url || '', meta: req.swipe.products_meta || null, refreshing: await jobRunning('swipe_products') });
+}));
+router.put('/products/:key', admin, wrap(async (req, res) => {
+  const products = require('../lib/swipe/products');
+  res.json({ products: await products.pickElement(String(req.params.key), req.body?.element_id) });
+}));
+router.post('/products/refresh', admin, wrap(async (req, res) => {
+  const id = await enqueue('swipe_products', { by: req.user.name || 'admin' }, { dedupeKey: 'products:manual' });
+  res.status(202).json({ queued: !!id, note: id ? 'Reading the product sheets and Higgsfield elements — a minute or two' : 'Already reading' });
+}));
+router.get('/products/:key/sheet', wrap(async (req, res) => {
+  const b = await require('../lib/swipe/products').sheetJpeg(req.params.key);
+  if (!b) return res.status(404).json({ error: 'No sheet' });
+  res.set('Content-Type', 'image/jpeg').set('Cache-Control', 'private, max-age=3600').send(Buffer.from(b));
+}));
+router.get('/elements/:id/thumb', wrap(async (req, res) => {
+  const t = await require('../lib/swipe/products').elementThumb(req.params.id);
+  if (!t) return res.status(404).json({ error: 'No picture' });
+  res.set('Content-Type', t.mime).set('Cache-Control', 'private, max-age=86400').send(Buffer.from(t.bytes));
 }));
 
 // ── library ──

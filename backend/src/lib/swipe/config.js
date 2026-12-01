@@ -47,7 +47,16 @@ async function getConfig() {
 }
 
 // Mode changes go through setMode (logged, confirmed) — never through a plain settings save
-const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_groups', 'queue_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback'];
+const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_groups', 'queue_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback', 'engine', 'clean_engine', 'product_sheets_url'];
+
+/** A picture-engine choice from the picker → { model, params } with only the settings the picker offers. (pure) */
+function cleanChoice(v) {
+  const model = String(v?.model || '').trim();
+  if (!/^[a-z0-9][a-z0-9_.-]{1,60}$/i.test(model)) throw Object.assign(new Error('Pick a picture engine'), { status: 400 });
+  const params = {};
+  for (const k of ['resolution', 'quality', 'variant', 'mode']) if (v?.params?.[k] != null && String(v.params[k]).length <= 20) params[k] = String(v.params[k]);
+  return { model, params };
+}
 
 function cleanPatch(patch) {
   const out = {};
@@ -57,6 +66,12 @@ function cleanPatch(patch) {
   for (const k of ['trigger_statuses', 'queue_groups', 'queue_statuses', 'layers']) if (k in out) out[k] = (Array.isArray(out[k]) ? out[k] : []).map(s => String(s).trim()).filter(Boolean).slice(0, 30);
   if ('handoff_status' in out) out.handoff_status = String(out.handoff_status || '').trim().slice(0, 60);
   if ('confidence_min' in out) out.confidence_min = Math.min(Math.max(Number(out.confidence_min) || 0.8, 0.5), 0.99);
+  for (const k of ['engine', 'clean_engine']) if (k in out) out[k] = cleanChoice(out[k]);
+  if ('product_sheets_url' in out) {
+    const url = out.product_sheets_url ? require('../studio/brandAssets').cleanSourceUrl(out.product_sheets_url) : '';
+    if (out.product_sheets_url && !url) throw Object.assign(new Error('That isn’t a Dropbox shared-folder link (dropbox.com/scl/fo/…)'), { status: 400 });
+    out.product_sheets_url = url;
+  }
   if ('sizes' in out) out.sizes = Object.fromEntries(Object.entries(out.sizes || {}).filter(([k]) => /^\d{3,4}x\d{3,4}$/.test(k)).map(([k, v]) => [k, !!v]));
   return out;
 }
@@ -104,4 +119,4 @@ function mayUse(user, cfg) {
   return false;
 }
 
-module.exports = { DEFAULTS, MODES, ACCESS, getConfig, saveConfig, setMode, switchLog, mayUse, cleanPatch };
+module.exports = { DEFAULTS, MODES, ACCESS, getConfig, saveConfig, setMode, switchLog, mayUse, cleanPatch, cleanChoice };
