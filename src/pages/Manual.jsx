@@ -647,7 +647,7 @@ const CATEGORIES = [
         content: [
           { type: 'guide', title: 'Creating Scripts', steps: [
             'Go to Scripts in the sidebar. Click "New Script". Link to a production or create standalone.',
-            'Choose: Blank, AI Generate (from brief), or Import (Google Docs, Slides, DOCX, PDF).',
+            'Choose: Blank, AI Generate (from brief), or Import (Google Docs, Slides, DOCX, PDF, TXT — or paste the script text).',
           ]},
           { type: 'guide', title: 'Scene Editor', steps: [
             'Columns: Location, What We See, What We Hear, Visuals, Duration.',

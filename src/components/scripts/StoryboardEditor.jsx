@@ -2411,8 +2411,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                       >
                         <Upload size={24} className="mx-auto mb-2 text-gray-400" />
                         <p className="text-sm font-semibold text-gray-600">{importFile ? importFile.name : 'Drop file or click to upload'}</p>
-                        <p className="text-xs text-gray-400 mt-1">PDF · DOC · DOCX · PPT · PPTX</p>
-                        <input ref={importFileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.*" className="hidden" onChange={e => setImportFile(e.target.files[0])} />
+                        <p className="text-xs text-gray-400 mt-1">PDF · DOC · DOCX · PPT · PPTX · TXT</p>
+                        <input ref={importFileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,text/plain,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.*" className="hidden" onChange={e => setImportFile(e.target.files[0])} />
                       </div>
                       <ImportLinkOrText value={importUrl} onChange={setImportUrl} accent="indigo" rounded="rounded-xl" />
                       <button onClick={handleImport} disabled={importLoading || (!importFile && !importBody(importUrl))}

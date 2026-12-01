@@ -42,3 +42,16 @@ test('Claude links are recognised (and the browser agrees with the server)', asy
   assert.deepEqual(W.importBody('SCENE 1\nA man looks in the mirror at his tired skin.'), { text: 'SCENE 1\nA man looks in the mirror at his tired skin.' });
   assert.equal(W.importBody('https://claude.ai/artifact/x'), null, 'a Claude link is never sent');
 });
+
+test('a .txt upload is recognised by its name or type, and its bytes are read in any common encoding (1 Dec 2026)', () => {
+  assert.equal(T.isTextFile('Script v2.TXT', ''), true);
+  assert.equal(T.isTextFile('notes', 'text/plain'), true);
+  assert.equal(T.isTextFile('script.pdf', 'application/pdf'), false);
+  const script = 'SCENE 1 — INT. BATHROOM\nVO: העור שלך עייף. Gravité';
+  assert.equal(T.decodeTextFile(Buffer.from(script, 'utf8')), script, 'UTF-8');
+  assert.equal(T.decodeTextFile(Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(script, 'utf8')])), script, 'UTF-8 with a BOM');
+  assert.equal(T.decodeTextFile(Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(script, 'utf16le')])), script, 'Notepad “Unicode” (UTF-16)');
+  assert.equal(T.decodeTextFile(Buffer.from([0x56, 0x4F, 0x3A, 0x20, 0xF9, 0xEC, 0xE5, 0xED])), 'VO: שלום', 'old Hebrew Windows file (1255)');
+  assert.equal(T.decodeTextFile(Buffer.from([0x47, 0x72, 0x61, 0x76, 0x69, 0x74, 0xE9])), 'Gravité', 'old Western Windows file (1252)');
+  assert.deepEqual(T.textToLines(T.decodeTextFile(Buffer.from('Scene\tAudio\r\n1\tVO: hi\r\n', 'utf8'))).length, 4, 'then split like pasted text');
+});

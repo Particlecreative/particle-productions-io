@@ -1318,6 +1318,14 @@ router.post('/import', async (req, res) => {
           scenes = await linesToScenes(docLines, 'Google Doc');
         }
       }
+    } else if (fileBase64 && ScriptText.isTextFile(fileName, mimeType)) {
+      // A .txt file — read like pasted text (1 Dec 2026)
+      const txt = ScriptText.decodeTextFile(Buffer.from(fileBase64, 'base64'));
+      if (txt.length > ScriptText.MAX_TEXT) return res.status(413).json({ error: 'That text file is too long to import at once — split it into two files.' });
+      const lines = ScriptText.textToLines(txt);
+      if (lines.length < 2) return res.status(400).json({ error: 'That text file has too little text to split into scenes.' });
+      scenes = await linesToScenes(lines, fileName || 'Text file');
+      return res.json({ scenes, images_found: [] });
     } else if (fileBase64) {
       // File upload — Gemini primary (natively handles PDF/DOCX/PPTX/images), Claude fallback
       const importPrompt = `Analyze this script, storyboard, or presentation document and extract it into a structured JSON scenes array.

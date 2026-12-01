@@ -338,7 +338,7 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
                   iconColor: 'text-emerald-600',
                   borderColor: 'border-l-emerald-500',
                   title: 'Import',
-                  desc: 'From PDF, Word, Google Docs, or Slides',
+                  desc: 'From PDF, Word, a text file, Google Docs, or Slides',
                 },
               ].map(card => {
                 const Icon = card.icon;
@@ -568,8 +568,8 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
                     <p className={clsx('text-sm font-semibold', importFile ? 'text-emerald-700' : 'text-gray-500')}>
                       {importFile ? importFile.name : 'Drop file or tap to upload'}
                     </p>
-                    <p className="text-xs text-gray-400 mt-1">PDF · DOC · DOCX · PPT · PPTX</p>
-                    <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx" className="hidden" onChange={e => setImportFile(e.target.files[0])} />
+                    <p className="text-xs text-gray-400 mt-1">PDF · DOC · DOCX · PPT · PPTX · TXT</p>
+                    <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,text/plain" className="hidden" onChange={e => setImportFile(e.target.files[0])} />
                   </div>
 
                   {/* Link or pasted text */}
