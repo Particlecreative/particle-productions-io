@@ -196,7 +196,10 @@ router.post('/runs/:id/build', wrap(async (req, res) => {
   if (!r.concepts.some(c => c.decision === 'ship')) return res.status(400).json({ error: 'Ship at least one card first' });
   if (['BUILDING'].includes(r.status) && !r.build?.built) return res.status(409).json({ error: 'It’s already building' });
   await db.query(`UPDATE swipe_runs SET status = 'BUILDING', error = NULL, ended_at = NULL, result = COALESCE(result, '{}'::jsonb) - 'plan' - 'built' - 'claimed_at' - 'ops' WHERE id = $1`, [r.id]);
-  await enqueue('swipe_build', { run_id: r.id, images: !!req.body?.images, by: req.user.name || null });
+  // every card gets its Higgsfield picture (Tomer, 1 Dec 2026: "using Higgsfield is a must") — on the engine picked on the run
+  const { cleanChoice } = require('../lib/swipe/config');
+  const choice = cleanChoice(req.body?.choice || req.swipe.engine || { model: 'nano_banana_pro' });
+  await enqueue('swipe_build', { run_id: r.id, images: true, choice, by: req.user.name || null });
   res.status(202).json(await runOut(r.id));
 }));
 // Draw cards as finished ads (Tomer, 1 Dec 2026) on the engine the person picked. Body: { choice: { model, params },

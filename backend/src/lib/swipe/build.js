@@ -98,10 +98,11 @@ async function newKey(user) {
 }
 
 /**
- * The whole build as a worker job: scene images first (when asked, for variations that don't have one — three at a time),
- * then the plan. The run waits in BUILDING for the plugin.
+ * The whole build as a worker job: every card gets its Higgsfield picture first — drawn cards are taken apart, the others
+ * get a background photo of their scene on the engine picked on the run (three at a time) — then the plan. The run waits
+ * in BUILDING for the plugin.
  */
-async function buildJob({ run_id, images = false, by = null }) {
+async function buildJob({ run_id, images = true, choice = null, by = null }) {
   const runId = Number(run_id);
   try {
     // cards drawn as pictures: the clean plate (Background) and the layout map (the layers), three at a time
@@ -124,13 +125,14 @@ async function buildJob({ run_id, images = false, by = null }) {
       const { generateFor } = require('./images');
       const { rows: shipped } = await db.query(`SELECT id, card FROM swipe_concepts WHERE run_id = $1 AND decision = 'ship' ORDER BY decided_at, position`, [runId]);
       const todo = shipped.filter(c => !c.card.image_id && !c.card.render_id);
-      if (todo.length) await step(runId, `Generating ${todo.length} scene image${todo.length === 1 ? '' : 's'} on Higgsfield (Nano Banana Pro, about a minute)`);
+      const engine = todo.length ? (await require('./engines').resolveChoice(choice || (await getConfig()).engine).catch(() => null))?.engine?.name : null;
+      if (todo.length) await step(runId, `Generating ${todo.length} background photo${todo.length === 1 ? '' : 's'} on Higgsfield (${engine || 'Nano Banana Pro'}, about a minute)`);
       for (let i = 0; i < todo.length; i += 3) {
         const part = todo.slice(i, i + 3);
-        const res = await Promise.allSettled(part.map(c => generateFor(runId, c.id, c.card.image_prompt, { by })));
+        const res = await Promise.allSettled(part.map(c => generateFor(runId, c.id, c.card.image_prompt, { by, choice })));
         res.forEach((r, k) => { if (r.status === 'rejected') step(runId, `Image for “${part[k].card.name}” failed: ${r.reason?.message || r.reason} — it builds on the background colour`); });
       }
-      if (todo.length) await step(runId, 'Images ready');
+      if (todo.length) await step(runId, 'Photos ready');
     }
     return await prepareBuild(runId, { name: by });
   } catch (e) {

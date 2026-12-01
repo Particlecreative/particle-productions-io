@@ -162,6 +162,20 @@ function Print({ f, url, developed, safe, fileKey, nodeId, preview, imageId }) {
 }
 
 /** /swipe/t/:id/run/:runId — the deal, the darkroom, the contact sheet. */
+/** What "Build in Figma" does with each shipped card — every one goes to Figma on a Higgsfield picture (Tomer, 1 Dec 2026). */
+function BuildNote({ shipped }) {
+  const drawn = shipped.filter(c => c.card.render_id).length;
+  const plain = shipped.length - drawn;
+  const s = (n) => (n === 1 ? '' : 's');
+  return (
+    <div className="sw-note text-[13px] max-w-[48ch] text-left flex flex-col gap-1.5">
+      <div>Each card goes to Figma on a Higgsfield picture, with the copy as live text in this page’s own fonts and the real product cutout:</div>
+      {drawn > 0 && <div>• <b>{drawn}</b> drawn card{s(drawn)}: the picture is split into a clean background (one more picture each) and text layers. The original sits hidden on top to compare.</div>}
+      {plain > 0 && <div>• <b>{plain}</b> card{s(plain)} not drawn yet: Higgsfield makes a background photo of the card’s scene on the engine picked at the top (one picture each).</div>}
+    </div>
+  );
+}
+
 export default function Run({ notify, overview }) {
   const { id, runId } = useParams();
   const go = useSwipeNav();
@@ -170,7 +184,6 @@ export default function Run({ notify, overview }) {
   const [killing, setKilling] = useState(null);   // concept just killed → ask why
   const [remix, setRemix] = useState(null);       // concept flipped to its hooks
   const [history, setHistory] = useState([]);     // decided ids, for undo
-  const [images, setImages] = useState(false);
   const [thumbs, setThumbs] = useState({});
   const [safe, setSafe] = useState(false);
   const [regen, setRegen] = useState(null);       // { cid, prompt }
@@ -220,7 +233,7 @@ export default function Run({ notify, overview }) {
   });
   const build = async () => {
     setBusy(true);
-    try { setRun(await swipeApi.build(runId, { images })); } catch (e) { notify(e.message, true); } finally { setBusy(false); }
+    try { setRun(await swipeApi.build(runId, { choice })); } catch (e) { notify(e.message, true); } finally { setBusy(false); }
   };
   const regenerate = async (pick) => {
     if (!regen?.prompt?.trim()) return;
@@ -343,8 +356,7 @@ export default function Run({ notify, overview }) {
                 <div className="text-[16px]">{shipped.length ? <><b>{shipped.length}</b> concept{shipped.length === 1 ? '' : 's'} to build. <b>{shipped.length * sizes}</b> frames across {sizes} sizes.</> : 'Put a card back from the pile, or deal again from the ticket.'}</div>
                 {shipped.length > 0 && (
                   <>
-                    {shipped.some(c => c.card.render_id) && <div className="sw-note text-[13px] max-w-[46ch]"><b>{shipped.filter(c => c.card.render_id).length}</b> rebuilt from their pictures: a clean background (one more picture each) and live layers in this page’s own fonts. The original picture sits hidden on top to compare.</div>}
-                    {shipped.some(c => !c.card.render_id) && <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={images} onChange={e => setImages(e.target.checked)} /> Generate a scene image for the {shipped.some(c => c.card.render_id) ? 'cards without a picture' : 'cards'} (Higgsfield)</label>}
+                    <BuildNote shipped={shipped} />
                     <button type="button" className="sw-btn" onClick={build} disabled={busy}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Hammer size={15} />} Build in Figma</button>
                     <div className="sw-note">Rehearsal: it goes to the Captain Caption test file, on a 🧪 copy of the page.</div>
                   </>
@@ -411,7 +423,7 @@ export default function Run({ notify, overview }) {
   return (
     <div className="flex flex-col gap-4">{head}
       {run.status === 'FAILED' && <div className="sw-panel px-4 py-3 text-[13px]" style={{ color: 'var(--sw-kill)' }}>{run.error}</div>}
-      {run.status === 'BUILDING' && !b && <div className="sw-panel px-4 py-3 text-[13px] flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Preparing the build{images ? ' and generating the scene images (about a minute)' : ''}…</div>}
+      {run.status === 'BUILDING' && !b && <div className="sw-panel px-4 py-3 text-[13px] flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Preparing the build and the Higgsfield pictures (about a minute)…</div>}
       {b && <div className="text-[13px]" style={{ color: 'var(--sw-muted)' }}>Building in <b style={{ color: 'var(--sw-text)' }}>{b.file_name}</b> › {b.page_name}. Nothing goes to Monday.</div>}
       {waitingPlugin && (
         <div className="sw-panel p-4 text-[13px] flex flex-col gap-2" style={{ borderColor: 'var(--sw-safe)', background: 'color-mix(in srgb, var(--sw-safe) 30%, var(--sw-panel))' }}>
