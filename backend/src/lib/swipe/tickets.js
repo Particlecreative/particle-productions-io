@@ -11,7 +11,7 @@ const { ensure } = require('./schema');
 const { getConfig } = require('./config');
 const G = require('./grammar');
 const { routeTicket, pkey } = require('./route');
-const { sectionLayout, nextSlot, rowsFor } = require('./place');
+const { sectionLayout, nextSlot, pickSizes } = require('./place');
 const structure = require('./structure');
 
 const WANT = {
@@ -125,9 +125,10 @@ async function destination(ticket, { cfg, model, tabs, withMap = false, variants
     if (p) route = { ...route, rule: 'override', file_key: f.file_key, file_name: f.name, page_id: p.page_id, page_label: p.label, group: p.group, confidence: 1, inbox: false, reason: `Picked by ${ov.by_user || 'an admin'}` };
   }
   const variants = Math.max(1, Math.min(forced || ticket.versions || 1, 8));
-  const layout = sectionLayout(variants, cfg.sizes, cfg.grid);
+  const sizes = pickSizes({ ticket: ticket.sizes, cfg: cfg.sizes });
+  const layout = sectionLayout(variants, sizes, cfg.grid);
   const concept = G.conceptFromTitle(ticket.name, { product: ticket.products[0], campaign: ticket.campaigns[0], channel: ticket.platform });
-  const out = { route, concept, variants, variants_from: forced ? 'cards shipped' : ticket.versions ? 'Versions column' : 'default (no Versions)', sizes: rowsFor(cfg.sizes), layout: { width: layout.width, height: layout.height }, model_version: model.version };
+  const out = { route, concept, variants, variants_from: forced ? 'cards shipped' : ticket.versions ? 'Versions column' : 'default (no Versions)', sizes, layout: { width: layout.width, height: layout.height }, model_version: model.version };
   if (!model.version) return { ...out, needs_crawl: true };
   if (route.inbox || !route.page_id) return out;
   const pg = await structure.page(route.file_key, route.page_id);
@@ -135,7 +136,8 @@ async function destination(ticket, { cfg, model, tabs, withMap = false, variants
   const role = files.find(f => f.file_key === route.file_key)?.role;
   const fileLane = files.find(f => f.file_key === route.file_key)?.lane || 'Particle';
   const grid = { padding: pg.grid?.padding ?? cfg.grid.padding, pitch: pg.grid?.pitch ?? cfg.grid.pitch, rowGap: cfg.grid.rowGap };
-  const sized = sectionLayout(variants, cfg.sizes, grid);
+  const pageSizes = pickSizes({ page: pg.grid?.rows, ticket: ticket.sizes, cfg: cfg.sizes });
+  const sized = sectionLayout(variants, pageSizes, grid);
   const { rows: [prev] } = await db.query('SELECT * FROM swipe_placements WHERE monday_item_id = $1 AND mode = $2 AND file_key = $3', [ticket.id, cfg.mode, route.file_key]);
   const slot = ov?.after?.slot && ov.after.page_id === route.page_id
     ? { ...ov.after.slot, w: sized.width, h: sized.height, reason: `Placed by ${ov.by_user || 'an admin'}` }
@@ -145,7 +147,7 @@ async function destination(ticket, { cfg, model, tabs, withMap = false, variants
   const section = G.formatSection(parts, style);
   const frames = sized.frames.map(f => ({ ...f, name: G.formatFrame(parts, f.w, f.h, f.v, style) }));
   return {
-    ...out, layout: { width: sized.width, height: sized.height }, slot, parts, section_name: section, frames,
+    ...out, sizes: pageSizes, layout: { width: sized.width, height: sized.height }, slot, parts, section_name: section, frames,
     figma_url: `https://www.figma.com/design/${route.file_key}/?node-id=${encodeURIComponent(route.page_id.replace(':', '-'))}`,
     page: withMap ? { label: pg.label, group: pg.group, grid: pg.grid, grammar: pg.grammar, nodes: (pg.nodes || []).map(n => ({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, w: n.w, h: n.h, band: n.band })) } : { label: pg.label, group: pg.group },
     rebuild: !!prev,

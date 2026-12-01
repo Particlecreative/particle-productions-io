@@ -283,3 +283,11 @@ test('a pasted Monday link opens its ticket', () => {
   assert.equal(itemIdFrom(' 18412345678 '), '18412345678');
   assert.equal(itemIdFrom('https://www.figma.com/design/abc'), null);
 });
+
+test('frame sizes: the page’s own sizes first, then the ticket’s, then the backpanel’s (Tomer, 1 Dec 2026)', () => {
+  const { pickSizes } = require('../src/lib/swipe/place');
+  const all = { '1200x1200': true, '1080x1350': true, '900x1600': true };
+  assert.deepEqual(pickSizes({ page: ['900x1600', '1200x1200'], ticket: ['4x5', '9x16'], cfg: all }), ['1200x1200', '900x1600']);
+  assert.deepEqual(pickSizes({ page: null, ticket: ['1x1', '9x16'], cfg: all }), ['1200x1200', '900x1600']);
+  assert.deepEqual(pickSizes({ page: [], ticket: ['16x9'], cfg: all }), ['1200x1200', '1080x1350', '900x1600']);
+});

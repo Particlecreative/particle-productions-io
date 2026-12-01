@@ -20,6 +20,20 @@ function rowsFor(sizes) {
   return SIZE_ORDER.filter(s => on.includes(s)).concat(on.filter(s => !SIZE_ORDER.includes(s)));
 }
 
+const TICKET_SIZE = { '1x1': '1200x1200', '4x5': '1080x1350', '9x16': '900x1600' };
+/**
+ * Which frame sizes a draft gets (Tomer, 1 Dec 2026: the ticket asked 1x1 + 9x16 and Swipe planned three sizes):
+ * the sizes this page's own newest sections use (what its designers actually make), else the ticket's Sizes column,
+ * else the backpanel's. (pure)
+ */
+function pickSizes({ page = null, ticket = null, cfg = null } = {}) {
+  const fromPage = (page || []).map(String).filter(s => /^\d{3,4}x\d{3,4}$/.test(s));
+  if (fromPage.length) return rowsFor([...new Set(fromPage)]);
+  const fromTicket = (ticket || []).map(s => TICKET_SIZE[String(s).trim().toLowerCase()]).filter(Boolean);
+  if (fromTicket.length) return rowsFor([...new Set(fromTicket)]);
+  return rowsFor(cfg || {});
+}
+
 /**
  * The section and its frames, in section coordinates. variants ≥ 1.
  * 3 sizes → 100 + 1200 + 100 + 1350 + 100 + 1600 + 100 = 4550 tall; without 4:5 → 3100 (the team's layout).
@@ -151,4 +165,4 @@ function verify(nodes, placed, planned) {
   return { ok: true };
 }
 
-module.exports = { SIZE_ORDER, DEFAULT_GRID, rowsFor, rowsOf, sectionLayout, nextSlot, measure, verify, overlaps, isBand, dims };
+module.exports = { SIZE_ORDER, DEFAULT_GRID, rowsFor, rowsOf, pickSizes, sectionLayout, nextSlot, measure, verify, overlaps, isBand, dims };
