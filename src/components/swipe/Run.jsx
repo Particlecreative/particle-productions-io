@@ -194,6 +194,9 @@ export default function Run({ notify, overview }) {
   const dealtKey = `sw_dealt_${runId}`;
   const dealt = useRef((() => { try { return sessionStorage.getItem(dealtKey) === '1'; } catch { return false; } })());
 
+  // the engine picked with the deal is where this run's picker starts
+  const dealtWith = run?.target?.choice?.model ? JSON.stringify(run.target.choice) : '';
+  useEffect(() => { if (dealtWith) setChoice(c => c || JSON.parse(dealtWith)); }, [dealtWith]);
   const load = useCallback(() => swipeApi.run(runId).then((r) => { setRun(r); setError(null); return r; }).catch(setError), [runId]);
   useEffect(() => { load(); }, [load]);
   const working = run && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting || run.concepts?.some(c => ['queued', 'drawing'].includes(c.card.render_status)));

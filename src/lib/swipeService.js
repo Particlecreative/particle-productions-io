@@ -41,7 +41,7 @@ export const swipeApi = {
   ticket: (id) => call(`/tickets/${id}`),
   setDestination: (id, body) => call(`/tickets/${id}/destination`, { method: 'PUT', body }),
   resetDestination: (id) => call(`/tickets/${id}/destination`, { method: 'DELETE' }),
-  deal: (id) => call(`/tickets/${id}/deal`, { method: 'POST' }),
+  deal: (id, body = {}) => call(`/tickets/${id}/deal`, { method: 'POST', body }),
   addReference: (id, body) => call(`/tickets/${id}/references`, { method: 'POST', body }),
   removeReference: (id, refId) => call(`/tickets/${id}/references/${refId}`, { method: 'DELETE' }),
   run: (id) => call(`/runs/${id}`),

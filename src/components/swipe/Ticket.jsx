@@ -6,6 +6,7 @@ import { useSwipeNav } from './nav';
 import MiniMap from './MiniMap';
 import References from './References';
 import { destLine } from './Tickets';
+import EnginePicker from './EnginePicker';
 
 /** A frame drawn at its true aspect ratio, like a print. */
 function Print({ w, h, size = 64, children }) {
@@ -25,9 +26,10 @@ export default function Ticket({ notify, isAdmin }) {
   const [pages, setPages] = useState(null);
   const row = state?.row;
   const [dealing, setDealing] = useState(false);
-  const deal = async () => {
+  const [choice, setChoice] = useState(null);   // the picture engine — picked here, before the deal (Tomer, 1 Dec 2026)
+  const deal = async (pick) => {
     setDealing(true);
-    try { const r = await swipeApi.deal(id); go(`/swipe/t/${id}/run/${r.id}`); } catch (e) { notify(e.message, true); setDealing(false); }
+    try { const r = await swipeApi.deal(id, { choice: pick }); go(`/swipe/t/${id}/run/${r.id}`); } catch (e) { notify(e.message, true); setDealing(false); }
   };
 
   useEffect(() => { setT(null); swipeApi.ticket(id).then(setT).catch(setError); }, [id]);
@@ -56,8 +58,10 @@ export default function Ticket({ notify, isAdmin }) {
         </div>
         <span className="ml-auto flex items-center gap-2">
           {t?.url && <a className="sw-btn ghost small" href={t.url} target="_blank" rel="noopener noreferrer">Monday <ExternalLink size={12} /></a>}
-          <button type="button" className="sw-btn" disabled={dealing || !t || !d?.route || d.route.inbox} onClick={deal}
-            title={d?.route?.inbox ? 'Pick a page first' : 'Claude deals 4–8 concept cards to swipe'}>{dealing ? <Loader2 size={14} className="animate-spin" /> : null} Deal concepts</button>
+          <span className="flex flex-col items-end gap-1" title={d?.route?.inbox ? 'Pick a page first' : 'Claude deals 4–8 concept cards; each is drawn as a finished ad on this engine'}>
+            <EnginePicker compact value={choice} onChange={setChoice} count={6} goLabel="Deal & draw" busy={dealing} disabled={!t || !d?.route || d.route.inbox} notify={notify} admin={isAdmin} onGo={(pick) => deal(pick)} />
+            <span className="sw-note text-[11px]">Claude deals 4–8 cards, each drawn on this engine · the price is for about 6</span>
+          </span>
         </span>
       </div>
 

@@ -19,11 +19,22 @@ startWorker({
     swipe_crawl: (p) => require('./lib/swipe/structure').crawl({ by: p.by || 'manual' }),
     // the deal: Claude writes the concept cards (a failed deal says so on the run)
     swipe_deal: async (p) => {
-      try { return await require('./lib/swipe/deal').dealConcepts(p.run_id); } catch (e) {
+      let out;
+      try { out = await require('./lib/swipe/deal').dealConcepts(p.run_id); } catch (e) {
         await db.query(`UPDATE swipe_runs SET status = 'FAILED', error = $2, ended_at = NOW(), steps = steps || $3::jsonb WHERE id = $1`,
           [p.run_id, String(e.message).slice(0, 1000), JSON.stringify([{ at: new Date().toISOString(), text: `The deal failed: ${e.message}` }])]);
         throw Object.assign(e, { noRetry: true });
       }
+      // an engine was picked with the deal → draw every card on it now (Higgsfield is a must, Tomer 1 Dec 2026)
+      if (p.choice) {
+        const { rows } = await db.query(`SELECT id FROM swipe_concepts WHERE run_id = $1 AND decision IS DISTINCT FROM 'kill' ORDER BY position`, [p.run_id]);
+        const ids = rows.map(r => r.id);
+        if (ids.length) {
+          await db.query(`UPDATE swipe_concepts SET card = card || $2::jsonb WHERE run_id = $1 AND id = ANY($3::int[])`, [p.run_id, JSON.stringify({ render_status: 'queued', render_error: null }), ids]);
+          await require('./lib/swipe/queue').enqueue('swipe_render', { run_id: p.run_id, concept_ids: ids, choice: p.choice, prompt: null, by: p.by || null }, { maxAttempts: 1 });
+        }
+      }
+      return out;
     },
     swipe_build: (p) => require('./lib/swipe/build').buildJob(p),
     // the cards drawn as finished ads, on the engine the person picked

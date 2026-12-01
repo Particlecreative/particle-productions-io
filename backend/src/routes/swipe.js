@@ -174,10 +174,13 @@ router.post('/tickets/:id/deal', wrap(async (req, res) => {
   const lib = await require('../lib/swipe/library').library(cfg).catch(() => null);
   const evidence = { archetype_match: t.evidence?.match || null, recent_sections_on_this_page: recent, layouts_used_in_2026: (lib?.archetypes || []).filter(a => a.count).map(a => `${a.name} (${a.count})`) };
   const ticket = { ...t, destination: undefined, runs: undefined, evidence: undefined };
+  // the picture engine picked next to the Deal button (Tomer, 1 Dec 2026: "where is the engine asker") — the dealt
+  // cards are drawn on it straight away, and the run's picker starts on it
+  const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
   const { rows: [run] } = await db.query(
     `INSERT INTO swipe_runs (monday_item_id, mode, started_by, status, ticket, target) VALUES ($1, 'rehearsal', $2, 'QUEUED', $3, $4) RETURNING id`,
-    [t.id, req.user.name || req.user.email || null, JSON.stringify(ticket), JSON.stringify({ route: d.route, slot: d.slot, section_name: d.section_name, evidence })]);
-  await enqueue('swipe_deal', { run_id: run.id });
+    [t.id, req.user.name || req.user.email || null, JSON.stringify(ticket), JSON.stringify({ route: d.route, slot: d.slot, section_name: d.section_name, evidence, choice })]);
+  await enqueue('swipe_deal', { run_id: run.id, choice, by: req.user.name || null });
   res.status(202).json(await runOut(run.id));
 }));
 router.get('/runs/:id', wrap(async (req, res) => {
