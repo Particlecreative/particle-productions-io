@@ -5,6 +5,7 @@ import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Undo2, X, Check, ArrowUp, 
 import { swipeApi } from '../../lib/swipeService';
 import { useSwipeNav } from './nav';
 import EnginePicker from './EnginePicker';
+import CloneView from './CloneView';
 
 const KILL_REASONS = ['off-brand', 'weak hook', 'wrong product', 'seen it'];
 const reduce = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -21,6 +22,21 @@ function useAuthImage(id) {
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
   }, [id]);
   return url;
+}
+
+const KIND = { reference: 'Like the reference', house: 'Our own ad', competitor: 'From a competitor' };
+const shortSection = (name = '') => { const parts = String(name).split('|').map(x => x.trim()).filter(Boolean); return parts.length > 2 ? parts[parts.length - 2] : parts.join(' · '); };
+/** Where a card's layout comes from, in words. */
+function sourceOf(card) {
+  if (card.kind === 'house') return `copied from “${shortSection(card.house?.name)}”`;
+  if (card.kind === 'competitor') return `after ${card.competitor?.advertiser || 'a competitor'}’s winning ad`;
+  if (card.kind === 'reference') return 'after the brief’s reference';
+  return `${(card.archetype || '').replace(/_/g, ' ')} · ${String(card.template || '').replace(/_/g, ' ')}`;
+}
+/** An "our own" card's face: the copied designer ad with the new copy and photo. */
+function HousePreview({ preview }) {
+  const photo = useAuthImage(preview.image_id);
+  return <CloneView preview={preview} photo={photo} />;
 }
 
 /** The card's 4:5 frame, drawn from the same layer list the Figma plugin draws. */
@@ -110,7 +126,11 @@ function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
       whileTap={top ? { cursor: 'grabbing' } : undefined}
       role="group" aria-roledescription="concept card" aria-label={`Concept ${index + 1}: ${c.card.name} — ${c.card.headline}`}>
       <div className="absolute inset-x-0 top-0 bottom-[118px]" style={{ background: '#05081a' }}>
-        {c.card.render_id ? <Picture id={c.card.render_id} preview={c.card.render_preview} alt={`${c.card.name}, drawn`} /> : <MiniAd layers={c.preview} imageId={c.card.image_id} />}
+        {c.house_preview ? <HousePreview preview={c.house_preview} />
+          : c.card.render_id ? <Picture id={c.card.render_id} preview={c.card.render_preview} alt={`${c.card.name}, drawn`} />
+          : c.card.kind === 'house' && c.card.house?.thumb ? <img src={c.card.house.thumb} alt={`Our ad: ${c.card.house.name}`} className="w-full h-full object-contain" />
+          : <MiniAd layers={c.preview} imageId={c.card.image_id} />}
+        {c.card.kind && <span className="absolute top-3 right-3 sw-chip !bg-white/90 !text-[#030B2E] font-semibold">{KIND[c.card.kind] || c.card.kind}</span>}
         {['queued', 'drawing'].includes(c.card.render_status) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white sw-drawing">
             <Loader2 size={22} className="animate-spin" />
@@ -122,8 +142,8 @@ function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
       </div>
       <div className="absolute inset-x-0 bottom-0 h-[118px] px-5 py-3.5 text-white" style={{ background: '#030B2E' }}>
         <div className="sw-display text-[28px] leading-none truncate">{c.card.name}</div>
-        <div className="text-[12px] mt-1.5 opacity-70 truncate">{(c.archetype || '').replace(/_/g, ' ')} · {c.card.template.replace(/_/g, ' ')}{c.card.copy_v ? ` · copy V${c.card.copy_v}` : ''}</div>
-        <div className="text-[12.5px] mt-1.5 opacity-90 line-clamp-2">{c.card.why}</div>
+        <div className="text-[12px] mt-1.5 opacity-70 truncate">{sourceOf(c.card)}{c.card.copy_v ? ` · copy V${c.card.copy_v}` : ''}</div>
+        <div className="text-[12.5px] mt-1.5 opacity-90 line-clamp-2">{c.card.source_note || c.card.why}</div>
       </div>
       {top && (
         <>
@@ -164,12 +184,14 @@ function Print({ f, url, developed, safe, fileKey, nodeId, preview, imageId }) {
 /** /swipe/t/:id/run/:runId — the deal, the darkroom, the contact sheet. */
 /** What "Build in Figma" does with each shipped card — every one goes to Figma on a Higgsfield picture (Tomer, 1 Dec 2026). */
 function BuildNote({ shipped }) {
-  const drawn = shipped.filter(c => c.card.render_id).length;
-  const plain = shipped.length - drawn;
+  const house = shipped.filter(c => c.card.house_ready).length;
+  const drawn = shipped.filter(c => c.card.render_id && !c.card.house_ready).length;
+  const plain = shipped.length - drawn - house;
   const s = (n) => (n === 1 ? '' : 's');
   return (
     <div className="sw-note text-[13px] max-w-[48ch] text-left flex flex-col gap-1.5">
       <div>Each card goes to Figma on a Higgsfield picture, with the copy as live text in this page’s own fonts and the real product cutout:</div>
+      {house > 0 && <div>• <b>{house}</b> of our own ad{s(house)}: the designer’s frame copied layer by layer — same bands, fonts, icons and real product — with the new copy and the new Higgsfield photo.</div>}
       {drawn > 0 && <div>• <b>{drawn}</b> drawn card{s(drawn)}: the picture is split into a clean background (one more picture each) and text layers. The original sits hidden on top to compare.</div>}
       {plain > 0 && <div>• <b>{plain}</b> card{s(plain)} not drawn yet: Higgsfield makes a background photo of the card’s scene on the engine picked at the top (one picture each).</div>}
     </div>
@@ -302,8 +324,8 @@ export default function Run({ notify, overview }) {
   // ── the deal ──
   if (run.status === 'DEALT') {
     const top = deck[0];
-    const undrawn = run.concepts.filter(c => !c.card.render_id && c.decision !== 'kill' && !['queued', 'drawing'].includes(c.card.render_status));
-    const anyDrawn = run.concepts.some(c => c.card.render_id || ['queued', 'drawing'].includes(c.card.render_status));
+    const undrawn = run.concepts.filter(c => !c.card.render_id && !c.card.house_ready && c.decision !== 'kill' && !['queued', 'drawing'].includes(c.card.render_status));
+    const anyDrawn = run.concepts.some(c => c.card.render_id || c.card.house_ready || ['queued', 'drawing'].includes(c.card.render_status));
     return (
       <div className="flex flex-col gap-4">{head}
         <div className="flex flex-col gap-1.5">

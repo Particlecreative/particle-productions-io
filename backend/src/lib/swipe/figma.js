@@ -40,6 +40,7 @@ const box = (n) => {
 };
 /** A node, flattened to what the learner keeps. */
 const slim = (n) => ({ id: n.id, type: n.type, name: n.name, ...box(n) });
+const fillCache = new Map();
 
 function reader() {
   return {
@@ -79,6 +80,32 @@ function reader() {
         const part = ids.slice(i, i + 40);
         const r = await get(`/v1/images/${fileKey}?ids=${encodeURIComponent(part.join(','))}&format=png&scale=${scale}`);
         Object.assign(out, r.images || {});
+      }
+      return out;
+    },
+    /** imageRef → download URL for every image fill in a file (the copy of a hand-made ad needs its pictures). Cached 20 min. */
+    async imageFills(fileKey) {
+      const hit = fillCache.get(fileKey);
+      if (hit && Date.now() - hit.at < 20 * 60000) return hit.map;
+      const r = await get(`/v1/files/${fileKey}/images`);
+      const map = r?.meta?.images || {};
+      fillCache.set(fileKey, { at: Date.now(), map });
+      return map;
+    },
+    /** Vector layers (icons, checkmarks, stars, logos) as SVG text. { id: '<svg…' } — failures are left out. */
+    async svgs(fileKey, ids) {
+      const out = {};
+      for (let i = 0; i < ids.length; i += 40) {
+        const part = ids.slice(i, i + 40);
+        const r = await get(`/v1/images/${fileKey}?ids=${encodeURIComponent(part.join(','))}&format=svg&svg_include_id=false&svg_simplify_stroke=true`);
+        for (const [id, url] of Object.entries(r.images || {})) {
+          if (!url) continue;
+          try {
+            const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+            const text = res.ok ? await res.text() : '';
+            if (text.startsWith('<svg') && text.length < 400000) out[id] = text;
+          } catch { /* left out */ }
+        }
       }
       return out;
     },

@@ -145,8 +145,26 @@ const ENGINES = [
 ];
 const priceOf = (model, params = {}) => { const e = ENGINES.find(x => x.id === model) || ENGINES[0]; let c = e.credits; if (params.resolution === '4k') c *= 2; if (/high|xhigh|max/.test(params.quality || '')) c *= params.quality === 'max' ? 4 : 2.5; return Math.round(c * 10) / 10; };
 const swatch = (c) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1600"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.background}"/><stop offset="1" stop-color="${c.accent}"/></linearGradient></defs><rect width="900" height="1600" fill="url(#g)"/><rect x="330" y="980" width="240" height="430" rx="30" fill="#ffffff" opacity=".18"/><text x="450" y="560" font-family="Sofia Sans Extra Condensed, sans-serif" font-weight="900" font-style="italic" font-size="96" fill="${c.text_color}" text-anchor="middle">${String(c.headline).replace(/[<&>]/g, '').slice(0, 22).toUpperCase()}</text><text x="450" y="660" font-family="Inter, sans-serif" font-size="34" fill="${c.text_color}" text-anchor="middle" opacity=".8">drawn (local preview)</text></svg>`)}`;
+// a sample "our own" ad (navy band, all-caps headline, check row, photo, bottle, rating band) — local preview only
+const T = (id, x, y, w, h, chars, size, color, extra = {}) => ({ id, type: 'TEXT', name: id, x, y, w, h, chars, style: { family: 'Sofia Sans Extra Condensed', weight: 900, size, align: 'CENTER', textCase: 'UPPER', lineHeight: { unit: 'PERCENT', value: 92 } }, fills: [{ type: 'SOLID', color, opacity: 1 }], ...extra });
+const WHITE = { r: 1, g: 1, b: 1 }; const SKY = { r: 0.45, g: 0.75, b: 1 };
+const SAMPLE_SPEC = { id: 's', type: 'FRAME', x: 0, y: 0, w: 1200, h: 1200, fills: [{ type: 'SOLID', color: { r: 0.01, g: 0.03, b: 0.16 }, opacity: 1 }], children: [
+  { id: 'photo', type: 'RECTANGLE', name: 'Photo', x: 0, y: 330, w: 1200, h: 800, fills: [{ type: 'GRADIENT_LINEAR', handles: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }, { x: 0, y: 0 }], stops: [{ position: 0, color: { r: 0.62, g: 0.5, b: 0.38, a: 1 } }, { position: 1, color: { r: 0.25, g: 0.2, b: 0.16, a: 1 } }], opacity: 1 }] },
+  T('head', 84, 40, 1032, 180, 'NOW MY WIFE CAN’T STOP LOOKING AT ME', 92, WHITE),
+  T('sub', 84, 225, 1032, 50, 'The 6-in-1 face cream for men', 44, SKY, { style: { family: 'Sofia Sans Extra Condensed', weight: 700, size: 44, align: 'CENTER' } }),
+  T('checks', 84, 282, 1032, 36, '✓ EYE BAGS   ✓ DARK SPOTS   ✓ WRINKLES', 26, WHITE, { style: { family: 'Inter', weight: 700, size: 26, align: 'CENTER' } }),
+  { id: 'bottle', type: 'RECTANGLE', name: 'Product bottle', x: 960, y: 820, w: 150, h: 340, radius: 22, fills: [{ type: 'SOLID', color: { r: 0.75, g: 0.8, b: 0.86 }, opacity: 1 }] },
+  { id: 'band', type: 'RECTANGLE', name: 'Band', x: 0, y: 1130, w: 1200, h: 70, fills: [{ type: 'SOLID', color: { r: 0.01, g: 0.03, b: 0.16 }, opacity: 1 }] },
+  T('rating', 200, 1148, 800, 36, 'RATED ★★★★★ BY 12,000+ REVIEWS', 28, WHITE, { style: { family: 'Inter', weight: 700, size: 28, align: 'CENTER' } }),
+] };
+function housePreview(card) {
+  const spec = JSON.parse(JSON.stringify(SAMPLE_SPEC));
+  const head = spec.children.find(n => n.id === 'head'); head.chars = String(card.headline || head.chars).toUpperCase(); head.replaced = true;
+  if (card.subhead) { const sub = spec.children.find(n => n.id === 'sub'); sub.chars = card.subhead; sub.replaced = true; }
+  return { size: '1200x1200', w: 1200, h: 1200, spec, refs: {}, svgs: {}, image_id: null };
+}
 function runView(r) {
-  return { ...r, concepts: r.concepts.map(c => ({ ...c, preview: preview(c.card) })) };
+  return { ...r, concepts: r.concepts.map(c => ({ ...c, preview: preview(c.card), ...(c.card.house_ready ? { house_preview: housePreview(c.card) } : {}) })) };
 }
 function buildPlan(r) {
   const shipped = r.concepts.filter(c => c.decision === 'ship');
@@ -181,7 +199,10 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     const r = { id, monday_item_id: t.id, mode: state.mode, status: 'DEALING', started_by: 'Tomer Demo', started_at: new Date().toISOString(), ticket: { name: t.name, lane: t.lane || 'Particle' }, credits: {}, steps: [], concepts: [], build: null };
     stepNow(r, 'Read 3 copy variants from the ticket');
     runs[id] = r;
-    setTimeout(() => { r.concepts = CARDS.map(([name, archetype, template, headline, background, accent, text_color, v], i) => ({ id: id * 100 + i, position: i, archetype, headline, decision: null, card: { name, archetype, template, headline, background, accent, text_color, copy_v: v, why: v ? `Ticket copy V${v} · ${template.replace('_', ' ')} is used on this page in 2026` : 'A new hook in a layout the team uses on NeoRoot', alt_hooks: ['Thinning Is A Choice Now.', 'Your Scalp Called. It Wants Back In.', 'Once A Week Beats Never.'], image_prompt: 'A man in his 40s in a sunlit bathroom, looking at his crown in a hand mirror, calm morning light' } })); r.status = 'DEALT'; r.credits = { claude_usd: 0.11 }; stepNow(r, 'Dealt 6 concepts (Claude, 11¢)'); if (body?.choice) fixtureCall(`/runs/${id}/render`, { method: 'POST', body: { choice: body.choice } }); }, 1800);
+    setTimeout(() => { r.concepts = CARDS.map(([name, archetype, template, headline, background, accent, text_color, v], i) => ({ id: id * 100 + i, position: i, archetype, headline, decision: null, card: { name, archetype, template, headline, background, accent, text_color, copy_v: v, why: v ? `Ticket copy V${v} · ${template.replace('_', ' ')} is used on this page in 2026` : 'A new hook in a layout the team uses on NeoRoot', alt_hooks: ['Thinning Is A Choice Now.', 'Your Scalp Called. It Wants Back In.', 'Once A Week Beats Never.'], image_prompt: 'A man in his 40s in a sunlit bathroom, looking at his crown in a hand mirror, calm morning light',
+      kind: ['house', 'competitor', 'reference'][i % 3], source_note: ['navy band + check row + bottle bottom-right, copied as is', 'split screen with a quote card, made ours', 'the reference’s close-up and caption bar'][i % 3],
+      house: i % 3 === 0 ? { file_key: 'FAKE', section_id: '1:1', name: 'Face Cream | Wife Witness Statics | Meta | She Noticed First | NATALIE', thumb: null } : null,
+      competitor: i % 3 === 1 ? { id: 'up1', advertiser: 'Hims', hook: 'Look like you slept 8 hours', image_url: null, link: null } : null } })); r.status = 'DEALT'; r.credits = { claude_usd: 0.11 }; stepNow(r, 'Dealt 6 concepts (Claude, 11¢)'); if (body?.choice) fixtureCall(`/runs/${id}/render`, { method: 'POST', body: { choice: body.choice } }); }, 1800);
     r.target = { choice: body?.choice || null };
     return runView(r);
   }
@@ -226,7 +247,7 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
       todo.forEach((c, i) => {
         c.card = { ...c.card, render_status: 'queued', render_error: null, render_engine: { model: e.id, name: e.name } };
         setTimeout(() => { c.card = { ...c.card, render_status: 'drawing' }; }, 400 + i * 300);
-        setTimeout(() => { c.card = { ...c.card, render_status: 'done', render_id: 9000 + c.id, render_preview: swatch(c.card), ...(body.prompt ? { image_prompt: body.prompt } : {}) }; }, 2600 + i * 700);
+        setTimeout(() => { c.card = c.card.kind === 'house' ? { ...c.card, render_status: 'done', render_kind: 'house', house_ready: true } : { ...c.card, render_status: 'done', render_id: 9000 + c.id, render_preview: swatch(c.card), ...(body.prompt ? { image_prompt: body.prompt } : {}) }; }, 2600 + i * 700);
       });
       stepNow(r, `Drawing ${todo.length} cards on ${e.name} (${priceOf(e.id, body?.choice?.params)} credits each)`);
       return runView(r);

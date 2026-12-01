@@ -46,6 +46,7 @@ async function run(plan) {
     const bytes = {};
     for (const [i, s] of plan.snapshot.entries()) if (s.img != null) { try { bytes['snap:' + i] = await post('/img', { run_id: plan.run_id, i: s.img }, true); } catch (e) { log('Snapshot ' + s.name + ' skipped: ' + e.message); } }
     for (const id of plan.images || []) { try { bytes['img:' + id] = await post('/img', { run_id: plan.run_id, image_id: id }, true); } catch (e) { log('Image ' + id + ' skipped: ' + e.message); } }
+    for (const ref of plan.refs || []) { try { bytes['ref:' + ref] = await post('/img', { run_id: plan.run_id, ref: ref }, true); } catch (e) { log('Picture skipped: ' + e.message); } }
     parent.postMessage({ pluginMessage: { type: 'build', plan, bytes } }, '*');
   } catch (e) { busy = false; log('Failed: ' + e.message); }
 }

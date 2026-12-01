@@ -156,6 +156,21 @@ const runOut = async (id) => {
   const { frameLayers } = require('../lib/swipe/layout');
   const cfgNow = await getConfig();
   const concepts = raw.map(c => ({ ...c, preview: frameLayers(c.card, { w: 1080, h: 1350 }, { safe: cfgNow.safe_zones?.['1080x1350'] || {}, lane: run.ticket?.lane || 'Particle' }) }));
+  // "our own" cards: the copied designer frame with the new copy and photo, for the card face (rendered in the browser)
+  for (const c of concepts) {
+    if (c.card.kind !== 'house' || !c.card.house_ready || !c.card.house?.section_id) continue;
+    try {
+      const { rows: [t] } = await db.query('SELECT data FROM swipe_templates WHERE file_key = $1 AND section_id = $2 ORDER BY built_at DESC LIMIT 1', [c.card.house.file_key, c.card.house.section_id]);
+      const tpl = t?.data; if (!tpl) continue;
+      const size = tpl.frames['1200x1200'] ? '1200x1200' : Object.keys(tpl.frames)[0];
+      const fr = tpl.frames[size]; if (!fr) continue;
+      const clone = require('../lib/swipe/clone');
+      const imageId = c.card.house_images?.[size] ?? c.card.image_id ?? null;
+      const spec = clone.applyCopy(fr.spec, c.card.house_copy || {}, { photoId: fr.photo?.id, imageId });
+      c.house_preview = { size, w: fr.w, h: fr.h, spec, image_id: imageId,
+        refs: Object.fromEntries(clone.refsOf(spec).map(r => [r, tpl.refs[r] || null])), svgs: Object.fromEntries(clone.svgIdsOf(spec).map(id => [id, tpl.svgs[id] || null]).filter(([, v]) => v)) };
+    } catch (e) { /* the card shows its thumbnail instead */ }
+  }
   const plan = run.result?.plan;
   return {
     ...run, result: undefined, concepts,

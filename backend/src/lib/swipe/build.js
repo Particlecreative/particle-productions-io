@@ -51,9 +51,27 @@ async function prepareBuild(runId, user) {
   // the designers' own fonts and layer names, read from the newest hand-made frames on this page
   const house = await require('./house').houseStyle({ route: dest.route });
   const frames = [];
+  // "our own" cards: the designer's frame copied layer by layer (clone.js), with the new copy and photo
+  const clone = require('./clone');
+  const tpls = {}; const refUrls = {}; const svgs = {}; const cloneImages = new Set();
   for (const f of dest.frames) {
     const c = concepts[f.v - 1];
     if (!c) continue;
+    if (c.card.kind === 'house' && c.card.house_ready && c.card.house?.section_id) {
+      const k = c.card.house.section_id;
+      if (!(k in tpls)) tpls[k] = await clone.template(c.card.house.file_key, k, dest.sizes).catch((e) => { step(runId, `Couldn’t read “${c.card.house.name}” from Figma (${e.message}) — that card builds from a stock layout`); return null; });
+      const tpl = tpls[k];
+      const fr = tpl && (tpl.frames[f.size] || Object.values(tpl.frames).find(x => Math.abs(x.w / x.h - f.w / f.h) < 0.03));
+      if (fr) {
+        const imageId = c.card.house_images?.[f.size] ?? c.card.house_images?.[Object.keys(c.card.house_images || {})[0]] ?? null;
+        const spec = clone.applyCopy(fr.spec, c.card.house_copy || {}, { photoId: fr.photo?.id, imageId });
+        for (const r of clone.refsOf(spec)) if (tpl.refs[r]) refUrls[r] = tpl.refs[r];
+        for (const id of clone.svgIdsOf(spec)) if (tpl.svgs[id]) svgs[id] = tpl.svgs[id];
+        if (imageId) cloneImages.add(Number(imageId));
+        frames.push({ name: f.name, size: f.size, v: f.v, x: f.x, y: f.y, w: f.w, h: f.h, concept: c.card.name, kind: 'house', source: tpl.section.name, layers: [], clone: spec, clone_size: { w: fr.w, h: fr.h }, issues: [] });
+        continue;
+      }
+    }
     const safe = cfg.safe_zones?.[f.size] || {};
     // a card drawn as a finished picture is rebuilt from it (layout map + clean plate); the others use their template
     const layers = c.card.map && c.card.render_id ? frameFromMap(c.card, { w: f.w, h: f.h }, { safe, house }) : frameLayers(c.card, { w: f.w, h: f.h }, { safe, lane, house });
@@ -68,12 +86,13 @@ async function prepareBuild(runId, user) {
     snapshot: snapshot.map(({ url, ...s }, i) => ({ ...s, img: url ? i : null })),
     section: { name: dest.section_name, x: dest.slot.x, y: dest.slot.y, w: dest.layout.width, h: dest.layout.height },
     frames,
-    images: [...new Set(frames.flatMap(f => f.layers.filter(l => l.image).map(l => l.image)))],
+    images: [...new Set([...frames.flatMap(f => f.layers.filter(l => l.image).map(l => l.image)), ...cloneImages])],
+    refs: Object.keys(refUrls), svgs,
     replace_node_id: prev?.section_node_id || null,
   };
   const issues = frames.flatMap(f => f.issues.map(i => `${f.name}: ${i.layer} sits ${i.px}px into the ${i.side} safe zone`));
   await db.query(`UPDATE swipe_runs SET status = 'BUILDING', target = $2, result = $3 WHERE id = $1`,
-    [runId, JSON.stringify({ ...run.target, route: dest.route, slot: dest.slot, section_name: dest.section_name }), JSON.stringify({ plan, urls: snapshot.map(s => s.url), queued_at: new Date().toISOString(), queued_by: user?.name || null, progress: { done: 0, total: frames.length } })]);
+    [runId, JSON.stringify({ ...run.target, route: dest.route, slot: dest.slot, section_name: dest.section_name }), JSON.stringify({ plan, urls: snapshot.map(s => s.url), refs: refUrls, queued_at: new Date().toISOString(), queued_by: user?.name || null, progress: { done: 0, total: frames.length } })]);
   if (house?.roles?.headline) await step(runId, `Fonts from this page’s own ads (${house.frames} frames): headline ${house.roles.headline.family} ${house.roles.headline.style}${house.roles.body ? `, body ${house.roles.body.family} ${house.roles.body.style}` : ''}${Object.keys(house.layer_names || {}).length ? ` · layer names ${Object.values(house.layer_names).slice(0, 4).join(', ')}` : ''}`);
   else await step(runId, 'Couldn’t read this page’s own ads for fonts — using Swipe’s defaults');
   await step(runId, `Planned ${frames.length} frames (${concepts.length} cop${concepts.length === 1 ? 'y' : 'ies'} × ${dest.sizes.length} sizes) in ${testFile.name} › ${plan.page_name}, with ${snapshot.length} snapshots of the real page`);
@@ -183,8 +202,16 @@ async function next({ key, file_key, file_name }) {
   return { idle: true, test_file: cfg.test_file_key };
 }
 
-async function image({ key, run_id, i, image_id }) {
+async function image({ key, run_id, i, image_id, ref }) {
   await checkKey(key);
+  if (ref) {   // a picture inside a copied hand-made ad (the product cutout, a texture…), straight from Figma
+    const { rows: [r] } = await db.query('SELECT result FROM swipe_runs WHERE id = $1', [Number(run_id)]);
+    const url = r?.result?.refs?.[String(ref)];
+    if (!url) throw err(404, 'No such picture');
+    const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw err(502, `Picture download failed (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
   if (image_id != null) {
     const img = await require('./images').bytes(image_id);
     if (!img || Number(img.run_id) !== Number(run_id)) throw err(404, 'No such image');
