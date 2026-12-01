@@ -28,9 +28,10 @@ const KIND = { reference: 'Like the reference', house: 'Our own ad', competitor:
 const shortSection = (name = '') => { const parts = String(name).split('|').map(x => x.trim()).filter(Boolean); return parts.length > 2 ? parts[parts.length - 2] : parts.join(' · '); };
 /** Where a card's layout comes from, in words. */
 function sourceOf(card) {
+  const on = card.house?.name ? ` · on our “${shortSection(card.house.name)}”` : '';
   if (card.kind === 'house') return `copied from “${shortSection(card.house?.name)}”`;
-  if (card.kind === 'competitor') return `after ${card.competitor?.advertiser || 'a competitor'}’s winning ad`;
-  if (card.kind === 'reference') return 'after the brief’s reference';
+  if (card.kind === 'competitor') return `after ${card.competitor?.advertiser || 'a competitor'}’s winning ad${on}`;
+  if (card.kind === 'reference') return `after the brief’s reference${on}`;
   return `${(card.archetype || '').replace(/_/g, ' ')} · ${String(card.template || '').replace(/_/g, ' ')}`;
 }
 /** An "our own" card's face: the copied designer ad with the new copy and photo. */
@@ -128,7 +129,7 @@ function SwipeCard({ c, top, index, total, onDecide, onRemix, dealt }) {
       <div className="absolute inset-x-0 top-0 bottom-[118px]" style={{ background: '#05081a' }}>
         {c.house_preview ? <HousePreview preview={c.house_preview} />
           : c.card.render_id ? <Picture id={c.card.render_id} preview={c.card.render_preview} alt={`${c.card.name}, drawn`} />
-          : c.card.kind === 'house' && c.card.house?.thumb ? <img src={c.card.house.thumb} alt={`Our ad: ${c.card.house.name}`} className="w-full h-full object-contain" />
+          : c.card.house?.thumb ? <img src={c.card.house.thumb} alt={`Our ad: ${c.card.house.name}`} className="w-full h-full object-contain" />
           : <MiniAd layers={c.preview} imageId={c.card.image_id} />}
         {c.card.kind && <span className="absolute top-3 right-3 sw-chip !bg-white/90 !text-[#030B2E] font-semibold">{KIND[c.card.kind] || c.card.kind}</span>}
         {['queued', 'drawing'].includes(c.card.render_status) && (

@@ -57,7 +57,7 @@ async function prepareBuild(runId, user) {
   for (const f of dest.frames) {
     const c = concepts[f.v - 1];
     if (!c) continue;
-    if (c.card.kind === 'house' && c.card.house_ready && c.card.house?.section_id) {
+    if (c.card.house_ready && c.card.house?.section_id) {
       const k = c.card.house.section_id;
       if (!(k in tpls)) tpls[k] = await clone.template(c.card.house.file_key, k, dest.sizes).catch((e) => { step(runId, `Couldn’t read “${c.card.house.name}” from Figma (${e.message}) — that card builds from a stock layout`); return null; });
       const tpl = tpls[k];

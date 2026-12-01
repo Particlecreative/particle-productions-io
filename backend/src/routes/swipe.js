@@ -158,7 +158,7 @@ const runOut = async (id) => {
   const concepts = raw.map(c => ({ ...c, preview: frameLayers(c.card, { w: 1080, h: 1350 }, { safe: cfgNow.safe_zones?.['1080x1350'] || {}, lane: run.ticket?.lane || 'Particle' }) }));
   // "our own" cards: the copied designer frame with the new copy and photo, for the card face (rendered in the browser)
   for (const c of concepts) {
-    if (c.card.kind !== 'house' || !c.card.house_ready || !c.card.house?.section_id) continue;
+    if (!c.card.house_ready || !c.card.house?.section_id) continue;
     try {
       const { rows: [t] } = await db.query('SELECT data FROM swipe_templates WHERE file_key = $1 AND section_id = $2 ORDER BY built_at DESC LIMIT 1', [c.card.house.file_key, c.card.house.section_id]);
       const tpl = t?.data; if (!tpl) continue;

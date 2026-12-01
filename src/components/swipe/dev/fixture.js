@@ -201,7 +201,7 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     runs[id] = r;
     setTimeout(() => { r.concepts = CARDS.map(([name, archetype, template, headline, background, accent, text_color, v], i) => ({ id: id * 100 + i, position: i, archetype, headline, decision: null, card: { name, archetype, template, headline, background, accent, text_color, copy_v: v, why: v ? `Ticket copy V${v} · ${template.replace('_', ' ')} is used on this page in 2026` : 'A new hook in a layout the team uses on NeoRoot', alt_hooks: ['Thinning Is A Choice Now.', 'Your Scalp Called. It Wants Back In.', 'Once A Week Beats Never.'], image_prompt: 'A man in his 40s in a sunlit bathroom, looking at his crown in a hand mirror, calm morning light',
       kind: ['house', 'competitor', 'reference'][i % 3], source_note: ['navy band + check row + bottle bottom-right, copied as is', 'split screen with a quote card, made ours', 'the reference’s close-up and caption bar'][i % 3],
-      house: i % 3 === 0 ? { file_key: 'FAKE', section_id: '1:1', name: 'Face Cream | Wife Witness Statics | Meta | She Noticed First | NATALIE', thumb: null } : null,
+      house: { file_key: 'FAKE', section_id: `1:${i + 1}`, name: ['Face Cream | Wife Witness Statics | Meta | She Noticed First | NATALIE', 'Face Cream | Meta | Stop Looking Tired Funnel | Kerry', 'Face Cream | Meta | Split Face His Question | Kerry'][i % 3], thumb: null },
       competitor: i % 3 === 1 ? { id: 'up1', advertiser: 'Hims', hook: 'Look like you slept 8 hours', image_url: null, link: null } : null } })); r.status = 'DEALT'; r.credits = { claude_usd: 0.11 }; stepNow(r, 'Dealt 6 concepts (Claude, 11¢)'); if (body?.choice) fixtureCall(`/runs/${id}/render`, { method: 'POST', body: { choice: body.choice } }); }, 1800);
     r.target = { choice: body?.choice || null };
     return runView(r);
@@ -247,7 +247,7 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
       todo.forEach((c, i) => {
         c.card = { ...c.card, render_status: 'queued', render_error: null, render_engine: { model: e.id, name: e.name } };
         setTimeout(() => { c.card = { ...c.card, render_status: 'drawing' }; }, 400 + i * 300);
-        setTimeout(() => { c.card = c.card.kind === 'house' ? { ...c.card, render_status: 'done', render_kind: 'house', house_ready: true } : { ...c.card, render_status: 'done', render_id: 9000 + c.id, render_preview: swatch(c.card), ...(body.prompt ? { image_prompt: body.prompt } : {}) }; }, 2600 + i * 700);
+        setTimeout(() => { c.card = c.card.house ? { ...c.card, render_status: 'done', render_kind: 'house', house_ready: true } : { ...c.card, render_status: 'done', render_id: 9000 + c.id, render_preview: swatch(c.card), ...(body.prompt ? { image_prompt: body.prompt } : {}) }; }, 2600 + i * 700);
       });
       stepNow(r, `Drawing ${todo.length} cards on ${e.name} (${priceOf(e.id, body?.choice?.params)} credits each)`);
       return runView(r);

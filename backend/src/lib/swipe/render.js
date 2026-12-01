@@ -164,6 +164,12 @@ async function imageAsRef(url) {
     return { base64: buf.toString('base64'), mimeType: ['image/png', 'image/webp', 'image/jpeg'].includes(type) ? type : 'image/png' };
   } catch { return null; }
 }
+/** The ad a reference / competitor card takes its idea from, as a picture (or null). */
+async function ideaImage(card, ticket) {
+  if (card.kind === 'competitor' && card.competitor?.image_url) return imageAsRef(card.competitor.image_url);
+  if (card.kind === 'reference') { const r = await require('./tickets').referenceImages(ticket, { max: 1 }).catch(() => []); return r[0] ? { base64: r[0].base64, mimeType: r[0].mimeType } : null; }
+  return null;
+}
 const ASPECTS = [['1:1', 1], ['4:5', 0.8], ['3:4', 0.75], ['9:16', 0.5625], ['4:3', 4 / 3], ['16:9', 16 / 9]];
 const aspectOf = (w, h) => ASPECTS.reduce((best, a) => (Math.abs(Math.log(a[1] / (w / h))) < Math.abs(Math.log(best[1] / (w / h))) ? a : best))[0];
 
@@ -195,8 +201,11 @@ async function houseCard(runId, conceptId, choiceIn, { prompt: override = null, 
       if (byAspect[aspect]) { images[size] = byAspect[aspect]; continue; }
       await capCheck(runId, run.mode, cfg);
       const guide = tpl.refs[f.photo.ref] ? await imageAsRef(tpl.refs[f.photo.ref]) : null;
-      const words = `${String(card.image_prompt || card.headline).slice(0, 900)}\n\nA photograph for a premium men’s grooming ad.${guide ? ' Image 1 is the photo this one replaces: keep its framing — camera distance, where the people sit in the frame, the empty space and the light direction — with new people and the scene described above.' : ''} No text, no letters, no logos, no product packaging, no watermark.`;
-      const img = await generate(words, guide ? [guide] : [], choice, { context: `Swipe — ${card.name} (photo, ${aspect})`, aspect });
+      // reference / competitor cards: their ad's idea goes into the photo (our ad gives the layout)
+      const idea = await ideaImage(card, run.ticket || {});
+      const refsFor = [guide, idea].filter(Boolean);
+      const words = `${String(card.image_prompt || card.headline).slice(0, 900)}\n\nA photograph for a premium men’s grooming ad.${guide ? ' Image 1 is the photo this one replaces: keep its framing — camera distance, where the people sit in the frame, the empty space and the light direction — with new people and the scene described above.' : ''}${idea ? ` Image ${guide ? 2 : 1} is ${card.kind === 'competitor' ? 'another brand’s ad' : 'the brief’s reference'}: take its scene idea and mood only — never its text, logo, product or people.` : ''} No text, no letters, no logos, no product packaging, no watermark.`;
+      const img = await generate(words, refsFor, choice, { context: `Swipe — ${card.name} (photo, ${aspect})`, aspect });
       const { rows: [saved] } = await db.query(`INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, source, created_by) VALUES ($1, $2, $3, $4, $5, 'higgsfield', $6) RETURNING id`,
         [runId, c.id, words, img.mimeType || 'image/jpeg', img.buffer, by]);
       await addCredits(runId, choice.engine?.credits ?? null);
@@ -225,8 +234,8 @@ async function renderJob({ run_id, concept_ids = [], choice = null, prompt = nul
   for (let i = 0; i < ids.length; i += 3) {
     const part = ids.slice(i, i + 3);
     const res = await Promise.allSettled(part.map(async (id) => {
-      const { rows: [k] } = await db.query(`SELECT card->>'kind' AS kind FROM swipe_concepts WHERE id = $1`, [id]);
-      return k?.kind === 'house' ? houseCard(runId, id, choice, { prompt: ids.length === 1 ? prompt : null, by }) : drawCard(runId, id, choice, { prompt: ids.length === 1 ? prompt : null, by });
+      const { rows: [k] } = await db.query(`SELECT (card->'house'->>'section_id') AS house FROM swipe_concepts WHERE id = $1`, [id]);
+      return k?.house ? houseCard(runId, id, choice, { prompt: ids.length === 1 ? prompt : null, by }) : drawCard(runId, id, choice, { prompt: ids.length === 1 ? prompt : null, by });
     }));
     res.forEach((r) => { if (r.status === 'fulfilled') ok++; else step(runId, `A card couldn’t be drawn: ${r.reason?.message || r.reason}`); });
   }
