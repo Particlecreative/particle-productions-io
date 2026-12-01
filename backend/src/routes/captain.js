@@ -513,6 +513,15 @@ router.post('/autopilot/backfill', requireAdmin, async (req, res) => {
   try { res.json(await require('../lib/captain/autopilot').backfill({ actor: actorOf(req) })); } catch (err) { errorJson(res, err); }
 });
 
+// People to pick for “notes only on tickets requested by …” (Monday users, cached 1h)
+router.get('/people', async (req, res) => {
+  try {
+    const { mondayQuery, cached } = require('../lib/monday');
+    const users = await cached('captain:people', 60 * 60 * 1000, async () => (await mondayQuery('query { users(kind: non_guests, limit: 500) { id name enabled } }'))?.users || []);
+    res.json({ people: users.filter(u => u.enabled !== false && u.name).map(u => ({ id: String(u.id), name: u.name })).sort((x, y) => x.name.localeCompare(y.name)) });
+  } catch (err) { errorJson(res, err); }
+});
+
 router.get('/settings', async (req, res) => {
   try { res.json({ settings: await getConfig(), boards: BOARDS }); } catch (err) { errorJson(res, err); }
 });

@@ -64,7 +64,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '1 Dec 2026', items: [
-    '🧑‍✈️ Captain Caption only leaves notes now: he still checks every ticket in Review, Quality Check and For Approval and comments on the video or design — but he no longer moves the status. You, and whoever asked for the ticket, move it (to Fixes Round, For Approval or Approved).',
+    '🧑‍✈️ On tickets requested by Aviad, Anton or Tom, Captain Caption only leaves notes: he still checks them in Review, Quality Check and For Approval and comments on the video or design, but he doesn’t move the status — you and the requester move it (to Fixes Round, For Approval or Approved). Everyone else’s tickets work as before: he moves them on himself.',
     '💬 Correct him by replying: if one of his notes is wrong, reply to his comment on Frame.io or Figma and say why (“this is right, it’s in the brief”). He drops that note from then on — it won’t come back on the next round, and he learns from it. A reply that only says “fixed / done / תוקן” just means you fixed it.',
   ] },
   { date: '30 Nov 2026', items: [

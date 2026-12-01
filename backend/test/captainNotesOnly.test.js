@@ -1,5 +1,6 @@
 // Captain Caption — notes only, and corrections stick (Tomer's team, 1 Dec 2026: "he should only give notes without
-// moving it out of review" · "he gives wrong notes and doesn't take it in when corrected").
+// moving it out of review" · "he gives wrong notes and doesn't take it in when corrected"; then Tomer: "only for Aviad,
+// Anton and Tom's requests — the rest should be autopilot").
 //   cd backend && node --test test/captainNotesOnly.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,6 +8,10 @@ const path = require('path');
 process.env.CAPTAIN_MONDAY_TOKEN ||= 'test-token';   // the status move checks the Captain's token is set (nothing is sent)
 
 const { readReply, matcher } = require('../src/lib/captain/corrections');
+
+// Requested By on the two test tickets: Anton (on the notes-only list) and someone who isn't
+const ANTON = '41215707';
+const REQUESTER = { '13600000001': { requester: 'Anton Shpakovskiy', requester_ids: [ANTON] }, '13600000002': { requester: 'Someone Else', requester_ids: ['99999999'] } };
 
 test('a reply that only says it’s fixed is not a correction — anything else is (English and Hebrew)', () => {
   for (const t of ['Fixed', 'done 👍', 'תוקן', 'תוקן, תודה', 'סודר!', 'updated', 'ok']) assert.equal(readReply(t), 'fixed', t);
@@ -32,7 +37,7 @@ require.cache[mondayPath] = { id: mondayPath, filename: mondayPath, loaded: true
 } };
 const capMondayPath = path.join(__dirname, '../src/lib/captain/monday.js');
 require.cache[require.resolve(capMondayPath)] = { id: capMondayPath, filename: capMondayPath, loaded: true, exports: {
-  readItem: async (id) => ({ id, board_id: '8036329818', name: 'Face Cream | Social Proof Statics | Meta | Search Bar', status: 'For Approval', brand: 'Particle' }),
+  readItem: async (id) => ({ id, board_id: '8036329818', name: 'Face Cream | Social Proof Statics | Meta | Search Bar', status: 'For Approval', brand: 'Particle', ...REQUESTER[id] }),
   status: async () => ({ user_id: '1' }), PREFIX: '🧑‍✈️ Captain Caption:',
 } };
 const designPath = path.join(__dirname, '../src/lib/captain/design.js');
@@ -52,19 +57,55 @@ db.query = async (sql) => {
 };
 const autopilot = require('../src/lib/captain/autopilot');
 
-test('notes only (the default): a must-fix is left as a note — the ticket stays in For Approval', async () => {
-  assert.equal(autopilot.DEFAULT.notes_only, true);
-  assert.equal(realConfig.DEFAULTS.autopilot.notes_only, true);
-  const r = await autopilot.review({ discipline: 'design', board_id: '8036329818', item_id: '13600000001', status: 'For Approval', event_at: Date.now() });
-  assert.equal(r.to, null);
-  assert.equal(r.notes_only, true);
-  assert.equal(r.would_move_to, 'Fixes Round');
-  assert.equal(mondayCalls.filter(q => /change_column_value/.test(q)).length, 0);
+const moves = () => mondayCalls.filter(q => /change_column_value/.test(q)).length;
+const reviewOf = (item_id) => autopilot.review({ discipline: 'design', board_id: '8036329818', item_id, status: 'For Approval', event_at: Date.now() });
+
+test('who gets notes only: Aviad, Anton and Tom by default, matched by Monday id (or by name)', () => {
+  assert.equal(realConfig.DEFAULTS.autopilot.notes_only, false);
+  assert.deepEqual(realConfig.DEFAULTS.autopilot.notes_only_for.map(p => p.name), ['Aviad Eilam', 'Anton Shpakovskiy', 'Tom Tabaritzi']);
+  const list = realConfig.DEFAULTS.autopilot.notes_only_for;
+  assert.equal(autopilot.notesOnlyFor({ requester_ids: [ANTON] }, list), 'Anton Shpakovskiy');
+  assert.equal(autopilot.notesOnlyFor({ requester: 'Lilian Krumholz, Tom Tabaritzi', requester_ids: [] }, list), 'Tom Tabaritzi');
+  assert.equal(autopilot.notesOnlyFor({ requester: 'Tomer Wilf Lezmy', requester_ids: ['60980766'] }, list), null);   // Tom ≠ Tomer
+  assert.equal(autopilot.notesOnlyFor({ requester: null, requester_ids: [] }, list), null);
 });
 
-test('switched back to “he moves the status”, the same review moves it to Fixes Round', async () => {
-  saved = { autopilot: { mode: 'live', notes_only: false } };
-  const r = await autopilot.review({ discipline: 'design', board_id: '8036329818', item_id: '13600000001', status: 'For Approval', event_at: Date.now() });
+test('a ticket Anton requested: a must-fix is left as a note — it stays in For Approval', async () => {
+  const before = moves();
+  const r = await reviewOf('13600000001');
+  assert.equal(r.to, null);
+  assert.equal(r.notes_only, true);
+  assert.equal(r.requested_by, 'Anton Shpakovskiy');
+  assert.equal(r.would_move_to, 'Fixes Round');
+  assert.equal(moves(), before);
+});
+
+test('anyone else’s ticket: autopilot as before — moved to Fixes Round', async () => {
+  const before = moves();
+  const r = await reviewOf('13600000002');
   assert.equal(r.to, 'Fixes Round');
-  assert.equal(mondayCalls.filter(q => /change_column_value/.test(q)).length, 1);
+  assert.equal(moves(), before + 1);
+});
+
+test('“notes only on every ticket” switched on: nobody’s ticket moves', async () => {
+  saved = { autopilot: { mode: 'live', notes_only: true } };
+  const before = moves();
+  const r = await reviewOf('13600000002');
+  assert.equal(r.to, null);
+  assert.equal(r.notes_only, true);
+  assert.equal(moves(), before);
+});
+
+test('the list saved from Settings is cleaned (ids only, no repeats)', async () => {
+  let stored = null;
+  const realQuery = db.query;
+  db.query = async (sql, params) => {
+    if (/UPDATE settings SET captain_config/.test(sql)) { stored = JSON.parse(params[0]); return { rows: [] }; }
+    if (/SELECT captain_config FROM settings/.test(sql)) return { rows: [{ captain_config: stored || {} }] };
+    return realQuery(sql, params);
+  };
+  await realConfig.saveConfig({ autopilot: { mode: 'live', first_clean_to: 'Approved', notes_only: 'yes', notes_only_for: [{ id: ANTON, name: 'Anton Shpakovskiy' }, { id: ANTON, name: 'again' }, { id: 'drop table', name: 'x' }, null] } });
+  db.query = realQuery;
+  assert.equal(stored.autopilot.notes_only, false);
+  assert.deepEqual(stored.autopilot.notes_only_for, [{ id: ANTON, name: 'Anton Shpakovskiy' }]);
 });

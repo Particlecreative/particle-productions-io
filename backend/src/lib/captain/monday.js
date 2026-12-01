@@ -8,6 +8,11 @@ const { productOf } = require('../studio/product');
 
 const PREFIX = '🧑‍✈️ Captain Caption:';
 
+/** The Monday user ids in a people column (teams left out). */
+function peopleIds(cv) {
+  try { return (JSON.parse(cv?.value || 'null')?.personsAndTeams || []).filter(p => p.kind !== 'team').map(p => String(p.id)); } catch { return []; }
+}
+
 function colText(cv) {
   if (!cv) return null;
   if (cv.type === 'link') {
@@ -62,6 +67,7 @@ async function readItem(itemId) {
   return {
     id: it.id, name: it.name, state: it.state, board_id: it.board?.id, board_name: it.board?.name, group: it.group?.title, discipline,
     status: get('status'), department: get('department'), type: get('type'), product: productOf(byId, cols) || null, brand: get('brand'), person: get('person'),
+    requester: get('requester'), requester_ids: cols.requester ? peopleIds(byId[cols.requester]) : [],
     campaign: get('campaign'), platform: get('platform'),
     // the link column first; else the newest link a designer / editor posted in the updates
     ...(() => { const col = get('link'); if (col) return { link: col, link_from: 'column' }; const u = linkFromUpdates(it.updates, discipline); return u ? { link: u.url, link_from: 'update', link_by: u.by, link_at: u.at } : { link: null, link_from: null }; })(),

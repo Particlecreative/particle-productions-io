@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Link2, Unlink, Save, ArrowRight, BellOff, Hand, ExternalLink } from 'lucide-react';
+import { Loader2, Link2, Unlink, Save, ArrowRight, BellOff, Hand, ExternalLink, Plus, X } from 'lucide-react';
 import { captainApi } from '../../lib/captainService';
 
 const listToText = (a) => (a || []).join(', ');
@@ -133,13 +133,43 @@ function Step({ tone, children }) {
   return <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[12.5px] font-semibold whitespace-nowrap" style={{ background: 'var(--trk-glass-hi)', color: tone || 'inherit' }}>{children}</span>;
 }
 
+const firstName = (n) => String(n || '').split(' ')[0];
+
+/** Tomer, 1 Dec 2026: "notes only for Aviad, Anton and Tom's requests — the rest should be autopilot". */
+function NotesOnlyFor({ list, isAdmin, busy, onChange }) {
+  const [people, setPeople] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const open = () => { setAdding(true); if (!people) captainApi.people().then(r => setPeople(r.people || [])).catch(() => setPeople([])); };
+  const ids = new Set(list.map(p => String(p.id)));
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <span className="text-[13px] font-semibold">Notes only on tickets requested by</span>
+      {list.length ? list.map(p => (
+        <span key={p.id} className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-[12.5px] font-semibold" style={{ background: 'var(--trk-glass-hi)' }}>
+          {p.name}
+          {isAdmin && <button type="button" aria-label={`Remove ${p.name}`} className="trk-dim" disabled={busy} onClick={() => onChange(list.filter(x => String(x.id) !== String(p.id)), `${firstName(p.name)}’s tickets: he moves the status again`)}><X size={12} /></button>}
+        </span>
+      )) : <span className="trk-muted text-[13px]">nobody — he moves every ticket</span>}
+      {isAdmin && (adding ? (
+        <select autoFocus className="trk-input !py-1 text-[12.5px] !w-auto" defaultValue="" disabled={!people || busy} onBlur={() => setAdding(false)}
+          onChange={(e) => { const p = (people || []).find(x => x.id === e.target.value); setAdding(false); if (p) onChange([...list, p], `Notes only on ${firstName(p.name)}’s tickets`); }}>
+          <option value="" disabled>{people ? 'Pick a person…' : 'Loading people…'}</option>
+          {(people || []).filter(p => !ids.has(p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      ) : <button type="button" className="trk-btn !py-1" disabled={busy} onClick={open}><Plus size={12} /> Add a person</button>)}
+    </div>
+  );
+}
+
 /**
  * The Captain on his own (Tomer, 16 Nov 2026): he sees a ticket enter a review status, checks it and moves it on —
  * quietly. The rules are spelled out here in plain words, next to the switch.
  */
 function AutopilotCard({ s, isAdmin, notify, onSaved }) {
-  const a = s.autopilot || { mode: 'off', notes_only: true, first_clean_to: 'Approved', max_rounds: 3, start_delay_min: 3, test_items: [] };
-  const notesOnly = a.notes_only !== false;
+  const a = s.autopilot || { mode: 'off', notes_only: false, notes_only_for: [], first_clean_to: 'Approved', max_rounds: 3, start_delay_min: 3, test_items: [] };
+  const notesOnly = a.notes_only === true;   // notes only on every ticket
+  const listed = a.notes_only_for || [];      // notes only on tickets these people requested
+  const listedNames = listed.map(p => firstName(p.name)).join(', ').replace(/, ([^,]*)$/, ' and $1');
   const [busy, setBusy] = useState(null);
   const [tests, setTests] = useState((a.test_items || []).join('\n'));
   const [log, setLog] = useState(null);
@@ -157,7 +187,7 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
   };
   const setMode = async (mode) => {
     const w = log?.waiting || 0;
-    if (mode === 'live' && !window.confirm(`Turn Captain Caption on for every ticket in scope?\n\nHe starts right away with the ${w} ticket${w === 1 ? '' : 's'} already waiting in Review, Quality Check and For Approval — then every new one — ${notesOnly ? 'and leaves his notes on each. The status stays for a person to move.' : 'and moves each to Fixes Round or Approved on his own.'}`)) return;
+    if (mode === 'live' && !window.confirm(`Turn Captain Caption on for every ticket in scope?\n\nHe starts right away with the ${w} ticket${w === 1 ? '' : 's'} already waiting in Review, Quality Check and For Approval — then every new one — ${notesOnly ? 'and leaves his notes on each. The status stays for a person to move.' : `and moves each to Fixes Round or Approved on his own${listed.length ? ` (on ${listedNames}’s tickets he only leaves notes)` : ''}.`}`)) return;
     if (mode === 'test' && !String(tests).trim()) { notify('Add a test ticket first (a Monday link or item ID)', true); return; }
     const r = await save({ mode, test_items: String(tests).split(/[\n,]+/).map(x => x.trim()).filter(Boolean) }, mode === 'off' ? 'Autopilot off — nothing moves on its own' : mode === 'test' ? 'Autopilot on for the test tickets' : 'Autopilot is live 🧑‍✈️');
     // editors only see his comments when Posting is Live
@@ -178,7 +208,7 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <div className="trk-label">🧑‍✈️ Autopilot — the Captain reviews tickets on his own{notesOnly ? '' : ' and moves them'}</div>
-          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later{notesOnly ? <> and leaves his notes. <b>The status stays where it is</b> — the editor, the designer and the requester move it.</> : ' and moves it to the next step himself.'} Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is. When someone replies to one of his comments to correct him, he drops that note from then on.</p>
+          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later{notesOnly ? <> and leaves his notes. <b>The status stays where it is</b> — the editor, the designer and the requester move it.</> : <> and moves it to the next step himself{listed.length ? <> — except tickets requested by <b>{listedNames}</b>: on those he only leaves notes and the status stays for a person.</> : '.'}</>} Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is. When someone replies to one of his comments to correct him, he drops that note from then on.</p>
         </div>
         <div className="trk-seg cc-switch">
           {[['off', 'Off'], ['test', 'Test tickets'], ['live', 'Live']].map(([k, l]) => (
@@ -190,12 +220,13 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <span className="text-[13px] font-semibold">After his review</span>
         <div className="trk-seg cc-switch w-fit">
-          {[[true, 'Notes only — a person moves the status'], [false, 'He moves the status']].map(([k, l]) => (
+          {[[false, 'He moves the status'], [true, 'Notes only — on every ticket']].map(([k, l]) => (
             <button key={String(k)} type="button" className={notesOnly === k ? 'on' : ''} disabled={!isAdmin || !!busy}
-              onClick={() => save({ notes_only: k }, k ? 'Notes only — he leaves comments; people move the status' : 'He moves tickets to Fixes Round / Approved again')}>{l}</button>
+              onClick={() => save({ notes_only: k }, k ? 'Notes only on every ticket — people move the status' : 'He moves tickets to Fixes Round / Approved again')}>{l}</button>
           ))}
         </div>
       </div>
+      {!notesOnly && <NotesOnlyFor list={listed} isAdmin={isAdmin} busy={!!busy} onChange={(next, msg) => save({ notes_only_for: next }, msg)} />}
 
       {/* the flow, as a picture */}
       {notesOnly ? (
@@ -225,6 +256,16 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
           <Step tone={STATUS_TONE['Approved']}>yes → Approved</Step>
           <Step tone={STATUS_TONE['Fixes Round']}>no → Fixes Round</Step>
         </div>
+        {listed.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="w-[86px] trk-dim text-[12px] uppercase tracking-wide">Requested by</span>
+            <Step>{listedNames}</Step>
+            <ArrowRight size={14} className="trk-dim" />
+            <Step>🧑‍✈️ notes on the video / design</Step>
+            <ArrowRight size={14} className="trk-dim" />
+            <Step tone={STATUS_TONE['For Approval']}>the status stays — a person moves it</Step>
+          </div>
+        )}
       </div>
       )}
 

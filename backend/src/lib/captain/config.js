@@ -16,7 +16,7 @@ const BOARDS = {
     columns: {
       status: 'status', department: 'label', type: 'label4', link: 'link', dropbox: 'link4__1', product: 'label9', product_dropdown: 'dropdown_mm8qh5b',
       brand: 'color_mm8q1bam',   // "Brands" (12 Nov 2026)
-      person: 'people', campaign: 'dropdown_mm3n9vjc', platform: 'single_selectu06tevn',
+      person: 'people', requester: 'person', campaign: 'dropdown_mm3n9vjc', platform: 'single_selectu06tevn',   // person = the editor; requester = “Requested By”
       hook: 'short_text_mkn8n4bx', concept: 'long_text_mkn8c1ax', script: 'long_text_Mjj2uK4g',
       versions: 'numbers', sizes: 'multi_select_Mjj2VFZH',
     },
@@ -27,12 +27,15 @@ const BOARDS = {
     columns: {
       status: 'status', department: 'status_1__1', type: null, link: 'link', dropbox: 'link0__1', product: 'label9', product_dropdown: 'dropdown_mm8q7ysv',
       brand: 'color_mm8q3pn9',   // "Brands" (12 Nov 2026)
-      person: 'people', campaign: 'dropdown_mm3n7bw1', platform: 'single_selectrz7230p',
+      person: 'people', requester: 'people_Mjj2RrZM', campaign: 'dropdown_mm3n7bw1', platform: 'single_selectrz7230p',   // person = the designer
       concept: 'long_textpvqldjpg', supporting_text: 'long_text_mkngjytf', versions: 'numberpuotbeaf',
       sizes: 'multi_select_Mjj2tEdu', other_sizes: 'short_text_Mjj2RnHq',
     },
   },
 };
+
+// Monday users (Requested By) whose tickets get notes only — editable in HQ → Settings → Autopilot
+const NOTES_ONLY_FOR = [{ id: '40905843', name: 'Aviad Eilam' }, { id: '41215707', name: 'Anton Shpakovskiy' }, { id: '94852717', name: 'Tom Tabaritzi' }];
 
 const DEFAULTS = {
   triggers: {
@@ -64,8 +67,10 @@ const DEFAULTS = {
     test_figma_files: ['qTzVZh3p4cEXc6OiK24sUY'],                     // "Captain Test"
     test_monday_items: [],
   },
-  // Autopilot (16 Nov 2026): he notices a ticket entering a review status, checks it and moves it on — see autopilot.js
-  autopilot: { mode: 'off', notes_only: true, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
+  // Autopilot (16 Nov 2026): he notices a ticket entering a review status, checks it and moves it on — see autopilot.js.
+  // notes_only_for (Tomer, 1 Dec 2026: "notes only for Aviad, Anton and Tom's requests — the rest should be autopilot"):
+  // on tickets these people requested he only leaves notes; notes_only = notes only on every ticket.
+  autopilot: { mode: 'off', notes_only: false, notes_only_for: NOTES_ONLY_FOR, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
   worker: { concurrency: 1 },
   // Brain bootstrap: what the history import reads (read-only)
   // Brands the studio makes ads for. The Captain uses only the matching brand's Brain items (+ general house style).
@@ -111,7 +116,13 @@ async function saveConfig(patch, brandId = 'particle') {
   const next = merge(typeof current === 'string' ? JSON.parse(current) : current, clean);
   if (next.posting && !['off', 'test', 'live'].includes(next.posting.mode)) throw Object.assign(new Error('posting.mode must be off, test or live'), { status: 400 });
   if (next.autopilot && !['off', 'test', 'live'].includes(next.autopilot.mode)) throw Object.assign(new Error('autopilot.mode must be off, test or live'), { status: 400 });
-  if (next.autopilot && 'notes_only' in next.autopilot) next.autopilot.notes_only = next.autopilot.notes_only !== false;
+  if (next.autopilot && 'notes_only' in next.autopilot) next.autopilot.notes_only = next.autopilot.notes_only === true;
+  if (next.autopilot && 'notes_only_for' in next.autopilot) {
+    const seen = new Set();
+    next.autopilot.notes_only_for = (Array.isArray(next.autopilot.notes_only_for) ? next.autopilot.notes_only_for : [])
+      .filter(p => p && /^\d{1,15}$/.test(String(p.id)) && !seen.has(String(p.id)) && seen.add(String(p.id)))
+      .slice(0, 40).map(p => ({ id: String(p.id), name: String(p.name || '').slice(0, 80) }));
+  }
   if (next.autopilot && !['Approved', 'For Approval'].includes(next.autopilot.first_clean_to)) throw Object.assign(new Error('A clean first review goes to Approved or For Approval'), { status: 400 });
   await db.query('UPDATE settings SET captain_config = $1 WHERE brand_id = $2', [JSON.stringify(next), brandId]);
   return getConfig(brandId);
