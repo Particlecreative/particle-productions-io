@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2, RefreshCw, Search, Zap } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
+import './enginePicker.css';
 
 // Tomer, 1 Dec 2026: "choose which engine and how many credits it will cost, with Higgsfield's UX/UI — embedded live".
 // The engines and their prices come from Higgsfield (read daily); the price of the exact settings is asked live.
 
-let shared = null;   // { at, promise } — one engine list for every picker on the page
-export function loadEngines(force = false) {
-  if (!force && shared && Date.now() - shared.at < 60000) return shared.promise;
-  shared = { at: Date.now(), promise: swipeApi.engines() };
-  shared.promise.catch(() => { shared = null; });
-  return shared.promise;
+// one engine list per API for every picker on the page (Swipe's, or Scripts' — Tomer, 1 Dec 2026)
+const shared = new Map();   // api → { at, promise }
+export function loadEngines(force = false, api = swipeApi) {
+  const hit = shared.get(api);
+  if (!force && hit && Date.now() - hit.at < 60000) return hit.promise;
+  const promise = api.engines();
+  shared.set(api, { at: Date.now(), promise });
+  promise.catch(() => shared.delete(api));
+  return promise;
 }
 
 const TINT = { Google: ['#4f8cff', '#7b5cff'], OpenAI: ['#0fb58e', '#0a7a68'], Bytedance: ['#ff5c7a', '#ff9f43'], Higgsfield: ['#c8f53a', '#5ad17a'], 'Black Forest Labs': ['#9aa0b4', '#4b5068'], Kling: ['#ffb43a', '#ff6a3a'], xAI: ['#e6e6e6', '#7d7d7d'], Ideogram: ['#a46bff', '#ff6bd6'], MiniMax: ['#ff6b6b', '#ffb36b'] };
@@ -40,7 +44,7 @@ function Setting({ p, value, onChange }) {
  * The generation bar. value: { model, params } · count: how many pictures the button makes · onGo(choice, quote).
  * compact: the small version (regenerate one variation). admin: shows "Refresh from Higgsfield".
  */
-export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Generate', onGo, busy = false, disabled = false, compact = false, admin = false, notify }) {
+export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Generate', onGo, busy = false, disabled = false, compact = false, admin = false, notify, api = swipeApi, sizeNote = 'Prices are per 9:16 picture at default settings; the bar shows the price for yours.' }) {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -49,10 +53,10 @@ export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Ge
   const [quoting, setQuoting] = useState(false);
   const box = useRef(null);
 
-  useEffect(() => { let gone = false; loadEngines().then(d => { if (!gone) setData(d); }).catch(e => notify?.(e.message, true)); return () => { gone = true; }; }, [notify]);
+  useEffect(() => { let gone = false; loadEngines(false, api).then(d => { if (!gone) setData(d); }).catch(e => notify?.(e.message, true)); return () => { gone = true; }; }, [notify, api]);
   useEffect(() => {
     if (!data?.refreshing) return undefined;
-    const t = setInterval(() => loadEngines(true).then(setData).catch(() => null), 8000);
+    const t = setInterval(() => loadEngines(true, api).then(setData).catch(() => null), 8000);
     return () => clearInterval(t);
   }, [data?.refreshing]);
   const engines = useMemo(() => data?.engines || [], [data]);
@@ -74,7 +78,7 @@ export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Ge
     if (!engine) return undefined;
     let gone = false;
     setQuoting(true);
-    const t = setTimeout(() => swipeApi.quote(engine.id, params).then(r => { if (!gone) setQuote(r.credits); }).catch(() => { if (!gone) setQuote(engine.credits); }).finally(() => { if (!gone) setQuoting(false); }), 250);
+    const t = setTimeout(() => api.quote(engine.id, params).then(r => { if (!gone) setQuote(r.credits); }).catch(() => { if (!gone) setQuote(engine.credits); }).finally(() => { if (!gone) setQuoting(false); }), 250);
     return () => { gone = true; clearTimeout(t); };
   }, [pkey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,7 +99,7 @@ export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Ge
   });
   const each = quote ?? engine?.credits ?? null;
   const total = each != null && count > 0 ? Math.round(each * count * 10) / 10 : null;
-  const refresh = async () => { try { const r = await swipeApi.refreshEngines(); notify?.(r.note); setData(d => ({ ...d, refreshing: true })); } catch (e) { notify?.(e.message, true); } };
+  const refresh = async () => { try { const r = await api.refreshEngines(); notify?.(r.note); setData(d => ({ ...d, refreshing: true })); } catch (e) { notify?.(e.message, true); } };
 
   if (!data) return <div className={`hf-bar ${compact ? 'compact' : ''}`}><Loader2 size={14} className="animate-spin" /> <span className="hf-dim">Reading Higgsfield’s engines…</span></div>;
   if (!engines.length) return <div className={`hf-bar ${compact ? 'compact' : ''}`}><Loader2 size={14} className="animate-spin" /> <span className="hf-dim">{data.refreshing ? 'Reading Higgsfield’s engines for the first time — about a minute…' : 'No engines yet — refresh from the backpanel.'}</span></div>;
@@ -158,7 +162,7 @@ export default function EnginePicker({ value, onChange, count = 1, goLabel = 'Ge
             ))}
             {!shown.length && <div className="hf-dim text-[12px] p-4 text-center">Nothing matches.</div>}
           </div>
-          <div className="hf-pop-foot hf-dim">Prices are per 9:16 picture at default settings; the bar shows the price for yours.</div>
+          <div className="hf-pop-foot hf-dim">{sizeNote}</div>
         </div>
       )}
     </div>

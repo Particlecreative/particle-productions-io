@@ -30,10 +30,26 @@ import ImportLinkOrText from './ImportLinkOrText';
 import { importBody } from '../../lib/scriptImportInput';
 import { StoryboardGrid, ScenePresenter, ImageLightbox, sceneImageItems, itemIndex } from './ScriptViews';
 import { tidySceneHtml } from '../../lib/sceneText';
+import EnginePicker from '../swipe/EnginePicker';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 function jwt() { return localStorage.getItem('cp_auth_token'); }
+
+// Higgsfield's picture engines for storyboard frames (Tomer, 1 Dec 2026: "maybe other engine?") — the same live
+// catalog and picker as Swipe, through the Scripts API
+const authGet = async (path, opts = {}) => {
+  const r = await fetch(`${API}/api/scripts${path}`, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${jwt()}` } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+  return d;
+};
+const scriptEngineApi = {
+  engines: () => authGet('/image-engines'),
+  quote: (model, params = {}) => authGet(`/image-engines/quote?model=${encodeURIComponent(model)}&params=${encodeURIComponent(JSON.stringify(params))}`),
+  refreshEngines: () => authGet('/image-engines/refresh', { method: 'POST' }),
+};
+const ENGINE_KEY = 'scripts_image_engine';
 
 // ── VO duration estimate (word count at 130 WPM) ─────────────────────────────
 const VO_WPM = 130;
@@ -275,7 +291,7 @@ const HIGHLIGHT_COLORS = [
 ];
 
 // ── SortableSceneRow ──────────────────────────────────────────────────────────
-const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleCols, onUpdate, onDelete, onDuplicate, onAddScene, commentCount, onCommentClick, onImageUpload, onImageDelete, onImageGenerate, onRegenImage, onRequestAIImage, onLightbox, onOpenGallery, density = {}, readOnly, isLastRow, onPlayTTS, isPlaying, onSmartSplit, suggestingShots, generatingSceneId }) {
+const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleCols, onUpdate, onDelete, onDuplicate, onAddScene, commentCount, onCommentClick, onImageUpload, onImageDelete, onImageGenerate, onRegenImage, onRequestAIImage, onLightbox, onOpenGallery, density = {}, readOnly, isLastRow, onPlayTTS, isPlaying, onSmartSplit, suggestingShots, generatingIds }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: scene.id });
   const highlightBg = scene.highlight_color ? `${scene.highlight_color}1A` : null; // 1A = ~10% opacity hex
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1, ...(highlightBg ? { backgroundColor: highlightBg } : {}) };
@@ -500,7 +516,7 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
               </div>
             ))}
             {!readOnly && !collapsed && (() => {
-              const isGenerating = generatingImg || suggestingShots === scene.id || generatingSceneId === scene.id;
+              const isGenerating = generatingImg || suggestingShots === scene.id || !!generatingIds?.has(scene.id);
               const hasImages = (scene.images || []).length > 0;
               return (
                 <div className="relative">
@@ -651,7 +667,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const [actorPhotoTarget, setActorPhotoTarget] = useState(null); // index for which char photo is being uploaded
   const [wizardRefImages, setWizardRefImages] = useState([]); // [{base64, mimeType, previewUrl}] general style references
   const wizardRefImageRef = useRef();
-  const [generatingSceneId, setGeneratingSceneId] = useState(null); // track which scene is generating an image
+  const [generatingIds, setGeneratingIds] = useState(() => new Set()); // scenes making an image right now (several at once)
+  const [imgChoice, setImgChoiceState] = useState(() => { try { return JSON.parse(localStorage.getItem(ENGINE_KEY) || 'null'); } catch { return null; } });
+  const setImgChoice = (c) => { setImgChoiceState(c); try { localStorage.setItem(ENGINE_KEY, JSON.stringify(c)); } catch { /* private mode */ } };
+  const imgChoiceRef = useRef(imgChoice);
+  imgChoiceRef.current = imgChoice;
   const [splitScene, setSplitScene] = useState(null); // scene object for SplitModal
   const [showBlocks, setShowBlocks] = useState(false);
   const [showGenAllConfirm, setShowGenAllConfirm] = useState(false);
@@ -885,8 +905,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     return { status: 504, data: { error: 'The image is taking unusually long — reload in a minute to see if it arrived' } };
   };
 
-  const handleImageGenerate = async (sceneId, { independent = false, quiet = false } = {}) => {
-    setGeneratingSceneId(sceneId);
+  const handleImageGenerate = async (sceneId, { independent = false, quiet = false, anchor = null } = {}) => {
+    setGeneratingIds(prev => new Set(prev).add(sceneId));
     let result = { ok: false };
     try {
       const charProfiles = getCharProfiles();
@@ -916,6 +936,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         character_photos: charPhotos.length > 0 ? charPhotos : undefined,
         reference_images: refImages.length > 0 ? refImages.map(r => ({ base64: r.base64, mimeType: r.mimeType })) : undefined,
         independent: independent || undefined,
+        anchor_scene_id: anchor || undefined,     // the frame whose look (grade, casting) this one matches
+        choice: imgChoiceRef.current || undefined,  // the engine picked in the Generate All window
       };
 
       const { status, data } = await runAiImage(body);
@@ -931,7 +953,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       result = { ok: false, error: 'Image generation failed: ' + (err.message || 'Network error') };
       if (!quiet) toast.error(result.error);
     }
-    setGeneratingSceneId(null);
+    setGeneratingIds(prev => { const next = new Set(prev); next.delete(sceneId); return next; });
     return result;
   };
 
@@ -1564,24 +1586,32 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     setGenerateAllProgress({ current: 0, total: scenesToGen.length });
     toast.success(`Generating ${scenesToGen.length} image${scenesToGen.length !== 1 ? 's' : ''}...`);
 
-    let made = 0;
-    for (let i = 0; i < scenesToGen.length; i++) {
-      setGenerateAllProgress({ current: i + 1, total: scenesToGen.length });
-      let result = await handleImageGenerate(scenesToGen[i].id, { quiet: true });
-      // Hit the per-script image limit — wait it out and redo this scene instead of skipping it
-      for (let tries = 0; !result.ok && result.status === 429 && tries < 3; tries++) {
+    // Tomer, 1 Dec 2026: "it's also slow" — it made one frame at a time (~1 min each). Now the first frame sets the look,
+    // then the others are made three at a time, each matching that first frame's grade and casting.
+    let made = 0; let done = 0; let stop = false;
+    const one = async (scene, anchor) => {
+      let result = await handleImageGenerate(scene.id, { quiet: true, anchor });
+      for (let tries = 0; !result.ok && result.status === 429 && tries < 3; tries++) {   // the per-script limit: wait, then redo this scene
         const wait = Math.min(result.retryAfter || 60, 300);
         toast.info(`Image limit reached — continuing in ${wait > 60 ? Math.ceil(wait / 60) + ' min' : wait + 's'}…`);
         await new Promise(r => setTimeout(r, wait * 1000));
-        result = await handleImageGenerate(scenesToGen[i].id, { quiet: true });
+        result = await handleImageGenerate(scene.id, { quiet: true, anchor });
       }
+      done++;
+      setGenerateAllProgress({ current: done, total: scenesToGen.length });
       if (result.ok) made++;
       else {
         toast.error(result.error);
-        if (result.code === 'HF_CREDITS' || result.code === 'HF_NOT_CONNECTED') break; // every next scene would fail the same way
+        if (result.code === 'HF_CREDITS' || result.code === 'HF_NOT_CONNECTED') stop = true;   // every next scene would fail the same way
       }
-      if (i < scenesToGen.length - 1) await new Promise(r => setTimeout(r, 1500));
-    }
+      return result;
+    };
+    const [first, ...rest] = scenesToGen;
+    const firstResult = await one(first, null);
+    const anchor = firstResult.ok ? first.id : null;
+    const queue = [...rest];
+    const worker = async () => { while (queue.length && !stop) await one(queue.shift(), anchor); };
+    await Promise.all([worker(), worker(), worker()]);
     if (made === scenesToGen.length) toast.success(`Done! Generated ${made} images.`);
     else if (made) toast.info(`Generated ${made} of ${scenesToGen.length} images.`);
 
@@ -2116,9 +2146,9 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                 Generating storyboard images...
               </p>
               <p className="text-xs text-purple-600 mt-0.5">
-                Scene {generateAllProgress.current} of {generateAllProgress.total}
-                {generateAllProgress.current > 0 && generateAllProgress.total > 0 &&
-                  ` — ~${Math.ceil((generateAllProgress.total - generateAllProgress.current) * 15)}s remaining`}
+                {generateAllProgress.current} of {generateAllProgress.total} done
+                {generateAllProgress.total > 0 && generateAllProgress.current < generateAllProgress.total &&
+                  ` — about ${Math.max(1, Math.ceil((generateAllProgress.total - generateAllProgress.current) / 3))} min left (three at a time)`}
               </p>
             </div>
             <span className="text-lg font-black text-purple-700">
@@ -2184,7 +2214,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                         isPlaying={playingSceneId === scene.id}
                         onSmartSplit={handleSmartSplit}
                         suggestingShots={suggestingShots}
-                        generatingSceneId={generatingSceneId}
+                        generatingIds={generatingIds}
                       />
                     ))}
                   </tbody>
@@ -2857,7 +2887,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         const withImages = scenes.length - withoutImages.length;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowGenAllConfirm(false)}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
               <h3 className="font-black text-gray-900 text-base flex items-center gap-2 mb-3">
                 <Sparkles size={16} className="text-purple-500" /> Generate All Images
               </h3>
@@ -2881,6 +2911,12 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                   </div>
                 </label>
               )}
+              <div className="mb-4">
+                <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Picture engine</p>
+                <EnginePicker compact api={scriptEngineApi} value={imgChoice} onChange={setImgChoice} count={genAllIncludeExisting ? scenes.length : withoutImages.length || scenes.length}
+                  admin={user?.role === 'Admin' || user?.role === 'Super Admin'} notify={(m, bad) => (bad ? toast.error(m) : toast.info(m))} sizeNote="Live from Higgsfield. Prices are per picture at default settings; the bar shows the price for yours." />
+                <p className="text-[11px] text-gray-400 mt-1.5">The first frame sets the look; the rest are made three at a time to match it. Single-scene images use this engine too.</p>
+              </div>
               <div className="flex gap-2">
                 <button onClick={() => setShowGenAllConfirm(false)} className="px-4 py-2 border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors">
                   Cancel
