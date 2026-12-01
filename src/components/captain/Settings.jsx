@@ -138,7 +138,8 @@ function Step({ tone, children }) {
  * quietly. The rules are spelled out here in plain words, next to the switch.
  */
 function AutopilotCard({ s, isAdmin, notify, onSaved }) {
-  const a = s.autopilot || { mode: 'off', first_clean_to: 'Approved', max_rounds: 3, start_delay_min: 3, test_items: [] };
+  const a = s.autopilot || { mode: 'off', notes_only: true, first_clean_to: 'Approved', max_rounds: 3, start_delay_min: 3, test_items: [] };
+  const notesOnly = a.notes_only !== false;
   const [busy, setBusy] = useState(null);
   const [tests, setTests] = useState((a.test_items || []).join('\n'));
   const [log, setLog] = useState(null);
@@ -156,7 +157,7 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
   };
   const setMode = async (mode) => {
     const w = log?.waiting || 0;
-    if (mode === 'live' && !window.confirm(`Turn Captain Caption on for every ticket in scope?\n\nHe starts right away with the ${w} ticket${w === 1 ? '' : 's'} already waiting in Review, Quality Check and For Approval — then every new one — and moves each to Fixes Round or Approved on his own.`)) return;
+    if (mode === 'live' && !window.confirm(`Turn Captain Caption on for every ticket in scope?\n\nHe starts right away with the ${w} ticket${w === 1 ? '' : 's'} already waiting in Review, Quality Check and For Approval — then every new one — ${notesOnly ? 'and leaves his notes on each. The status stays for a person to move.' : 'and moves each to Fixes Round or Approved on his own.'}`)) return;
     if (mode === 'test' && !String(tests).trim()) { notify('Add a test ticket first (a Monday link or item ID)', true); return; }
     const r = await save({ mode, test_items: String(tests).split(/[\n,]+/).map(x => x.trim()).filter(Boolean) }, mode === 'off' ? 'Autopilot off — nothing moves on its own' : mode === 'test' ? 'Autopilot on for the test tickets' : 'Autopilot is live 🧑‍✈️');
     // editors only see his comments when Posting is Live
@@ -176,8 +177,8 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
     <div className="trk-glass p-5">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <div className="trk-label">🧑‍✈️ Autopilot — the Captain reviews and moves tickets on his own</div>
-          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later and moves it to the next step himself. Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is.</p>
+          <div className="trk-label">🧑‍✈️ Autopilot — the Captain reviews tickets on his own{notesOnly ? '' : ' and moves them'}</div>
+          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later{notesOnly ? <> and leaves his notes. <b>The status stays where it is</b> — the editor, the designer and the requester move it.</> : ' and moves it to the next step himself.'} Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is. When someone replies to one of his comments to correct him, he drops that note from then on.</p>
         </div>
         <div className="trk-seg cc-switch">
           {[['off', 'Off'], ['test', 'Test tickets'], ['live', 'Live']].map(([k, l]) => (
@@ -186,7 +187,27 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
         </div>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <span className="text-[13px] font-semibold">After his review</span>
+        <div className="trk-seg cc-switch w-fit">
+          {[[true, 'Notes only — a person moves the status'], [false, 'He moves the status']].map(([k, l]) => (
+            <button key={String(k)} type="button" className={notesOnly === k ? 'on' : ''} disabled={!isAdmin || !!busy}
+              onClick={() => save({ notes_only: k }, k ? 'Notes only — he leaves comments; people move the status' : 'He moves tickets to Fixes Round / Approved again')}>{l}</button>
+          ))}
+        </div>
+      </div>
+
       {/* the flow, as a picture */}
+      {notesOnly ? (
+        <div className="mt-4 flex items-center gap-2 flex-wrap text-[13px]">
+          <span className="w-[86px] trk-dim text-[12px] uppercase tracking-wide">Every review</span>
+          <Step>🎬 {[...(t.video?.first || ['Review']), ...(t.video?.second || ['For Approval'])].join(' / ')} · 🎨 {[...(t.design?.first || ['Quality Check']), ...(t.design?.second || ['For Approval'])].join(' / ')}</Step>
+          <ArrowRight size={14} className="trk-dim" />
+          <Step>🧑‍✈️ notes on the video / design</Step>
+          <ArrowRight size={14} className="trk-dim" />
+          <Step tone={STATUS_TONE['For Approval']}>the status stays — a person moves it</Step>
+        </div>
+      ) : (
       <div className="mt-4 grid gap-2.5 text-[13px]">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="w-[86px] trk-dim text-[12px] uppercase tracking-wide">1st review</span>
@@ -205,10 +226,12 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
           <Step tone={STATUS_TONE['Fixes Round']}>no → Fixes Round</Step>
         </div>
       </div>
+      )}
 
       <ul className="mt-4 grid gap-1.5 text-[13px] max-w-[820px]">
         <li>✅ <b>A must-change is a must.</b> Only must-fixes hold a ticket back. His “please check” notes stay as comments for the editor to judge — they never block, and anything you mark “not a typo” doesn’t count.</li>
-        <li><Hand size={13} className="inline -mt-0.5 mr-1" />After <b>{a.max_rounds || 3} reviews</b> that still have must-fixes he stops moving it and leaves it for a person (listed below).</li>
+        <li>💬 <b>Corrections stick.</b> Reply to one of his comments on Frame.io or Figma (anything but “fixed / done / תוקן”) and that note is marked “not a typo”: it never comes back on a later round and the Brain learns from it.</li>
+        {!notesOnly && <li><Hand size={13} className="inline -mt-0.5 mr-1" />After <b>{a.max_rounds || 3} reviews</b> that still have must-fixes he stops moving it and leaves it for a person (listed below).</li>}
         <li><BellOff size={13} className="inline -mt-0.5 mr-1" />If a ticket moves on before he gets to it, is out of scope, has no file yet or can’t be opened, he leaves it alone.</li>
       </ul>
       {a.mode !== 'off' && postingNote && <p className="mt-3 text-[13px]" style={{ color: 'var(--trk-amber)' }}>{postingNote}</p>}
@@ -222,7 +245,7 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
       )}
 
       <div className="mt-4 grid md:grid-cols-2 gap-4">
-        <div className="grid gap-1.5">
+        <div className={`grid gap-1.5 ${notesOnly ? 'opacity-50' : ''}`} title={notesOnly ? 'Only when he moves the status' : undefined}>
           <span className="text-[13px] font-semibold">A clean first review goes to</span>
           <div className="trk-seg cc-switch w-fit">
             {[['Approved', 'Approved'], ['For Approval', 'For Approval — a person approves']].map(([k, l]) => (

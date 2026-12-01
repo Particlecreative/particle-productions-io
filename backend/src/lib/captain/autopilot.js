@@ -15,7 +15,8 @@
  *        no must-fix, 1st review    → Approved (Settings: or For Approval, for a person to approve)
  *        no must-fix, later review  → Approved
  *      after max_rounds reviews that still have must-fixes he stops moving it and leaves it for a person;
- *   3. moves the status as "Captain Caption" (Monday's own board automations stay as they are — none notify).
+ *   3. moves the status as "Captain Caption" (Monday's own board automations stay as they are — none notify) —
+ *      unless he's on "Notes only" (the default since 1 Dec 2026): then his notes are all he leaves; people move the status.
  * A ticket that moved on before he got to it, is out of scope, has no file, or couldn't be checked is left alone.
  *
  * Off / Test (only the listed test tickets) / Live — HQ → Settings → Autopilot.
@@ -27,8 +28,11 @@ const { enqueue } = require('./queue');
 const { logEvent } = require('./log');
 const captainMonday = require('./monday');
 
-// comment_only_brands (Tomer, 17 Nov 2026): these brands get the review and the comments, never a status move
-const DEFAULT = { mode: 'off', first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [], comment_only_brands: ['Ashford', 'Clearstep'] };
+// comment_only_brands (Tomer, 17 Nov 2026): these brands get the review and the comments, never a status move.
+// notes_only (Tomer's team, 1 Dec 2026: "he should only give notes, without moving it out of review" — he was sending
+// tickets back to Fixes after a person had corrected him, and approving before the requester did): every ticket gets
+// the review and the comments; the status is always moved by a person. On by default; HQ → Settings → Autopilot.
+const DEFAULT = { mode: 'off', notes_only: true, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [], comment_only_brands: ['Ashford', 'Clearstep'] };
 const settingsOf = (cfg) => ({ ...DEFAULT, ...(cfg.autopilot || {}) });
 
 let ready = null;
@@ -216,6 +220,13 @@ async function review(payload) {
   const why = nothingNew && wasFixes && n > 1 ? `${d.why} — no new version was uploaded` : d.why;
   // a comment-only brand: the comments are posted (by the check above); the status stays for a person to move
   const brand = require('./brand').brandOf({ brand: item.brand, itemName: item.name, product: item.product }, cfg);
+  if (s.notes_only) {
+    // notes only: the comments are on the file; what happens next is a person's call
+    const last = { at: new Date().toISOString(), from: item.status, to: null, would_move_to: d.to, must_fix: mustFix, notes, checks: counted, why, notes_only: true };
+    await remember(item, discipline, { rounds: n, needs_person: false, last });
+    await logEvent({ ...base, kind: 'skip', message: `${item.name}: ${why} — notes posted; the status stays where it is (notes only)`, data: last, actor: 'Captain (autopilot)' });
+    return { review: n, to: null, would_move_to: d.to, notes_only: true, must_fix: mustFix, notes };
+  }
   if ((s.comment_only_brands || []).some(b => String(b).toLowerCase() === String(brand?.name || '').toLowerCase())) {
     const last = { at: new Date().toISOString(), from: item.status, to: null, would_move_to: d.to, must_fix: mustFix, notes, checks: counted, why, comment_only: brand.name };
     await remember(item, discipline, { rounds: n, needs_person: true, last });

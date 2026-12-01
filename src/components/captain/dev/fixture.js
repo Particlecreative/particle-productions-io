@@ -72,7 +72,7 @@ const settings = {
   engines: { video: { engine: 'gemini', model: 'gemini-3.8-flash' }, design: { engine: 'claude', model: 'claude-sonnet-5-5' } },
   second_opinion: { video: false, design: false }, max_reference_images: 4, insights: true,
   posting: { mode: 'test', test_frameio_folders: ['d2acf872'], test_figma_files: ['qTzVZh3p4cEXc6OiK24sUY'], test_monday_items: [] },
-  autopilot: { mode: 'off', first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
+  autopilot: { mode: 'off', notes_only: true, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
   worker: { concurrency: 1 },
 };
 

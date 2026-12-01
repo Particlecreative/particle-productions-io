@@ -65,7 +65,7 @@ const DEFAULTS = {
     test_monday_items: [],
   },
   // Autopilot (16 Nov 2026): he notices a ticket entering a review status, checks it and moves it on — see autopilot.js
-  autopilot: { mode: 'off', first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
+  autopilot: { mode: 'off', notes_only: true, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
   worker: { concurrency: 1 },
   // Brain bootstrap: what the history import reads (read-only)
   // Brands the studio makes ads for. The Captain uses only the matching brand's Brain items (+ general house style).
@@ -111,6 +111,7 @@ async function saveConfig(patch, brandId = 'particle') {
   const next = merge(typeof current === 'string' ? JSON.parse(current) : current, clean);
   if (next.posting && !['off', 'test', 'live'].includes(next.posting.mode)) throw Object.assign(new Error('posting.mode must be off, test or live'), { status: 400 });
   if (next.autopilot && !['off', 'test', 'live'].includes(next.autopilot.mode)) throw Object.assign(new Error('autopilot.mode must be off, test or live'), { status: 400 });
+  if (next.autopilot && 'notes_only' in next.autopilot) next.autopilot.notes_only = next.autopilot.notes_only !== false;
   if (next.autopilot && !['Approved', 'For Approval'].includes(next.autopilot.first_clean_to)) throw Object.assign(new Error('A clean first review goes to Approved or For Approval'), { status: 400 });
   await db.query('UPDATE settings SET captain_config = $1 WHERE brand_id = $2', [JSON.stringify(next), brandId]);
   return getConfig(brandId);

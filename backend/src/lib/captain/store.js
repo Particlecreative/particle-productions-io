@@ -29,10 +29,10 @@ async function lastCheckOf(dedupeKey) {
 
 async function insertIssue(checkId, i) {
   await db.query(
-    `INSERT INTO captain_issues (check_id, idx, start_s, end_s, frame, duration_frames, node_id, frame_node_id, found, fix, type, severity, note, line_id, rule, data)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    `INSERT INTO captain_issues (check_id, idx, start_s, end_s, frame, duration_frames, node_id, frame_node_id, found, fix, type, severity, note, line_id, rule, data, feedback)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [checkId, i.idx, i.start_s ?? null, i.end_s ?? null, i.frame ?? null, i.duration_frames ?? null, i.node_id ?? null, i.frame_node_id ?? null, i.found, i.fix, i.type, i.severity, i.note,
-      i.line_id ?? null, i.rule ?? null, i.data ? JSON.stringify(i.data) : null],
+      i.line_id ?? null, i.rule ?? null, i.data ? JSON.stringify(i.data) : null, i.feedback || null],
   );
 }
 

@@ -206,6 +206,10 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     const ai = (r.issues || []).filter(i => !(EP.endOnly(i) && punct.covers(i.found)));
     const issues = overEndCard(normIssues(require('./briefed').tidy([...ai, ...matched, ...punct.issues], item), fps, info.duration || (await probeDuration(tmp))), r.on_screen_text);
 
+    // notes the team already corrected on this ticket (a reply on his comment, or 👎 in HQ) — kept as "not a typo": they
+    // don't count and aren't posted again (Tomer's team, 1 Dec 2026)
+    const corrected = await require('./corrections').correctedFor({ discipline: 'video', itemId: base.item_id, excludeId: checkId, actor });
+    for (const i of issues) if (corrected(i)) i.feedback = 'not_a_typo';
     for (const i of issues) await insertIssue(checkId, i);
     await updateCheck(checkId, {
       status: issues.length ? 'issues' : 'passed', issue_count: issues.length, cost_usd: r.cost_usd, duration_ms: r.ms, usage: r.usage,
@@ -219,12 +223,13 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     if (posting.comments) {
       const already = await frameioMatcher(frameio, fileId, PREFIX);   // skip what the Captain already said here (re-runs)
       const repeat = await saidBefore({ discipline: 'video', itemId: base.item_id, deliverable: d.label, excludeId: checkId });   // a "please check" from an earlier round
-      let posted = 0, skipped = 0, repeated = 0;
-      if (!issues.length) {
+      let posted = 0, skipped = 0, repeated = 0, dropped = 0;
+      if (!issues.filter(x => x.feedback !== 'not_a_typo').length) {
         const text = `${PREFIX} ${d.label} round ${round.round} passed ✅ — no typos found`;
         if (already(text, 1)) skipped++; else { await frameio.createComment(fileId, { text, timestamp: 1 }); posted++; }
       }
       for (const i of issues) {
+        if (i.feedback === 'not_a_typo') { dropped++; continue; }   // the team corrected him on this — not said again
         if (repeat(i)) { repeated++; continue; }   // the editor saw it last round and decided — not said again
         const text = commentText(i);
         const prev = already(text, i.frame) || already(commentText(i, { full: true }), i.frame);
@@ -241,7 +246,7 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
         posted++;
       }
       await updateCheck(checkId, { posted_at: new Date() });
-      await logEvent({ kind: 'post', discipline: 'video', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `Posted ${posted} Frame.io comment(s) on ${d.label} round ${round.round}${skipped ? ` (${skipped} already there — not posted again)` : ''}${repeated ? ` (${repeated} “please check” from an earlier round not repeated)` : ''}`, actor });
+      await logEvent({ kind: 'post', discipline: 'video', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `Posted ${posted} Frame.io comment(s) on ${d.label} round ${round.round}${skipped ? ` (${skipped} already there — not posted again)` : ''}${repeated ? ` (${repeated} “please check” from an earlier round not repeated)` : ''}${dropped ? ` (${dropped} the team already corrected — not said again)` : ''}`, actor });
     }
     return { label: d.label, round: round.round, status: issues.length ? 'issues' : 'passed', issue_count: issues.length, must_fix: issues.filter(i => i.severity === 'must_fix').length, check_id: checkId, on_screen_text: r.on_screen_text, size: d.size, variant: d.variant };
   } catch (e) {
