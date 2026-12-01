@@ -1146,6 +1146,10 @@ router.post('/', async (req, res) => {
       fields: [`*Created by:* ${authorName}`],
     }));
     res.json(rows[0]);
+    // Shoot Mode starts on its own for a script that has scenes (Tomer, 1 Dec 2026: "it should happen automatically")
+    if (Array.isArray(scenes) && scenes.length >= 2) {
+      require('../lib/shoot').run(rows[0].id, shootDeps, { by: authorName }).catch(e => console.error('[shoot] auto run:', e.message));
+    }
   } catch (err) {
     console.error('POST /scripts error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -1490,6 +1494,84 @@ function releaseAiImageRate(scriptId) {
 // request ran into nginx's 120s limit. The page polls GET /:id/ai-image/jobs/:jobId until the job is done or failed.
 const aiImageJobs = new Map();
 const imageFail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+// ── Shoot Mode: the script broken into shots, with a storyboard frame per shot (lib/shoot.js) ──
+const shootDeps = {
+  upload: async (buffer, mimeType, fileName) => {
+    const { drive } = await getGoogleDrive();
+    return driveUploadBuffer({ drive, fileName, buffer, mimeType, subfolder: 'Scripts/Shoot Mode' });
+  },
+};
+const shootOpts = (b = {}) => ({
+  style: ['sketch', 'photo'].includes(b.style) ? b.style : undefined,
+  aspect: ['16:9', '9:16'].includes(b.aspect) ? b.aspect : undefined,
+  choice: b.choice || undefined,
+  castPhotos: Array.isArray(b.cast_photos) ? b.cast_photos.filter(p => p?.base64).slice(0, 6) : undefined,
+  productPhotos: Array.isArray(b.product_photos) ? b.product_photos.filter(p => p?.base64).slice(0, 3) : undefined,
+});
+// GET /api/scripts/:id/shoot → the board (or { enabled: false })
+router.get('/:id/shoot', async (req, res) => {
+  try {
+    const v = await require('../lib/shoot').view(req.params.id);
+    if (!v) return res.status(404).json({ error: 'Script not found' });
+    res.json(v);
+  } catch (err) { console.error('GET /scripts/:id/shoot', err); res.status(500).json({ error: err.message }); }
+});
+// POST /api/scripts/:id/shoot/run — turn Shoot Mode on / break it again ({ draw, style, aspect, choice }) → 202
+router.post('/:id/shoot/run', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const r = await shoot.read(req.params.id);
+    if (!r) return res.status(404).json({ error: 'Script not found' });
+    if (!(r.scenes || []).length) return res.status(400).json({ error: 'Add some scenes first — Shoot Mode breaks the scenes into shots' });
+    if (['breaking', 'drawing'].includes(r.shoot?.status) && r.shoot?.updated_at && Date.now() - Date.parse(r.shoot.updated_at) < 6 * 60 * 1000) return res.status(409).json({ error: 'Shoot Mode is already working on this script' });
+    const o = shootOpts(req.body);
+    res.status(202).json({ started: true });
+    shoot.run(req.params.id, shootDeps, { draw: req.body?.draw !== false, style: o.style, aspect: o.aspect, choice: o.choice, by: req.user?.name || null }).catch(e => console.error('[shoot] run:', e.message));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+// PUT /api/scripts/:id/shoot — edits from the board (shots, set-ups, style, aspect); frames that landed meanwhile are kept
+router.put('/:id/shoot', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const r = await shoot.read(req.params.id);
+    if (!r?.shoot) return res.status(404).json({ error: 'Shoot Mode isn’t on for this script' });
+    const merged = shoot.mergeEdits(r.shoot, req.body || {});
+    await db.query('UPDATE scripts SET shoot = $2::jsonb WHERE id = $1', [req.params.id, JSON.stringify({ ...merged, updated_at: new Date().toISOString() })]);
+    res.json(await shoot.view(req.params.id));
+  } catch (err) { console.error('PUT /scripts/:id/shoot', err); res.status(500).json({ error: err.message }); }
+});
+// POST /api/scripts/:id/shoot/frames — draw frames ({ shot_ids?: only these, else the ones without a frame }) → 202
+router.post('/:id/shoot/frames', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const r = await shoot.read(req.params.id);
+    if (!r?.shoot?.shots?.length) return res.status(400).json({ error: 'Break the script into shots first' });
+    if (!(await higgsfield.isConnected())) return res.status(503).json({ error: "Higgsfield isn't connected — an admin can connect it in Settings → Integrations.", code: 'HF_NOT_CONNECTED' });
+    const o = shootOpts(req.body);
+    if (o.style || o.aspect) await shoot.patch(req.params.id, { ...(o.style ? { style: o.style } : {}), ...(o.aspect ? { aspect: o.aspect } : {}) });
+    res.status(202).json({ started: true });
+    shoot.drawFrames(req.params.id, shootDeps, { ...o, shotIds: Array.isArray(req.body?.shot_ids) ? req.body.shot_ids.map(String) : null }).catch(e => console.error('[shoot] frames:', e.message));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+// POST /api/scripts/:id/shoot/shots/:shotId/frame — redraw one shot ({ prompt?: the person's own words }) → 202
+router.post('/:id/shoot/shots/:shotId/frame', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const r = await shoot.read(req.params.id);
+    const shot = r?.shoot?.shots?.find(s => s.id === req.params.shotId);
+    if (!shot) return res.status(404).json({ error: 'That shot isn’t on the board' });
+    if (!(await higgsfield.isConnected())) return res.status(503).json({ error: "Higgsfield isn't connected — an admin can connect it in Settings → Integrations.", code: 'HF_NOT_CONNECTED' });
+    const o = shootOpts(req.body);
+    await shoot.saveFrame(req.params.id, shot.id, { ...(shot.frame || {}), drawing: true, error: null, at: shot.frame?.at || null });
+    res.status(202).json({ started: true });
+    const look = r.shoot.shots.find(s => s.id !== shot.id && s.frame?.url && !s.frame.url.startsWith('data:'));
+    let anchor = null;
+    if (look) { try { const x = await fetch(look.frame.url, { signal: AbortSignal.timeout(10000) }); const t = (x.headers.get('content-type') || '').split(';')[0]; if (x.ok && t.startsWith('image/')) anchor = { base64: Buffer.from(await x.arrayBuffer()).toString('base64'), mimeType: t }; } catch { /* no look frame */ } }
+    shoot.drawFrame(req.params.id, shot, r.shoot, shootDeps, { ...o, anchor, override: req.body?.prompt ? String(req.body.prompt).slice(0, 900) : null })
+      .catch(async (e) => { console.error('[shoot] frame:', e.message); await shoot.saveFrame(req.params.id, shot.id, { ...(shot.frame || {}), drawing: false, error: String(e.message).slice(0, 200), at: new Date().toISOString() }); });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
 
 // POST /api/scripts/:id/ai-image — storyboard frame with Nano Banana Pro on Higgsfield → 202 { job_id }
 // Accepts optional: prompt (override), replace_image_id (replace vs append), character_profiles, style_notes, product_info
