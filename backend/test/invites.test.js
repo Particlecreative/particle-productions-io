@@ -20,7 +20,7 @@ function fakeDb() {
     if (/SELECT id, active, deleted_at FROM users WHERE lower\(email\)/.test(s)) return ok(st.users.filter(u => u.email === String(p[0]).toLowerCase()));
     if (/FROM user_invites WHERE lower\(email\) = \$1 AND accepted_at IS NULL/.test(s)) return ok(st.invites.filter(i => i.email === p[0] && !i.accepted_at && !i.revoked_at && i.expires_at > now()).slice(-1));
     if (/INSERT INTO user_invites/.test(s)) {
-      const inv = { id: st.nextInvite++, token_hash: p[0], token_sealed: p[1], email: p[2], role: p[3], brand_ids: p[4], invited_by: p[5], invited_by_name: p[6], created_at: now(), expires_at: new Date(Date.now() + p[7] * 86400000), opened_at: null, accepted_at: null, user_id: null, revoked_at: null, bamboo_skipped_at: null, studio_brands: p[8] ?? null };
+      const inv = { id: st.nextInvite++, token_hash: p[0], token_sealed: p[1], email: p[2], role: p[3], brand_ids: p[4], invited_by: p[5], invited_by_name: p[6], created_at: now(), expires_at: new Date(Date.now() + p[7] * 86400000), opened_at: null, accepted_at: null, user_id: null, revoked_at: null, bamboo_skipped_at: null, studio_brands: p[8] ?? null, hr_off: p[9] ?? null };
       st.invites.push(inv);
       return ok([inv]);
     }
@@ -38,8 +38,9 @@ function fakeDb() {
       return ok([u]);
     }
     if (/INSERT INTO user_brand_access/.test(s)) return ok([], 1);
-    if (/UPDATE user_invites SET brand_ids = \$2, studio_brands = \$3 WHERE id = \$1 RETURNING \*/.test(s)) { const i = st.invites.find(x => x.id === p[0]); Object.assign(i, { brand_ids: p[1], studio_brands: p[2] }); return ok([i], 1); }
-    if (/UPDATE users SET studio_brands/.test(s)) { const u = st.users.find(x => x.id === p[0]); if (u) u.studio_brands = p[1]; return ok([], 1); }
+    if (/UPDATE user_invites SET brand_ids = \$2, studio_brands = \$3, hr_off = \$4 WHERE id = \$1 RETURNING \*/.test(s)) { const i = st.invites.find(x => x.id === p[0]); Object.assign(i, { brand_ids: p[1], studio_brands: p[2], hr_off: p[3] }); return ok([i], 1); }
+    if (/UPDATE users SET studio_brands/.test(s)) { const u = st.users.find(x => x.id === p[0]); if (u) Object.assign(u, { studio_brands: p[1], hr_off: p[2] ?? null }); return ok([], 1); }
+    if (/SELECT to_jsonb\(u\)->'hr_off' AS h FROM users u/.test(s)) return ok(st.users.filter(u => String(u.id) === p[0]).map(u => ({ h: u.hr_off ?? null })));
     if (/UPDATE user_invites SET user_id/.test(s)) { st.invites.find(x => x.id === p[0]).user_id = p[1]; return ok([], 1); }
     if (/FROM user_invites WHERE user_id = \$1 AND accepted_at IS NOT NULL/.test(s)) return ok(st.invites.filter(i => i.user_id === p[0] && i.accepted_at));
     if (/SELECT 1 FROM user_monday/.test(s)) return ok(st.monday.has(p[0]) ? [{}] : []);
@@ -184,4 +185,20 @@ test('Growth managers: the invite carries their studio brands to the new user (2
   assert.equal(r.user.role, 'Growth');
   assert.deepEqual(r.user.studio_brands, ['Blurr']);
   assert.deepEqual(st.users.find(u => u.id === r.user.id).studio_brands, ['Blurr']);
+}));
+
+test('Growth managers without BambooHR: Monday is the only step, and "all set" comes after it (2 Dec 2026)', withDb(async (st, I) => {
+  const [inv] = await I.create({ emails: ['roei@example.com'], role: 'Growth', studioBrands: ['Blurr'], hrOff: true, by: TOMER, appUrl: 'https://cp.example' });
+  assert.equal(st.invites[0].hr_off, true);
+  const { user } = await I.accept(tokenOf(inv.url), { name: 'Roei Example', password: 'No-Bamboo-2026' });
+  assert.equal(user.hr_off, true);
+  const before = await I.onboarding(user);
+  assert.equal(before.hr_off, true);
+  assert.equal(before.bamboo_skipped, true);
+  assert.equal(before.done, false);
+  st.monday.add(String(user.id));
+  await I.milestone(user.id, 'monday');
+  assert.equal((await I.onboarding(user)).done, true);
+  assert.ok(st.notes.some(n => /all set/.test(n.message)), 'the inviter hears "all set" after Monday');
+  assert.ok(!st.notes.some(n => /BambooHR/.test(n.message)), 'nobody is told about BambooHR');
 }));

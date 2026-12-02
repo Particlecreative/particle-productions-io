@@ -209,6 +209,7 @@ export default function Sidebar({ open, onToggle }) {
     .filter(i => !i.adminOnly || isAdmin)
     .filter(i => !i.editorOrStudio || isEditor || isStudio)
     .filter(i => !i.nonEditorOnly || !isEditor)
+    .filter(i => !(user?.hr_off && i.to === '/my-hr'))   // no BambooHR for them (2 Dec 2026, growth managers)
     // The Library replaced Links: groups that had Links get the Library
     .filter(i => !pageAccess || isAdmin || (isGrowth && i.growth) || (isCreative && i.creative) || i.everyone || pageAccess.includes(i.to) || (i.to === '/library' && pageAccess.includes('/links')));
   // …minus the ones they hid from their own menu
@@ -534,7 +535,7 @@ export default function Sidebar({ open, onToggle }) {
                   { to: '/activity', icon: Activity, label: 'Activity' },
                   { to: '/hr',       icon: Timer,    label: 'Team HR' },
                 ] : []),
-              ]).filter(({ to }) => !hidden.includes(to)).map(({ to, icon: Icon, label }) => (
+              ]).filter(({ to }) => !hidden.includes(to) && !(user?.hr_off && to === '/my-hr')).map(({ to, icon: Icon, label }) => (
                 <button
                   key={to}
                   onClick={() => { navigate(to); setShowMoreMenu(false); }}

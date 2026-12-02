@@ -30,7 +30,7 @@ export const inviteApi = {
     return devList();
   },
   /** Admin: invite e-mails → their personal links. */
-  /** extra: { brand_ids, studio_brands } — a growth manager's brands (2 Dec 2026) */
+  /** extra: { brand_ids, studio_brands, hr_off } — a growth manager's brands, and no BambooHR (2 Dec 2026) */
   create: async (emails, role = 'Creative', extra = {}) => {
     if (LIVE) return (await apiPost('/users/invites', { emails, role, ...extra })).invites;
     const all = devList();

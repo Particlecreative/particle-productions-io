@@ -88,6 +88,11 @@ function UsersTab() {
   }
 
   // a growth manager's studio brands — their Growth pages start on these (2 Dec 2026)
+  async function handleHrOff(userId, off) {
+    setUsers(us => us.map(u => (u.id === userId ? { ...u, hr_off: off } : u)));
+    if (!IS_DEV) await apiPatch(`/users/${userId}`, { hr_off: off }).catch(() => {});
+  }
+
   async function handleStudioBrands(userId, next) {
     setUsers(us => us.map(u => (u.id === userId ? { ...u, studio_brands: next } : u)));
     if (!IS_DEV) await apiPatch(`/users/${userId}`, { studio_brands: next }).catch(() => {});
@@ -407,6 +412,9 @@ function UsersTab() {
                     {u.role === 'Growth' && (
                       <div className="mt-1.5 max-w-[260px]" title="Their brands — the Growth pages start on these">
                         <StudioBrandPicker compact value={u.studio_brands || []} onChange={(next) => handleStudioBrands(u.id, next)} />
+                        <label className="mt-1 flex items-center gap-1.5 text-[10.5px] text-gray-500" title="My HR and clock in / out">
+                          <input type="checkbox" checked={!u.hr_off} onChange={(e) => handleHrOff(u.id, !e.target.checked)} /> Uses BambooHR
+                        </label>
                       </div>
                     )}
                   </td>

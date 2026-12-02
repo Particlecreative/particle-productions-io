@@ -67,6 +67,7 @@ router.post('/login', async (req, res) => {
       brand_ids:   brandIds,
       must_change_password: user.must_change_password,
       studio_brands: Array.isArray(user.studio_brands) ? user.studio_brands : [],   // the brands their Growth pages start on (2 Dec 2026)
+      hr_off: user.hr_off === true,                                                 // no BambooHR features (2 Dec 2026)
     };
 
     const token = jwt.sign(payload, process.env.JWT_SECRET, {
@@ -89,7 +90,7 @@ router.post('/login', async (req, res) => {
 router.get('/me', verifyJWT, async (req, res) => {
   try {
     const { rows } = await db.query(
-      "SELECT id, email, name, role, brand_id, super_admin, must_change_password, active, to_jsonb(users)->'studio_brands' AS studio_brands FROM users WHERE id = $1",
+      "SELECT id, email, name, role, brand_id, super_admin, must_change_password, active, to_jsonb(users)->'studio_brands' AS studio_brands, to_jsonb(users)->'hr_off' AS hr_off FROM users WHERE id = $1",
       [req.user.id]
     );
     if (!rows[0] || !rows[0].active) {
@@ -104,7 +105,7 @@ router.get('/me', verifyJWT, async (req, res) => {
     const allPages = groupsRow.rows.flatMap(r => r.page_access || []);
     const page_access = allPages.length > 0 ? [...new Set(allPages)] : null;
 
-    res.json({ ...rows[0], studio_brands: Array.isArray(rows[0].studio_brands) ? rows[0].studio_brands : [], brand_ids: brandIds, page_access });
+    res.json({ ...rows[0], studio_brands: Array.isArray(rows[0].studio_brands) ? rows[0].studio_brands : [], hr_off: rows[0].hr_off === true, brand_ids: brandIds, page_access });
   } catch (err) {
     console.error('GET /me error:', err);
     res.status(500).json({ error: 'Server error' });

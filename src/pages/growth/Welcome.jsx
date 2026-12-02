@@ -76,7 +76,7 @@ function Onboarding({ onb, setOnb, user, isCreative, mondaySt, setMondaySt }) {
     try { const r = await meApi.onboarding(); rememberOnboarding(user?.id, r); setOnb(r); } catch (e) { setErr(e.message); }
   }, [user?.id, setOnb]);
   useEffect(() => { if (step === 'bamboo' && !hr) hrApi.me().then(setHr).catch(() => setHr({})); }, [step, hr]);
-  const steps = [['monday', 'Connect Monday'], ['bamboo', 'BambooHR'], ['done', 'You’re in']];
+  const steps = onb.hr_off ? [['monday', 'Connect Monday'], ['done', 'You’re in']] : [['monday', 'Connect Monday'], ['bamboo', 'BambooHR'], ['done', 'You’re in']];   // no BambooHR for them (2 Dec 2026)
   const at = steps.findIndex(s => s[0] === step);
   const home = isCreative ? '/home' : '/';
   return (
@@ -120,13 +120,21 @@ function Onboarding({ onb, setOnb, user, isCreative, mondaySt, setMondaySt }) {
                 <div className="font-semibold">Monday is connected{onb.bamboo ? ` · BambooHR found you${onb.bamboo_name ? ` (${onb.bamboo_name})` : ''}` : ''}</div>
                 <div className="text-xs text-emerald-800/70">{onb.bamboo ? 'Your hours show live in CP. Clocking in / out and time off open BambooHR — the button is in the top bar.'
                   : onb.bamboo_unmatched ? 'You’re not in BambooHR under your work e-mail — nothing to do; Tomer knows.'
-                    : 'You skipped BambooHR — connect it later from My HR if you get an account.'}</div>
+                    : onb.hr_off ? 'Everything you do in CP now lands on Monday as you.'
+                      : 'You skipped BambooHR — connect it later from My HR if you get an account.'}</div>
               </div>
             </div>
-            <div className="grid sm:grid-cols-2 gap-2.5 text-[13px]">
-              <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><CalendarCheck size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My Studio</b> — your tasks with their pictures; move them, comment, paste your Frame.io / Figma links.</span></div>
-              <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><Clock size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My HR</b> — your hours live, your time off; clocking and requests open BambooHR.</span></div>
-            </div>
+            {onb.hr_off ? (   // a growth manager without BambooHR (2 Dec 2026)
+              <div className="grid sm:grid-cols-2 gap-2.5 text-[13px]">
+                <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><CalendarCheck size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">New ticket</b> — ask the studio for video or design work in plain words.</span></div>
+                <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><Clock size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My requests</b> — where each ticket you asked for is, its updates, links and comments.</span></div>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-2.5 text-[13px]">
+                <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><CalendarCheck size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My Studio</b> — your tasks with their pictures; move them, comment, paste your Frame.io / Figma links.</span></div>
+                <div className="flex items-start gap-2.5 rounded-2xl border border-gray-200 px-3.5 py-3"><Clock size={16} className="text-[#0808f8] mt-0.5 flex-none" /><span><b className="text-[#030b2e]">My HR</b> — your hours live, your time off; clocking and requests open BambooHR.</span></div>
+              </div>
+            )}
             <button type="button" onClick={() => nav(home, { replace: true })} className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-white font-semibold" style={{ background: '#0808f8' }}>
               Go to my Home <ArrowRight size={17} />
             </button>

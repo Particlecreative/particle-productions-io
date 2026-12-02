@@ -1,4 +1,7 @@
 /**
+ * Per-person settings for growth managers (2 Dec 2026). hr_off: they don't use BambooHR (Tomer: "they don't need bamboo
+ * features") — no My HR, no clock in / out, no BambooHR step after the invite.
+ *
  * The studio brands a person works on (Tomer, 2 Dec 2026: Efi & Roei, growth managers for Clearstep, Levitas, Blurr and
  * Biomella — "like Anton and Tom's growth view but filters first the 4 brands").
  *
@@ -11,7 +14,7 @@ const { BRANDS } = require('./studio/brand');
 
 let ready = null;
 function ensure() {
-  if (!ready) ready = db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS studio_brands TEXT[]').catch((e) => { ready = null; throw e; });
+  if (!ready) ready = db.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS studio_brands TEXT[]; ALTER TABLE users ADD COLUMN IF NOT EXISTS hr_off BOOLEAN').catch((e) => { ready = null; throw e; });
   return ready;
 }
 
@@ -37,4 +40,18 @@ async function set(userId, list) {
   return b;
 }
 
-module.exports = { ensure, clean, of, set, LABELS: BRANDS.map(b => b.name) };
+/** True when the person doesn't use BambooHR. Never throws. */
+async function hrOff(userId) {
+  if (!userId) return false;
+  try {
+    const { rows } = await db.query("SELECT to_jsonb(u)->'hr_off' AS h FROM users u WHERE id::text = $1", [String(userId)]);
+    return rows[0]?.h === true;
+  } catch { return false; }
+}
+async function setHrOff(userId, off) {
+  await ensure();
+  await db.query('UPDATE users SET hr_off = $2 WHERE id::text = $1', [String(userId), off ? true : null]);
+  return !!off;
+}
+
+module.exports = { ensure, clean, of, set, hrOff, setHrOff, LABELS: BRANDS.map(b => b.name) };

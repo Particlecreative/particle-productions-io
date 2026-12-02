@@ -14,6 +14,7 @@ const GROWTH_WHATS_NEW = [
     '💬 Comment on your requests: open a ticket you asked for (Creative Studio → My requests) to see its status, updates, links and files — and now write an update, reply or like, right in CP. It posts on Monday as you.',
     '✨ New ticket knows your brands: when what you ask for doesn’t say which brand, it asks among yours (and uses it if you have only one). Levitas is in the brand list too.',
     '🔁 TV Productions for your brands: with Biomella or Blurr, switch brand at the top of the menu to see their TV productions; the Creative Studio works on any brand.',
+    '🙅 No BambooHR if you don’t use it: people outside the company sign up with Monday only — no My HR, no clock in / out.',
   ] },
   { date: '30 Nov 2026', items: [
     '⤢ New ticket in full screen: “Full screen” at the top of the form opens every field big — the task name as a title, the brief at full length on the left (it grows as you type, with a word count), brand / delivery / people in cards on the right. “Still needed” at the bottom jumps to each empty field; “Assistant” opens the chat beside it so you can keep asking for changes; drop files anywhere on the screen. Esc closes it.',

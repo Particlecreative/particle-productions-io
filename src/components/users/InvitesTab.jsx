@@ -29,7 +29,7 @@ const ago = (iso) => {
 const list3 = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
 const message = (i) => (i.role === 'Growth'
   ? `Hi ${first(i.name) || 'there'}! Here’s your personal link to join Particle CP — ask the studio for work, create tickets and follow every request you made (status, updates, links and comments)${i.studio_brands?.length ? ` for ${list3(i.studio_brands)}` : ''}. Open it, choose a password, then connect your Monday (a minute):\n${i.url}`
-  : `Hi ${first(i.name) || 'there'}! Here’s your personal link to join Particle CP — the studio’s home for your tasks, deliveries, the brand kit and your hours. Open it, choose a password, then connect your Monday and BambooHR (a minute each):\n${i.url}`);
+  : `Hi ${first(i.name) || 'there'}! Here’s your personal link to join Particle CP — the studio’s home for your tasks, deliveries, the brand kit${i.hr_off ? '' : ' and your hours'}. Open it, choose a password, then connect your Monday${i.hr_off ? ' (a minute)' : ' and BambooHR (a minute each)'}:\n${i.url}`);
 
 function Step({ on, skipped, label }) {
   return (
@@ -46,6 +46,7 @@ export default function InvitesTab() {
   const [emails, setEmails] = useState('');
   const [role, setRole] = useState('Creative');
   const [brands, setBrands] = useState([]);   // a growth manager's studio brands (2 Dec 2026)
+  const [hr, setHr] = useState(true);          // uses BambooHR (My HR, clock in / out) — off for people outside the company
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -57,7 +58,7 @@ export default function InvitesTab() {
   const parsed = useMemo(() => [...new Set(emails.split(/[\s,;]+/).map(e => e.trim().toLowerCase()).filter(Boolean))], [emails]);
   const create = async () => {
     setBusy(true); setErr(null);
-    const extra = role === 'Growth' && brands.length ? { studio_brands: brands, brand_ids: cpBrandsFor(brands) } : {};
+    const extra = { ...(role === 'Growth' && brands.length ? { studio_brands: brands, brand_ids: cpBrandsFor(brands) } : {}), ...(hr ? {} : { hr_off: true }) };
     try { const r = await inviteApi.create(parsed, role, extra); setMade(r); setEmails(''); load(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const copy = (text, key) => navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(c => (c === key ? null : c)), 1500); }).catch(() => {});
@@ -88,6 +89,10 @@ export default function InvitesTab() {
                 {brands.length > 0 && <div className="mt-1 font-normal text-[11px] text-gray-400">CP access: {cpBrandsFor(brands).map(b => b[0].toUpperCase() + b.slice(1)).join(', ')}</div>}
               </div>
             )}
+            <label className="flex items-start gap-2 text-[11.5px] font-semibold text-gray-500">
+              <input type="checkbox" checked={hr} onChange={(e) => setHr(e.target.checked)} className="mt-0.5" />
+              <span>Uses BambooHR <span className="block font-normal text-gray-400">My HR and clock in / out. Untick for people outside the company.</span></span>
+            </label>
             <button type="button" onClick={create} disabled={busy || !parsed.length} className="flex items-center justify-center gap-2 text-[13px] font-bold px-4 py-2.5 rounded-xl text-white disabled:opacity-40" style={{ background: 'var(--brand-primary)' }}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />} Create {parsed.length > 1 ? `${parsed.length} links` : 'the link'}
             </button>
@@ -131,7 +136,7 @@ export default function InvitesTab() {
                 <div key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <div className="min-w-[220px] flex-1">
                     <div className="text-[13.5px] font-semibold text-gray-800">{i.name || i.email}</div>
-                    <div className="text-[12px] text-gray-400">{i.email} · {i.role}{i.studio_brands?.length ? ` (${i.studio_brands.join(', ')})` : ''}{i.invited_by ? ` · by ${first(i.invited_by)}` : ''}</div>
+                    <div className="text-[12px] text-gray-400">{i.email} · {i.role}{i.studio_brands?.length ? ` (${i.studio_brands.join(', ')})` : ''}{i.hr_off ? ' · no BambooHR' : ''}{i.invited_by ? ` · by ${first(i.invited_by)}` : ''}</div>
                   </div>
                   <span className={`text-[11.5px] font-semibold px-2.5 py-1 rounded-full ${cls}`}>{label}{i.status === 'joined' && i.joined_at ? ` ${ago(i.joined_at)}` : ''}</span>
                   <div className="flex items-center gap-1.5">
