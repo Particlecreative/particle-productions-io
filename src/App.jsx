@@ -86,6 +86,7 @@ const MyHRPage = lazyPage(() => import('./pages/hr/MyHR'));
 const HRPanelPage = lazyPage(() => import('./pages/hr/HRPanel'));
 const TimeTrackingPage = lazyPage(() => import('./pages/timetrack/TimeTracking'));
 const ProductionsViewPage = lazyPage(() => import('./pages/creative-team/ProductionsView'));
+const ScriptSetPage = lazyPage(() => import('./pages/ScriptSetPage'));   // on set: the shot list on a phone (1 Dec 2026)
 
 function DeckSplash() {
   return (
@@ -242,6 +243,7 @@ function AppRoutes() {
         <Route path="/request/:token" element={<ErrorBoundary>{lazyEl(<TicketRequestPage />, <div className="min-h-screen" style={{ background: '#f5f6fb' }} />)}</ErrorBoundary>} />
         <Route path="/script/:token" element={<ScriptSharePage />} />
         <Route path="/scripts" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary><Scripts /></ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/scripts/:id/set" element={<ProtectedRoute blockForAccounting><ErrorBoundary>{lazyEl(<ScriptSetPage />)}</ErrorBoundary></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
