@@ -33,11 +33,15 @@ import { pinNumbers } from './commentUtils';
  *   dropMode / onDropModeChange   optional, controlled "click to drop a pin" mode. Left out → a small
  *                    "Add pin" button appears on the frame (hover on desktop, always on touch)
  *   size             'sm' | 'md' pin size (default 'md'; 'sm' for small thumbnails)
+ *   overlay          true → no children needed: FramePins fills its positioned parent (absolute inset-0). Use it inside a
+ *                    box that already is the picture, e.g. Shoot Mode's aspect-ratio panel:
+ *                    <div className="relative" style={{ aspectRatio }}><img className="absolute inset-0 …" /><FramePins overlay … /></div>
+ *   togglePosition   where the "Add note" button sits: 'top-right' (default) | 'top-left' | 'bottom-right' | 'bottom-left' | 'none'
  */
 export default function FramePins({
   comments = [], sceneId = null, shotId = null, imageIndex = 0, imageUrl = null, match = null,
   canComment = true, people = [], showResolved = false, activeCommentId = null,
-  onCreate, onOpenThread, dropMode, onDropModeChange, size = 'md', className, children,
+  onCreate, onOpenThread, dropMode, onDropModeChange, size = 'md', overlay = false, togglePosition = 'top-right', className, children,
 }) {
   const [innerDrop, setInnerDrop] = useState(false);
   const dropping = dropMode !== undefined ? !!dropMode : innerDrop;
@@ -110,7 +114,7 @@ export default function FramePins({
   const flipY = draftAt && draftAt.y > 0.6;
 
   return (
-    <div ref={boxRef} className={clsx('relative group/frame', className)}>
+    <div ref={boxRef} className={clsx(overlay ? 'absolute inset-0' : 'relative', 'group/frame', className)}>
       {children}
 
       {/* click layer (only while dropping) */}
@@ -192,12 +196,13 @@ export default function FramePins({
       )}
 
       {/* add-pin toggle (uncontrolled mode) */}
-      {canComment && onCreate && dropMode === undefined && (
+      {canComment && onCreate && dropMode === undefined && togglePosition !== 'none' && (
         <button
           type="button"
           onClick={e => { e.stopPropagation(); setDraftAt(null); setDropping(!dropping); }}
           className={clsx(
-            'absolute top-2 right-2 z-20 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm transition-opacity',
+            'absolute z-20 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm transition-opacity',
+            { 'top-right': 'top-2 right-2', 'top-left': 'top-2 left-2', 'bottom-right': 'bottom-2 right-2', 'bottom-left': 'bottom-2 left-2' }[togglePosition] || 'top-2 right-2',
             dropping ? 'bg-indigo-600 text-white opacity-100' : 'bg-white/90 text-gray-700 hover:bg-white opacity-100 sm:opacity-0 sm:group-hover/frame:opacity-100 focus:opacity-100',
           )}
           aria-pressed={dropping}
