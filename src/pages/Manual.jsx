@@ -64,7 +64,8 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '2 Dec 2026', items: [
-    '🎞 Storyboard and Shoot Mode are one tab now: Script · VO · Storyboard. Inside Storyboard, Scenes shows one frame per scene (for clients and Play) and Shots shows every camera shot, with the shot list and On set. A scene without its own frame shows its first shot’s frame, so drawing the shots fills the Scenes view too. Share links work the same way.',
+    '🖼 The storyboard fills the Script view: once the frames are drawn, a scene with no pictures of its own shows its shots’ frames in the Visuals column (each tagged with its shot, e.g. 1A), in the Document layout, on share links and in the PDF. Add your own picture to a scene and it’s used instead; redraw or remove shot frames in Storyboard → Shots.',
+    '🎞 Storyboard and Shoot Mode are one tab now: Script · VO · Storyboard. Inside Storyboard, Scenes shows one frame per scene (for clients and Play) and Shots shows every camera shot, with the shot list and On set. A scene without its own frame shows its shots’ frames, so drawing the shots fills the Scenes view too. Share links work the same way.',
     '🧷 References for the frames: in Storyboard → Shots → References (or on the “Draw the storyboard” screen), add product photos, the people (name each photo after the character) and a look picture for mood and colour. They’re saved with the script for the whole team, and every new or redrawn frame follows them.',
     '✏️ Drawn or photo-real: you still choose how the frames look when you draw the storyboard, and now also when you create a script (Storyboard frames: Drawn · Photo-real · Not now).',
     '📄 Document layout: in the Script view, View → Layout → Document shows the script as a page you write top to bottom — scene heading, the picture, the sound under it, a small frame. Same editing, AI on selected words and shortcuts as the table; CP remembers your choice.',
@@ -676,7 +677,7 @@ const CATEGORIES = [
             'Rich text editing (bold, italic, colors). Drag scenes to reorder. Toggle column visibility.',
           ]},
           { type: 'guide', title: 'Views', steps: [
-            'Script — the editing table (or a document). VO — the voiceover with timecodes. Storyboard — Scenes (one frame per scene, Play) and Shots (Shoot Mode: the shots you’ll film, the shot list, On set). A scene without its own frame shows its first shot’s frame.',
+            'Script — the editing table (or a document). VO — the voiceover with timecodes. Storyboard — Scenes (one frame per scene, Play) and Shots (Shoot Mode: the shots you’ll film, the shot list, On set). A scene without pictures of its own shows its shots’ frames — in Storyboard and in the Script view’s Visuals column.',
             'View menu (Script view): Layout — Table or Document (a page you write top to bottom), row size (Compact / Normal / Roomy), which columns show, keyboard hints. Listen plays the voiceover; Present shows the storyboard full screen.',
             'Keyboard: ⌘↵ adds a scene below the one you’re in; ⌘⇧↑ / ⌘⇧↓ moves it.',
           ]},

@@ -79,14 +79,18 @@ test('saved references: cleaned, capped, and picked per shot', () => {
   assert.deepEqual(S.refsForShot({ cast: [] }, refs).people, [], 'an empty shot gets no people');
 });
 
-test('a scene without a frame borrows its first drawn shot', () => {
+test('a scene without a frame borrows its drawn shots, in order', () => {
   const S = require('../src/lib/shoot');
   const frames = S.sceneFrames({ shots: [
+    { id: 'x3', scene_id: 's1', order: 2, code: '1C', frame: { url: 'u-1c' } },
     { id: 'x2', scene_id: 's1', order: 1, code: '1B', frame: { url: 'u-1b' } },
     { id: 'x1', scene_id: 's1', order: 0, code: '1A', frame: { drawing: true } },
-    { id: 'y1', scene_id: 's2', order: 2, code: '2A', frame: { url: 'u-2a' } },
-    { id: 'z1', scene_id: 's3', order: 3, code: '3A' },
+    { id: 'y1', scene_id: 's2', order: 3, code: '2A', frame: { url: 'u-2a' } },
+    { id: 'z1', scene_id: 's3', order: 4, code: '3A' },
   ] });
-  assert.deepEqual(frames, { s1: { url: 'u-1b', shot_id: 'x2', code: '1B' }, s2: { url: 'u-2a', shot_id: 'y1', code: '2A' } });
+  const b = { url: 'u-1b', shot_id: 'x2', code: '1B' };
+  const c = { url: 'u-1c', shot_id: 'x3', code: '1C' };
+  const a2 = { url: 'u-2a', shot_id: 'y1', code: '2A' };
+  assert.deepEqual(frames, { s1: { ...b, frames: [b, c] }, s2: { ...a2, frames: [a2] } });
   assert.deepEqual(S.sceneFrames(null), {});
 });

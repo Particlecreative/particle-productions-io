@@ -161,7 +161,7 @@ export default function ScriptSharePage() {
   const [boardPick, setBoardPick] = useState(null);
   const [shotsSub, setShotsSub] = useState('board');
   const boardMode = boardModes.includes(boardPick) ? boardPick : (boardModes[0] || 'scenes');
-  // a scene without its own frame shows its first drawn shot (the server sends scene_frames)
+  // a scene without pictures of its own shows its drawn shots — Script view, Storyboard, Play, PDF (the server sends scene_frames)
   const boardScenes = useMemo(() => withShotFrames(scenes, script?.scene_frames), [scenes, script?.scene_frames]);
   const frameRatio = useFrameRatio(scenes);
 
@@ -772,7 +772,7 @@ export default function ScriptSharePage() {
             <div className="overflow-hidden rounded-2xl border border-gray-200/70 bg-white shadow-sm">
               {/* phone: one card per scene */}
               <ul className="divide-y divide-gray-100 md:hidden">
-                {scenes.map((scene, idx) => {
+                {boardScenes.map((scene, idx) => {
                   const img = (scene.images || []).find((i) => i?.url);
                   return (
                     <li key={scene.id} className="space-y-2 px-4 py-4" style={scene.highlight_color ? { boxShadow: `inset 3px 0 0 ${scene.highlight_color}` } : undefined}>
@@ -815,7 +815,7 @@ export default function ScriptSharePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {scenes.map((scene, idx) => {
+                    {boardScenes.map((scene, idx) => {
                       const hlBg = scene.highlight_color ? `${scene.highlight_color}1A` : null;
                       return (
                         <tr key={scene.id} className={clsx('group border-t border-gray-100 align-top', !scene.highlight_color && 'hover:bg-gray-50/50')} style={hlBg ? { backgroundColor: hlBg } : {}}>
@@ -846,8 +846,11 @@ export default function ScriptSharePage() {
                             <div className="flex flex-wrap gap-1.5">
                               {(scene.images || []).map(img => (
                                 <div key={img.id || img.url} className="group/img relative">
-                                  <img src={img.url} alt="" loading="lazy" onClick={(e) => { e.stopPropagation(); openSceneImage(img); }}
+                                  <img src={img.url} alt="" loading="lazy" onClick={(e) => { e.stopPropagation(); openSceneImage(img); }} title={img.from_shot ? `${img.name} — from the storyboard` : undefined}
                                     className="scripts-visuals h-20 w-36 cursor-zoom-in rounded-lg object-cover ring-1 ring-black/5 transition-all hover:ring-2 hover:ring-indigo-300" />
+                                  {img.from_shot_code && (
+                                    <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/55 px-1 py-px text-[9.5px] font-semibold leading-tight text-white">{img.from_shot_code}</span>
+                                  )}
                                   {img.prompt && (
                                     <button onClick={(e) => { e.stopPropagation(); copyToClipboard(img.prompt, img.id); }} title="Copy this image's prompt"
                                       className="scripts-no-print absolute right-0.5 top-0.5 rounded-md bg-black/55 p-1 text-white opacity-0 transition-opacity hover:bg-black/80 group-hover/img:opacity-100">

@@ -202,13 +202,18 @@ async function writeRefs(scriptId, refs) {
   return readRefs(scriptId);
 }
 
-/** The first drawn frame of each scene's shots — the scene's storyboard frame when it has none of its own. (pure) */
+/**
+ * The drawn frames of each scene's shots — what a scene without pictures of its own shows (Storyboard and the Script view,
+ * Tomer 2 Dec 2026). (pure) → { scene_id: { url, shot_id, code, frames: [{ url, shot_id, code }] } }; url… = the first.
+ */
 function sceneFrames(shoot) {
   const out = {};
   const shots = [...(shoot?.shots || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   for (const s of shots) {
-    if (!s?.scene_id || out[s.scene_id] || !s.frame?.url || s.frame.drawing) continue;
-    out[s.scene_id] = { url: s.frame.url, shot_id: s.id, code: s.code || '' };
+    if (!s?.scene_id || !s.frame?.url || s.frame.drawing) continue;
+    const f = { url: s.frame.url, shot_id: s.id, code: s.code || '' };
+    if (!out[s.scene_id]) out[s.scene_id] = { ...f, frames: [] };
+    out[s.scene_id].frames.push(f);
   }
   return out;
 }

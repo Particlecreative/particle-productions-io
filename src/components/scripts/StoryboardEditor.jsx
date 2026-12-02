@@ -37,7 +37,7 @@ import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } 
 import ShareDialog from './share/ShareDialog';
 import { loadPeople } from './comments/commentApi';
 import { downloadScriptPdf } from './share/printPack';
-import { withShotFrames, sceneFramesFromShoot } from '../../lib/boardFrames';
+import { withShotFrames, sceneFramesFromShoot, lentFrames } from '../../lib/boardFrames';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -298,7 +298,7 @@ const HIGHLIGHT_COLORS = [
 ];
 
 // ── SortableSceneRow ──────────────────────────────────────────────────────────
-const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleCols, onUpdate, onDelete, onDuplicate, onAddScene, commentCount, onCommentClick, onImageUpload, onImageDelete, onImageGenerate, onRegenImage, onRequestAIImage, onLightbox, onOpenGallery, density = {}, readOnly, isLastRow, onPlayTTS, isPlaying, onSmartSplit, suggestingShots, generatingIds }) {
+const SortableSceneRow = memo(function SortableSceneRow({ scene, lent, index, visibleCols, onUpdate, onDelete, onDuplicate, onAddScene, commentCount, onCommentClick, onImageUpload, onImageDelete, onImageGenerate, onRegenImage, onRequestAIImage, onLightbox, onOpenGallery, density = {}, readOnly, isLastRow, onPlayTTS, isPlaying, onSmartSplit, suggestingShots, generatingIds }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: scene.id });
   const highlightBg = scene.highlight_color ? `${scene.highlight_color}1A` : null; // 1A = ~10% opacity hex
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1, ...(highlightBg ? { backgroundColor: highlightBg } : {}) };
@@ -484,6 +484,24 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
           if (file) onImageUpload(scene.id, file);
         }}>
           <div className="flex flex-wrap gap-1.5">
+            {/* a scene without pictures of its own shows its shots' frames (from the Storyboard; redraw / remove them there) */}
+            {!(scene.images || []).length && (lent || []).map(img => (
+              <div key={img.id} className="relative group/img" title={`${img.name} — from the Storyboard`}>
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 pointer-events-none opacity-0 group-hover/img:opacity-100 transition-opacity duration-150 delay-300">
+                  <div className="bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden" style={{width: 320}}>
+                    <img src={img.url} alt={img.name} loading="lazy" className="w-full object-cover" style={{maxHeight: 240}} />
+                    <p className="text-[10px] text-gray-500 px-2 py-1.5 leading-snug">{img.name} · from the Storyboard</p>
+                  </div>
+                  <div className="w-3 h-3 bg-white border-b border-r border-gray-200 rotate-45 mx-auto -mt-1.5 shadow-sm" />
+                </div>
+                <img src={img.url} alt={img.name} loading="lazy"
+                  className={`${density.imgH || 'h-16'} ${density.imgW || 'w-24'} object-cover rounded-md border border-gray-200 cursor-pointer`}
+                  onClick={() => onLightbox(img)} />
+                {img.from_shot_code && (
+                  <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/55 px-1 py-px text-[9px] font-semibold leading-tight text-white">{img.from_shot_code}</span>
+                )}
+              </div>
+            ))}
             {(scene.images || []).map(img => (
               <div key={img.id} className="relative group/img">
                 {/* Hover preview — large popup */}
@@ -524,7 +542,7 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
             ))}
             {!readOnly && !collapsed && (() => {
               const isGenerating = generatingImg || suggestingShots === scene.id || !!generatingIds?.has(scene.id);
-              const hasImages = (scene.images || []).length > 0;
+              const hasImages = (scene.images || []).length > 0 || (lent || []).length > 0;
               return (
                 <div className="relative">
                   {/* Add image button — compact when images exist, larger when empty */}
@@ -575,7 +593,7 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
                     </div>
                   )}
                   {hasImages && (
-                    <span className="text-[9px] font-mono text-gray-400 mt-0.5 block text-center">{(scene.images || []).length}</span>
+                    <span className="text-[9px] font-mono text-gray-400 mt-0.5 block text-center">{(scene.images || []).length || (lent || []).length}</span>
                   )}
                 </div>
               );
@@ -1814,10 +1832,18 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const shareUrl = shareToken ? `${window.location.origin}/script/${shareToken}` : '';
 
   // ── Every frame of the script, for the full-screen viewer (← → steps through all of them) ──
-  const boardScenes = useMemo(() => withShotFrames(scenes, sceneFramesFromShoot(shootData)), [scenes, shootData]);
+  // A scene without pictures of its own shows its shots' frames — Storyboard, Play, the PDF and the Script view (Tomer,
+  // 2 Dec 2026: "when a storyboard is created it should take the images for the script look").
+  const shotFrames = useMemo(() => sceneFramesFromShoot(shootData), [shootData]);
+  const boardScenes = useMemo(() => withShotFrames(scenes, shotFrames), [scenes, shotFrames]);
+  const lentByScene = useMemo(() => {   // the Script table's borrowed frames, one stable list per scene (the rows are memo'd)
+    const out = {};
+    for (const sc of scenes) if (!(sc.images || []).some(i => i?.url)) { const l = lentFrames(shotFrames, sc.id); if (l.length) out[sc.id] = l; }
+    return out;
+  }, [scenes, shotFrames]);
   const shootWorking = ['breaking', 'drawing'].includes(shootData?.status) || (shootData?.shots || []).some(s => s.frame?.drawing);
-  useEffect(() => {   // the Scenes view reads the board itself (Shots reports it through onShoot) and refreshes while it draws
-    if (!scriptId || activeView !== 'storyboard' || boardMode !== 'scenes') return undefined;
+  useEffect(() => {   // every view reads the board (Shots reports it itself through onShoot) and refreshes while it draws
+    if (!scriptId || (activeView === 'storyboard' && boardMode === 'shots')) return undefined;
     let alive = true;
     const pull = () => fetch(`${API}/api/scripts/${scriptId}/shoot`, { headers: { Authorization: `Bearer ${jwt()}` } })
       .then(r => (r.ok ? r.json() : null)).then(d => { if (alive && d) setShootData(d); }).catch(() => {});
@@ -2313,7 +2339,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         {/* Table View */}
         {activeView === 'table' && scriptLayout === 'document' && (
           <ScriptDocument
-            scenes={scenes} readOnly={readOnly} Cell={RichTextCell}
+            scenes={boardScenes} readOnly={readOnly} Cell={RichTextCell}
             onUpdate={updateScene} onAddAfter={addSceneAfter} onAddScene={addScene} onDelete={removeScene}
             onComment={handleCommentClick} commentCount={getCommentCount}
             onOpenImage={openImage} onPlayTTS={handlePlayTTS} playingSceneId={playingSceneId}
@@ -2347,6 +2373,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                       <SortableSceneRow
                         key={scene.id}
                         scene={scene}
+                        lent={lentByScene[scene.id]}
                         index={idx + 1}
                         visibleCols={visibleCols}
                         onUpdate={updateScene}
@@ -2483,7 +2510,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         )}
 
         {/* Storyboard — Scenes (one frame per scene, Play, clients) | Shots (Shoot Mode: every camera shot + the shot list).
-            One board since 2 Dec 2026: a scene without a frame shows its first shot's frame. */}
+            One board since 2 Dec 2026: a scene without a frame shows its shots' frames (in the Script view too). */}
         {activeView === 'storyboard' && (
           <div className="px-4 md:px-6 pt-4 flex flex-wrap items-center gap-3 scripts-no-print">
             <div className="flex items-center gap-0.5 rounded-xl bg-gray-100 p-0.5" role="tablist" aria-label="Storyboard">
@@ -2496,7 +2523,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
               ))}
             </div>
             <span className="hidden text-xs text-gray-400 sm:inline">
-              {boardMode === 'scenes' ? 'One frame per scene — a scene without its own frame shows its first shot.' : 'Every camera shot with its frame · the shot list and On set for the shoot day.'}
+              {boardMode === 'scenes' ? 'One card per scene — a scene without its own picture shows its shots’ frames (in the Script view too).' : 'Every camera shot with its frame · the shot list and On set for the shoot day.'}
             </span>
           </div>
         )}

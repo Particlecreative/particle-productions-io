@@ -177,14 +177,15 @@ export function StoryboardGrid({
                 <span className="pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums backdrop-blur-md">
                   {durationLabel(scene)}
                 </span>
-                {imgs.length > 1 && (
+                {imgs.length > 1 && !img?.from_shot && (
                   <span className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
                     <Images size={11} /> {imgs.length}
                   </span>
                 )}
-                {img?.from_shot_code && (
-                  <span title="The first shot's frame (Shots)" className="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full bg-black/45 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-md">
-                    Shot {img.from_shot_code}
+                {img?.from_shot && (
+                  <span title={imgs.length > 1 ? `This scene's ${imgs.length} shots (Shots) — open it to step through them` : 'The shot’s frame (Shots)'}
+                    className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-md">
+                    {imgs.length > 1 ? <><Images size={11} /> {imgs.length} shots</> : <>Shot {img.from_shot_code}</>}
                   </span>
                 )}
                 {img && pins && (

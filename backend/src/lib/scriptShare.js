@@ -253,8 +253,8 @@ function publicScript(row, r) {
     password: !!r.link?.password_hash,
   };
   out.shoot = r.views.includes('shoot') ? publicShoot(row.shoot) : null;
-  // a scene without its own frame shows its first drawn shot (2 Dec 2026: Storyboard and Shoot Mode are one board now)
-  out.scene_frames = r.views.some(v => v === 'storyboard' || v === 'play') ? require('./shoot').sceneFrames(row.shoot) : {};
+  // a scene without pictures of its own shows its drawn shots — Storyboard, Play and the Script view (2 Dec 2026)
+  out.scene_frames = r.views.some(v => v === 'table' || v === 'storyboard' || v === 'play') ? require('./shoot').sceneFrames(row.shoot) : {};
   out.status_label = STATUS_LABEL[row.status] || row.status || 'Draft';
   return out;
 }
