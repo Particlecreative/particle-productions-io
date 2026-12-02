@@ -94,3 +94,21 @@ test('a scene without a frame borrows its drawn shots, in order', () => {
   assert.deepEqual(frames, { s1: { ...b, frames: [b, c] }, s2: { ...a2, frames: [a2] } });
   assert.deepEqual(S.sceneFrames(null), {});
 });
+
+test('after "Delete all images", a board opened earlier can’t bring the frames back', () => {
+  const S = require('../src/lib/shoot');
+  const cleared = '2026-12-02T12:00:00.000Z';
+  const current = { frames_cleared_at: cleared, shots: [{ id: 'a' }, { id: 'b', frame: { url: 'new-b', at: '2026-12-02T12:05:00.000Z' } }, { id: 'c' }] };
+  const stale = { shots: [
+    { id: 'a', action: 'edited', frame: { url: 'old-a', at: '2026-12-02T11:00:00.000Z' } },   // deleted → stays deleted, the edit is kept
+    { id: 'b', frame: { url: 'old-b', at: '2026-12-02T11:00:00.000Z' } },                       // redrawn since → the new one
+    { id: 'c', frame: { url: 'fresh-c', at: '2026-12-02T12:10:00.000Z' } },                     // drawn after the delete → kept
+  ] };
+  const out = S.mergeEdits(current, stale);
+  assert.equal(out.shots[0].frame, null);
+  assert.equal(out.shots[0].action, 'edited');
+  assert.equal(out.shots[1].frame.url, 'new-b');
+  assert.equal(out.shots[2].frame.url, 'fresh-c');
+  // nothing deleted → unchanged behaviour
+  assert.equal(S.mergeEdits({ shots: [{ id: 'a' }] }, { shots: [{ id: 'a', frame: { url: 'x', at: '2026-01-01' } }] }).shots[0].frame.url, 'x');
+});

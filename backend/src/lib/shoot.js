@@ -148,17 +148,38 @@ async function saveFrame(scriptId, shotId, frame) {
         FROM jsonb_array_elements(shoot->'shots') WITH ORDINALITY AS t(s, ord)), '[]'::jsonb)) WHERE id = $1`, [scriptId, shotId, JSON.stringify(frame)]);
 }
 
-/** Person edits from the board, merged so a frame that landed meanwhile is kept. (pure) */
+/**
+ * Person edits from the board, merged so a frame that landed meanwhile is kept — and a board opened before "Delete all
+ * images" can't bring the deleted frames back (frames older than frames_cleared_at are dropped). (pure)
+ */
 function mergeEdits(current = {}, incoming = {}) {
   const frames = new Map((current.shots || []).map(s => [s.id, s.frame]));
+  const cleared = current.frames_cleared_at || '';
   const shots = Array.isArray(incoming.shots) ? incoming.shots.slice(0, 80).map((s, i) => {
     const have = frames.get(s.id);
-    const frame = have && (!s.frame || (have.at && (!s.frame.at || have.at > s.frame.at))) ? have : (s.frame || null);
+    const theirs = s.frame && cleared && !have && !((s.frame.at || '') > cleared) ? null : s.frame;   // deleted since they opened it
+    const frame = have && (!theirs || (have.at && (!theirs.at || have.at > theirs.at))) ? have : (theirs || null);
     return { ...s, order: i, frame };
   }) : current.shots;
   const out = { ...current, shots };
   for (const k of ['style', 'aspect', 'setups', 'cast', 'product']) if (incoming[k] !== undefined) out[k] = incoming[k];
   return out;
+}
+
+/**
+ * Delete every storyboard frame (Tomer, 2 Dec 2026: "in the script panel an option to delete all images"). The shots
+ * stay — Draw the storyboard redraws them. Refused while frames are being drawn. → { removed } or { busy: true }
+ */
+async function clearFrames(scriptId) {
+  const r = await read(scriptId);
+  const shots = r?.shoot?.shots || [];
+  if (running.has(scriptId) || shots.some(s => s.frame?.drawing && s.frame?.at && Date.now() - Date.parse(s.frame.at) < 6 * 60 * 1000)) return { busy: true };
+  const removed = shots.filter(s => s.frame?.url).length;
+  const at = new Date().toISOString();
+  await db.query(`UPDATE scripts SET shoot = jsonb_set(shoot, '{shots}', COALESCE((
+      SELECT jsonb_agg((s - 'frame') ORDER BY ord) FROM jsonb_array_elements(shoot->'shots') WITH ORDINALITY AS t(s, ord)), '[]'::jsonb))
+      || jsonb_build_object('frames_cleared_at', $2::text, 'updated_at', $2::text) WHERE id = $1 AND shoot IS NOT NULL`, [scriptId, at]);
+  return { removed };
 }
 
 // ── references (Tomer, 2 Dec 2026: "keep … the option of adding product images / references / people") ──
@@ -357,5 +378,5 @@ async function view(scriptId) {
 module.exports = {
   SIZES, ANGLES, MOVES, STYLES, BREAKDOWN_SCHEMA, REF_KINDS, ensure, scriptHash, voSeconds, tidy, framePrompt, mergeEdits, breakdown,
   drawFrame, drawFrames, withSavedRefs, run, view, read, patch, saveFrame,
-  cleanRefs, refsForShot, readRefs, writeRefs, sceneFrames,
+  cleanRefs, refsForShot, readRefs, writeRefs, sceneFrames, clearFrames,
 };

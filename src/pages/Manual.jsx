@@ -64,6 +64,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '2 Dec 2026', items: [
+    '🗑 Delete all images: in the Script view, Tools → Delete all images (or “Delete all” on the Visuals column) — tick the scenes’ own pictures, the storyboard frames, or both. Scene pictures are kept in Versions first; deleted storyboard frames are gone (the shots stay, and drawing them again uses Higgsfield credits).',
     '🖼 The storyboard fills the Script view: once the frames are drawn, a scene with no pictures of its own shows its shots’ frames in the Visuals column (each tagged with its shot, e.g. 1A), in the Document layout, on share links and in the PDF. Add your own picture to a scene and it’s used instead; redraw or remove shot frames in Storyboard → Shots.',
     '🎞 Storyboard and Shoot Mode are one tab now: Script · VO · Storyboard. Inside Storyboard, Scenes shows one frame per scene (for clients and Play) and Shots shows every camera shot, with the shot list and On set. A scene without its own frame shows its shots’ frames, so drawing the shots fills the Scenes view too. Share links work the same way.',
     '🧷 References for the frames: in Storyboard → Shots → References (or on the “Draw the storyboard” screen), add product photos, the people (name each photo after the character) and a look picture for mood and colour. They’re saved with the script for the whole team, and every new or redrawn frame follows them.',

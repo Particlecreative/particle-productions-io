@@ -1034,6 +1034,18 @@ router.post('/:id/shoot/frames', async (req, res) => {
     shoot.drawFrames(req.params.id, shootDeps, { ...o, shotIds: Array.isArray(req.body?.shot_ids) ? req.body.shot_ids.map(String) : null }).catch(e => console.error('[shoot] frames:', e.message));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
+// DELETE /api/scripts/:id/shoot/frames — every storyboard frame (the shots stay) → { removed, shoot }
+router.delete('/:id/shoot/frames', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const r = await shoot.read(req.params.id);
+    if (!r) return res.status(404).json({ error: 'Script not found' });
+    if (!r.shoot) return res.json({ removed: 0, shoot: await shoot.view(req.params.id) });
+    const out = await shoot.clearFrames(req.params.id);
+    if (out.busy) return res.status(409).json({ error: 'Frames are being drawn right now — delete them when the drawing finishes' });
+    res.json({ removed: out.removed, shoot: await shoot.view(req.params.id) });
+  } catch (err) { console.error('DELETE /scripts/:id/shoot/frames', err); res.status(500).json({ error: err.message }); }
+});
 // POST /api/scripts/:id/shoot/shots/:shotId/frame — redraw one shot ({ prompt?: the person's own words }) → 202
 router.post('/:id/shoot/shots/:shotId/frame', async (req, res) => {
   try {

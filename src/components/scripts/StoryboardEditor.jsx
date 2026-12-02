@@ -33,6 +33,7 @@ import { tidySceneHtml } from '../../lib/sceneText';
 import EnginePicker from '../swipe/EnginePicker';
 import ShootMode from './ShootMode';
 import ScriptDocument from './ScriptDocument';
+import ClearImagesModal from './ClearImagesModal';
 import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } from './ScriptTools';
 import ShareDialog from './share/ShareDialog';
 import { loadPeople } from './comments/commentApi';
@@ -875,6 +876,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
   // ── editor tools (Tomer, 2 Dec 2026: "do all") ──
   const [fitOpen, setFitOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);   // Delete all images (2 Dec 2026)
+  const [boardEpoch, setBoardEpoch] = useState(0);     // remounts Shots after its frames were deleted elsewhere
   const [checkOpen, setCheckOpen] = useState(false);
   const [compareV, setCompareV] = useState(null);
   const [aiSel, setAiSel] = useState(null);          // the AI menu on a selection: { label, loading, options, range, el, top, left }
@@ -1842,6 +1845,38 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     return out;
   }, [scenes, shotFrames]);
   const shootWorking = ['breaking', 'drawing'].includes(shootData?.status) || (shootData?.shots || []).some(s => s.frame?.drawing);
+  // ── Delete all images (Tomer, 2 Dec 2026: "in the script panel an option to delete all images") ──
+  const ownImageCount = useMemo(() => scenes.reduce((n, s) => n + (s.images || []).filter(i => i?.url).length, 0), [scenes]);
+  const shotFrameCount = useMemo(() => (shootData?.shots || []).filter(s => s.frame?.url && !s.frame.drawing).length, [shootData]);
+  const handleClearImages = async ({ own, frames }) => {
+    const done = [];
+    if (frames) {
+      try {
+        const r = await fetch(`${API}/api/scripts/${scriptId}/shoot/frames`, { method: 'DELETE', headers: { Authorization: `Bearer ${jwt()}` } });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'The storyboard frames couldn’t be deleted');
+        if (d.shoot) setShootData(d.shoot);
+        setBoardEpoch(n => n + 1);
+        if (d.removed) done.push(`${d.removed} storyboard frame${d.removed === 1 ? '' : 's'}`);
+      } catch (e) { toast.error(e.message); throw e; }
+    }
+    if (own) {
+      try {
+        await fetch(`${API}/api/scripts/${scriptId}/save-version`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
+          body: JSON.stringify({ change_summary: 'Before "Delete all images"' }),
+        });
+      } catch { /* the delete still runs; autosave keeps going */ }
+      setScript(prev => {
+        const updated = { ...prev, scenes: (prev.scenes || []).map(s => ({ ...s, images: [] })) };
+        debounceSave(updated);
+        return updated;
+      });
+      try { localStorage.removeItem(`script_wizard_${scriptId}`); } catch { /* private window */ }   // Generate All asks for refs again
+      done.push(`${ownImageCount} scene picture${ownImageCount === 1 ? '' : 's'} (kept in Versions)`);
+    }
+    toast.success(done.length ? `Deleted ${done.join(' and ')}.` : 'Nothing to delete.');
+  };
   useEffect(() => {   // every view reads the board (Shots reports it itself through onShoot) and refreshes while it draws
     if (!scriptId || (activeView === 'storyboard' && boardMode === 'shots')) return undefined;
     let alive = true;
@@ -2177,9 +2212,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                       { icon: ImageIcon, label: `Generate images${scenes.some(s => !s.images || s.images.length === 0) ? ` (${scenes.filter(s => !s.images || s.images.length === 0).length} missing)` : ''}`, sub: generatingAll ? `Working ${generateAllProgress.current}/${generateAllProgress.total}` : 'One frame per scene', on: () => handleGenerateAll(), disabled: generatingAll },
                       { icon: Package, label: 'Blocks', sub: 'Reusable scenes and lines', on: () => setShowBlocks(true) },
                       { icon: Film, label: 'Match a video', sub: 'Pull frames from an edit into scenes', on: () => setShowVideoMatch(true) },
+                      { icon: Trash2, label: 'Delete all images', sub: ownImageCount + shotFrameCount ? `${ownImageCount + shotFrameCount} — scene pictures and / or storyboard frames` : 'No images yet', on: () => setClearOpen(true), disabled: !(ownImageCount + shotFrameCount), danger: true },
                     ].map(t => (
                       <button key={t.label} disabled={t.disabled} onClick={() => { setShowTools(false); t.on(); }} className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-gray-50 disabled:opacity-50">
-                        <t.icon size={15} className="text-indigo-600 mt-0.5 flex-none" />
+                        <t.icon size={15} className={`${t.danger ? 'text-red-500' : 'text-indigo-600'} mt-0.5 flex-none`} />
                         <span><span className="block text-xs font-semibold text-gray-800">{t.label}</span><span className="block text-[11px] text-gray-500">{t.sub}</span></span>
                       </button>
                     ))}
@@ -2285,17 +2321,9 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                     </a>
                   )}
                   <div className="border-t border-gray-100 my-1" />
-                  <button onClick={() => {
-                    setShowMoreMenu(false);
-                    if (!confirm('Remove all images from every scene? This cannot be undone.')) return;
-                    const updated = { ...script, scenes: script.scenes.map(s => ({ ...s, images: [] })) };
-                    setScript(updated);
-                    debounceSave(updated);
-                    // Also reset the wizard so Generate All prompts for refs again
-                    localStorage.removeItem(`script_wizard_${scriptId}`);
-                  }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-500 hover:bg-red-50">
-                    <ImageIcon size={12} /> Clear All Images
+                  <button onClick={() => { setShowMoreMenu(false); setClearOpen(true); }} disabled={!(ownImageCount + shotFrameCount)}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-500 hover:bg-red-50 disabled:opacity-40">
+                    <ImageIcon size={12} /> Delete all images…
                   </button>
                   <button onClick={() => { setShowMoreMenu(false); handleDeleteScript(); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-600 hover:bg-red-50">
@@ -2362,7 +2390,18 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                   {visibleCols.what_we_see && <th className="px-2 py-2 text-left">What We See</th>}
                   {visibleCols.what_we_hear && <th className="px-2 py-2 text-left">What We Hear</th>}
                   {visibleCols.duration && <th className="w-20 px-2 py-2 text-left">Duration</th>}
-                  {visibleCols.visuals && <th className={`${density.visualsW} px-2 py-2 text-left`}>Visuals</th>}
+                  {visibleCols.visuals && (
+                    <th className={`${density.visualsW} px-2 py-2 text-left`}>
+                      <span className="flex items-center gap-1.5">Visuals
+                        {!readOnly && ownImageCount + shotFrameCount > 0 && (
+                          <button type="button" onClick={() => setClearOpen(true)} title="Delete all images"
+                            className="ml-auto flex h-6 min-h-0 items-center gap-1 rounded-md px-1.5 text-[10px] font-semibold normal-case tracking-normal text-gray-400 hover:bg-red-50 hover:text-red-500">
+                            <Trash2 size={11} /> Delete all
+                          </button>
+                        )}
+                      </span>
+                    </th>
+                  )}
                   <th className="w-16" />
                 </tr>
               </thead>
@@ -2529,7 +2568,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         )}
 
         {activeView === 'storyboard' && boardMode === 'shots' && (
-          <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user}
+          <ShootMode key={boardEpoch} script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user}
             pins={framePins} onShoot={setShootData}
             photos={() => {
             // the cast and product photos picked in the image wizard (this browser) — used when the board has no saved references
@@ -2859,6 +2898,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       )}
 
       {/* ── Format Toolbar (global, shown on text selection) ── */}
+      <ClearImagesModal open={clearOpen} onClose={() => setClearOpen(false)} ownCount={ownImageCount} frameCount={shotFrameCount} onConfirm={handleClearImages} />
       {fitOpen && <FitLengthModal scriptId={scriptId} target={targetSeconds} current={totalVoSeconds} onApply={applySceneVO} onClose={() => setFitOpen(false)} />}
       {checkOpen && <CheckScriptModal scriptId={scriptId} onFix={applyCheckFix} onClose={() => setCheckOpen(false)} />}
       {compareV && <VersionCompare scriptId={scriptId} version={compareV} scenes={scenes} onRestore={(id) => { setCompareV(null); handleRestoreVersion(id); }} onClose={() => setCompareV(null)} />}
