@@ -71,7 +71,8 @@ function fmtTimecode(s) {
 const STATUS_COLORS = {
   draft: 'bg-gray-100 text-gray-600',
   review: 'bg-amber-100 text-amber-700',
-  approved: 'bg-green-100 text-green-700',
+  approved: 'bg-emerald-100 text-emerald-700',
+  production: 'bg-indigo-100 text-indigo-600',
   archived: 'bg-gray-100 text-gray-400',
 };
 
@@ -1401,7 +1402,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       body: JSON.stringify({ status }),
     });
     const data = await res.json();
-    if (data.id) setScript(data);
+    if (data.id) { setScript(data); onUpdated?.(data); }   // the list and the cards follow the new status
   };
 
   const handleSaveVersion = async () => {
@@ -1934,6 +1935,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
               <option value="draft">Draft</option>
               <option value="review">Review</option>
               <option value="approved">Approved</option>
+              <option value="production">In production</option>
               <option value="archived">Archived</option>
             </select>
             {/* Save indicator */}

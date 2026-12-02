@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clapperboard, Loader2, RefreshCw, Wand2, Lock, LockOpen, ChevronUp, ChevronDown, Pencil, Printer, Download,
-  LayoutGrid, ListOrdered, AlertTriangle, X, Check, Film, Users, Package,
+  LayoutGrid, ListOrdered, AlertTriangle, X, Check, Film, Users, Package, Smartphone, CheckCircle2,
 } from 'lucide-react';
 import EnginePicker from '../swipe/EnginePicker';
 import { scriptEngineApi, scriptsCall, readChoice, writeChoice } from '../../lib/scriptEngines';
@@ -47,7 +47,7 @@ function Chip({ children, tone = 'gray' }) {
 }
 
 /** One storyboard panel. */
-function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMove, first, last }) {
+function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMove, first, last, shotDone }) {
   const f = shot.frame || {};
   const drawing = f.drawing || (working && !f.url && !f.error);
   return (
@@ -62,6 +62,7 @@ function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMo
         <span className="absolute top-2 left-2 rounded-lg bg-black/70 text-white text-xs font-bold px-2 py-0.5 tracking-wide">{shot.code}</span>
         <span className="absolute top-2 right-2 rounded-lg bg-black/55 text-white text-[11px] font-medium px-1.5 py-0.5">{secs(shot.duration)}</span>
         {f.locked && <span className="absolute bottom-2 right-2 rounded-full bg-white/90 p-1" title="Locked — kept when the script is broken down again"><Lock size={11} className="text-gray-700" /></span>}
+        {shotDone && <span className="absolute top-9 left-2 rounded-lg bg-emerald-600 text-white text-[10px] font-semibold px-1.5 py-0.5 flex items-center gap-1" title="Ticked on set"><CheckCircle2 size={10} /> Shot</span>}
         {!readOnly && (
           <div className="absolute bottom-2 left-2 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
             <button type="button" onClick={onRedraw} title="Redraw this frame" className="rounded-lg bg-white/95 p-1.5 shadow-sm hover:bg-white"><Wand2 size={13} /></button>
@@ -276,6 +277,7 @@ export default function ShootMode({ script, readOnly = false, photos, user }) {
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {!readOnly && <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5">{[['sketch', 'Sketch'], ['photo', 'Photo']].map(([k, l]) => <button key={k} type="button" onClick={() => setStyleSaved(k)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${style === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{l}</button>)}</div>}
           {!readOnly && <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5">{['16:9', '9:16'].map(k => <button key={k} type="button" onClick={() => setAspectSaved(k)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${aspect === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{k}</button>)}</div>}
+          <a href={`/scripts/${scriptId}/set`} target="_blank" rel="noopener noreferrer" title="The shot list for the shoot day, on a phone — tick shots as they're filmed" className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"><Smartphone size={13} /> On set</a>
           <button type="button" onClick={() => printBoard(script, { ...shoot, aspect }, scenes)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"><Printer size={13} /> PDF</button>
           <button type="button" onClick={() => csvList(script, shoot)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"><Download size={13} /> CSV</button>
           {!readOnly && <button type="button" disabled={working} onClick={() => { if (window.confirm('Break the script into shots again? Unlocked frames are redrawn; locked frames are kept when their shot comes back.')) start(); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={13} /> Re-break</button>}
@@ -315,7 +317,7 @@ export default function ShootMode({ script, readOnly = false, photos, user }) {
           <section key={sc.id}>
             <div className="flex items-baseline gap-2 mb-2"><h3 className="text-sm font-semibold text-gray-900">Scene {sceneNo.get(sc.id)}</h3>{plain(sc.location) && <span className="text-xs uppercase tracking-wide text-gray-500">{plain(sc.location)}</span>}<span className="text-xs text-gray-400">{list.length} shot{list.length === 1 ? '' : 's'} · {secs(len)}</span></div>
             <div className={`grid gap-4 ${aspect === '9:16' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
-              {list.map((s, i) => <Panel key={s.id} shot={s} aspect={aspect} working={working} readOnly={readOnly} first={i === 0} last={i === list.length - 1}
+              {list.map((s, i) => <Panel key={s.id} shot={s} aspect={aspect} working={working} readOnly={readOnly} first={i === 0} last={i === list.length - 1} shotDone={!!shoot.set_ticks?.[s.id]?.done}
                 onRedraw={() => setRedraw({ shot: s, prompt: s.frame_prompt })} onEdit={() => setEditing(s)} onLock={() => toggleLock(s)} onMove={(d) => moveShot(s, d)} />)}
             </div>
           </section>

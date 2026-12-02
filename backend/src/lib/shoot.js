@@ -133,7 +133,7 @@ function framePrompt(shot, { style = 'sketch', cast = [], override = null, refsN
 // ── storage ──
 async function read(scriptId) {
   await ensure();
-  const { rows: [r] } = await db.query('SELECT id, title, scenes, shoot FROM scripts WHERE id = $1', [scriptId]);
+  const { rows: [r] } = await db.query("SELECT s.id, s.title, s.scenes, s.shoot, to_jsonb(s)->'set_ticks' AS set_ticks FROM scripts s WHERE s.id = $1", [scriptId]);
   return r || null;
 }
 async function patch(scriptId, fields) {
@@ -270,7 +270,7 @@ async function view(scriptId) {
   const s = r.shoot || null;
   if (!s) return { enabled: false };
   const stalled = ['breaking', 'drawing'].includes(s.status) && !running.has(scriptId) && s.updated_at && Date.now() - Date.parse(s.updated_at) > 6 * 60 * 1000;
-  return { ...s, status: stalled ? 'ready' : s.status, step: stalled ? 'Interrupted (the server restarted) — press Draw frames to finish' : s.step, stale: !!s.script_hash && s.script_hash !== scriptHash(r.scenes || []) };
+  return { ...s, set_ticks: r.set_ticks || {}, status: stalled ? 'ready' : s.status, step: stalled ? 'Interrupted (the server restarted) — press Draw frames to finish' : s.step, stale: !!s.script_hash && s.script_hash !== scriptHash(r.scenes || []) };
 }
 
 module.exports = { SIZES, ANGLES, MOVES, STYLES, BREAKDOWN_SCHEMA, ensure, scriptHash, voSeconds, tidy, framePrompt, mergeEdits, breakdown, drawFrame, drawFrames, run, view, read, patch, saveFrame };
