@@ -103,7 +103,7 @@ tr { break-inside: avoid; }
 .body .loc { font-size: 10pt; margin-bottom: 1mm; }
 .see { font-size: 8pt; color: #374151; }
 .vo { margin-top: 1.8mm; padding: 1.6mm 2.2mm; border-radius: 1.6mm; background: #eef2ff; color: #312e81; font-size: 7.6pt; }
-.vo:before { content: 'VO  '; font-weight: 700; letter-spacing: .1em; font-size: 6.5pt; color: #6366f1; }
+.vo.lbl:before { content: 'VO  '; font-weight: 700; letter-spacing: .1em; font-size: 6.5pt; color: #6366f1; }
 .chips { display: flex; flex-wrap: wrap; gap: 1mm; margin-bottom: 1.4mm; }
 .chips span { padding: .2mm 1.6mm; border-radius: 99mm; background: #f3f4f6; color: #374151; font-size: 6.8pt; font-weight: 600; }
 .act { font-size: 7.8pt; color: #111827; }
@@ -202,7 +202,7 @@ function shotBoard(d) {
       <div class="body">
         <div class="chips">${[s.size, s.angle, s.move, s.lens].filter(Boolean).map((c) => `<span>${esc(c)}</span>`).join('')}${s.setup ? `<span>Set-up ${esc(s.setup)}${setupName[s.setup] ? ` · ${esc(setupName[s.setup])}` : ''}</span>` : ''}</div>
         ${s.action ? `<div class="act">${esc(s.action)}</div>` : ''}
-        ${s.audio ? `<div class="vo">${esc(s.audio)}</div>` : ''}
+        ${s.audio ? `<div class="vo lbl">${esc(s.audio)}</div>` : ''}
         ${s.super ? `<div class="sup">${esc(s.super)}</div>` : ''}
       </div></article>`;
   }).join('');

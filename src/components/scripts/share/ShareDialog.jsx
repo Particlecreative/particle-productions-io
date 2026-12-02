@@ -13,7 +13,7 @@
  *     onChanged={(links) => …}         // optional — after a link is made / changed / turned off
  *   />
  */
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import clsx from 'clsx';
 import {
   X, Link2, Copy, Check, ExternalLink, Lock, Eye, EyeOff, Clock, Users, ChevronDown, Loader2, Plus, FileDown,
@@ -193,10 +193,11 @@ function LinkCard({ link, fresh, hasShoot, onRevoke, onSave }) {
   const copy = async () => {
     try { await copyText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* clipboard refused (no click) — the Copy button still works */ }
   };
-  useEffect(() => { if (fresh) copy(); }, [fresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cardRef = useRef(null);
+  useEffect(() => { if (fresh) { copy(); cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }, [fresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <li className={clsx('rounded-2xl border bg-white p-3.5 shadow-sm transition', fresh ? 'border-indigo-200 ring-4 ring-indigo-50' : 'border-gray-200/70', dead && 'opacity-70')}>
+    <li ref={cardRef} className={clsx('rounded-2xl border bg-white p-3.5 shadow-sm transition', fresh ? 'border-indigo-200 ring-4 ring-indigo-50' : 'border-gray-200/70', dead && 'opacity-70')}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={clsx('flex h-8 w-8 shrink-0 items-center justify-center rounded-xl', link.legacy ? 'bg-gray-100 text-gray-500' : 'bg-indigo-50 text-indigo-600')}><RoleIcon size={15} /></span>
         <div className="min-w-0 flex-1">
@@ -336,7 +337,10 @@ export default function ShareDialog({ open, onClose, scriptId, script, scenes, s
     return () => window.removeEventListener('keydown', h);
   }, [open, onClose]);
 
-  const live = useMemo(() => links.filter((l) => !l.revoked_at), [links]);
+  // the link just made first, then the newest; the original single link last
+  const live = useMemo(() => links.filter((l) => !l.revoked_at).sort((a, b) => (
+    (b.id === freshId) - (a.id === freshId) || (!!a.legacy - !!b.legacy) || (new Date(b.created_at || 0) - new Date(a.created_at || 0))
+  )), [links, freshId]);
   const off = useMemo(() => links.filter((l) => l.revoked_at), [links]);
   useEffect(() => { if (!loading && open && !live.length) setCreating(true); }, [loading, open, live.length]);
 
@@ -439,7 +443,7 @@ export default function ShareDialog({ open, onClose, scriptId, script, scenes, s
             {pdfBusy ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />} Download PDF
           </button>
           <p className="ml-auto hidden text-[11px] text-gray-400 sm:block">Cover, script, storyboard{hasShoot ? ', shot board and shot list' : ''}</p>
-          <button type="button" onClick={onClose} className="rounded-xl bg-gray-900 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-black sm:ml-2">Done</button>
+          <button type="button" onClick={onClose} className="ml-auto rounded-xl bg-gray-900 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-black sm:ml-2">Done</button>
         </div>
       </div>
     </div>
