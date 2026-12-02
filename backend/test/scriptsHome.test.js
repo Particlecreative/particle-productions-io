@@ -208,6 +208,45 @@ test('offline queue: one entry per shot, acks keep a re-tick made while saving, 
   assert.doesNotThrow(() => L.saveQueue(broken, key, q));
 });
 
+// ── the home's filters (src/components/scripts/home/homeFilters.js) ──
+const homeFilters = () => import(pathToFileURL(path.join(__dirname, '../../src/components/scripts/home/homeFilters.js')).href);
+const cardsFx = [
+  { id: '1', title: 'Mirror Test', status: 'approved', product: 'Face Cream', production_id: 'P1', project_name: 'Mirror 2026', owner: 'Dana', mine: true, created_at: '2026-11-01', updated_at: '2026-11-30' },
+  { id: '2', title: 'Barber Chair', status: 'draft', product: 'Anti-Gray', production_id: null, owner: 'Omer', mine: false, created_at: '2026-11-20', updated_at: '2026-11-21' },
+  { id: '3', title: 'Gravité Lineup', status: 'production', product: 'Gravité', production_id: 'P2', project_name: 'Lineup', owner: 'Dana', mine: true, created_at: '2026-10-01', updated_at: '2026-12-01' },
+  { id: '4', title: 'Old one', status: 'archived', product: 'Face Cream', production_id: 'P1', project_name: 'Mirror 2026', owner: 'Omer', mine: false, created_at: '2025-01-01', updated_at: '2025-01-02' },
+];
+
+test('home filters: status tabs (All leaves archived out), product, production, owner, mine, search', async () => {
+  const F = await homeFilters();
+  const ids = (f) => F.filterCards(cardsFx, { ...F.DEFAULT_FILTERS, ...f }).map(c => c.id);
+  assert.deepEqual(ids({}), ['1', '2', '3']);
+  assert.deepEqual(ids({ status: 'archived' }), ['4']);
+  assert.deepEqual(ids({ status: 'production' }), ['3']);
+  assert.deepEqual(ids({ product: 'Face Cream' }), ['1']);
+  assert.deepEqual(ids({ production: 'none' }), ['2']);
+  assert.deepEqual(ids({ production: 'P2' }), ['3']);
+  assert.deepEqual(ids({ owner: 'Omer' }), ['2']);
+  assert.deepEqual(ids({ mine: true }), ['1', '3']);
+  assert.deepEqual(ids({ q: 'gravite' }), ['3']);            // accents don't matter
+  assert.deepEqual(ids({ q: 'mirror dana' }), ['1']);        // every word, anywhere
+});
+
+test('home filters: sort, group by production, facets', async () => {
+  const F = await homeFilters();
+  assert.deepEqual(F.sortCards(cardsFx, 'updated').map(c => c.id), ['3', '1', '2', '4']);
+  assert.deepEqual(F.sortCards(cardsFx, 'created').map(c => c.id), ['2', '1', '3', '4']);
+  assert.deepEqual(F.sortCards(cardsFx, 'title').map(c => c.title), ['Barber Chair', 'Gravité Lineup', 'Mirror Test', 'Old one']);
+  const g = F.groupCards(cardsFx);
+  assert.deepEqual(g.map(x => x.id), ['P2', 'P1', null]);     // most recent first, no production last
+  assert.equal(g[2].name, 'No production');
+  const fa = F.facets(cardsFx);
+  assert.deepEqual(fa.counts, { all: 3, draft: 1, review: 0, approved: 1, production: 1, archived: 1 });
+  assert.deepEqual(fa.products, ['Anti-Gray', 'Face Cream', 'Gravité']);
+  assert.deepEqual(fa.owners, ['Dana', 'Omer']);
+  assert.deepEqual(fa.productions.map(p => p.id), ['P2', 'P1']);
+});
+
 // ── hand-off ──
 test('Monday item from a pasted link or a number', () => {
   assert.equal(H.parseMondayItem('https://example.monday.com/boards/123/pulses/9876543210'), '9876543210');
