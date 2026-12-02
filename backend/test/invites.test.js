@@ -20,7 +20,7 @@ function fakeDb() {
     if (/SELECT id, active, deleted_at FROM users WHERE lower\(email\)/.test(s)) return ok(st.users.filter(u => u.email === String(p[0]).toLowerCase()));
     if (/FROM user_invites WHERE lower\(email\) = \$1 AND accepted_at IS NULL/.test(s)) return ok(st.invites.filter(i => i.email === p[0] && !i.accepted_at && !i.revoked_at && i.expires_at > now()).slice(-1));
     if (/INSERT INTO user_invites/.test(s)) {
-      const inv = { id: st.nextInvite++, token_hash: p[0], token_sealed: p[1], email: p[2], role: p[3], brand_ids: p[4], invited_by: p[5], invited_by_name: p[6], created_at: now(), expires_at: new Date(Date.now() + p[7] * 86400000), opened_at: null, accepted_at: null, user_id: null, revoked_at: null, bamboo_skipped_at: null };
+      const inv = { id: st.nextInvite++, token_hash: p[0], token_sealed: p[1], email: p[2], role: p[3], brand_ids: p[4], invited_by: p[5], invited_by_name: p[6], created_at: now(), expires_at: new Date(Date.now() + p[7] * 86400000), opened_at: null, accepted_at: null, user_id: null, revoked_at: null, bamboo_skipped_at: null, studio_brands: p[8] ?? null };
       st.invites.push(inv);
       return ok([inv]);
     }
@@ -38,6 +38,8 @@ function fakeDb() {
       return ok([u]);
     }
     if (/INSERT INTO user_brand_access/.test(s)) return ok([], 1);
+    if (/UPDATE user_invites SET brand_ids = \$2, studio_brands = \$3 WHERE id = \$1 RETURNING \*/.test(s)) { const i = st.invites.find(x => x.id === p[0]); Object.assign(i, { brand_ids: p[1], studio_brands: p[2] }); return ok([i], 1); }
+    if (/UPDATE users SET studio_brands/.test(s)) { const u = st.users.find(x => x.id === p[0]); if (u) u.studio_brands = p[1]; return ok([], 1); }
     if (/UPDATE user_invites SET user_id/.test(s)) { st.invites.find(x => x.id === p[0]).user_id = p[1]; return ok([], 1); }
     if (/FROM user_invites WHERE user_id = \$1 AND accepted_at IS NOT NULL/.test(s)) return ok(st.invites.filter(i => i.user_id === p[0] && i.accepted_at));
     if (/SELECT 1 FROM user_monday/.test(s)) return ok(st.monday.has(p[0]) ? [{}] : []);
@@ -170,3 +172,16 @@ test('Access: the first-step endpoints are open to the creative and growth teams
   assert.ok(TYPES.invite && TYPES.team, 'invite notifications have their own switch');
   assert.equal(require('../src/lib/invites').nameGuess('omer.ben@particleformen.com'), 'Omer Ben');
 });
+
+test('Growth managers: the invite carries their studio brands to the new user (2 Dec 2026)', withDb(async (st, I) => {
+  const [inv] = await I.create({ emails: ['efi@example.com'], role: 'Growth', brandIds: ['particle', 'biomella', 'blurr'], studioBrands: ['blurr', 'biomella', 'Levitas', 'Clearstep', 'bogus'], by: TOMER, appUrl: 'https://cp.example' });
+  assert.deepEqual(st.invites[0].studio_brands, ['Clearstep', 'Levitas', 'Biomella', 'Blurr']);
+  // inviting again keeps the same link and takes the access chosen now
+  const [again] = await I.create({ emails: ['efi@example.com'], role: 'Growth', brandIds: ['particle'], studioBrands: ['Blurr'], by: TOMER, appUrl: 'https://cp.example' });
+  assert.equal(again.url, inv.url);
+  assert.deepEqual(st.invites[0].studio_brands, ['Blurr']);
+  const r = await I.accept(tokenOf(inv.url), { name: 'Efi Example', password: 'Growth-Brands-26' });
+  assert.equal(r.user.role, 'Growth');
+  assert.deepEqual(r.user.studio_brands, ['Blurr']);
+  assert.deepEqual(st.users.find(u => u.id === r.user.id).studio_brands, ['Blurr']);
+}));

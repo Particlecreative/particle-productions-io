@@ -15,7 +15,8 @@ const day = (s) => new Date(`${s}T12:00:00Z`).toLocaleDateString('en-GB', { day:
 const parts = (list) => CATEGORY_ORDER.map(k => ({ key: k, label: CATEGORY[k].label, color: CATEGORY[k].color, value: list.filter(it => (it.status?.category || 'other') === k).length }));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export default function ProductWeeks() {
+/** brands: only these brands' tickets (a growth manager's — 2 Dec 2026); empty / null = every brand. */
+export default function ProductWeeks({ brands = null }) {
   const thisWeek = sundayOf(ymd(new Date()));
   const [start, setStart] = useState(thisWeek);
   const [board, setBoard] = useState('all');
@@ -36,7 +37,11 @@ export default function ProductWeeks() {
     return () => { on = false; };
   }, [start]);
 
-  const view = useMemo(() => (data ? productWeeks(data.items, { start, weeks: WEEKS, board, platform }) : null), [data, start, board, platform]);
+  const view = useMemo(() => {
+    if (!data) return null;
+    const items = brands?.length ? data.items.filter(it => brands.includes(it.brand?.label)) : data.items;
+    return productWeeks(items, { start, weeks: WEEKS, board, platform });
+  }, [data, start, board, platform, brands]);
   const boards = board === 'all' ? ['video', 'design'] : [board];
   const head = (c) => {
     if (c.kind === 'late') return ['Overdue', 'still open'];

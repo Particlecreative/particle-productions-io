@@ -78,7 +78,7 @@ export default function TaskPanel({ it: base, data, onClose, focus = null }) {
         <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-5">
           {/* The work itself first (29 Nov 2026): the latest frame / cut, big Open buttons, the versions */}
           <TaskHero it={it} />
-          {!can.status && !can.comment && <div className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">View only — the studio schedules and moves tasks. Open it in Monday to comment.</div>}
+          {!can.status && !can.comment && <div className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">View only — the studio schedules and moves tasks. You can comment on the tickets you asked for (My requests); for this one, open it in Monday.</div>}
           <fieldset disabled={!can.status && !can.schedule} className="contents">
           {statuses.length > 0 && can.simple && <SimpleStatus it={it} statuses={statuses} onMove={(s) => writes.save(it, { status: s }, data)} />}
           {statuses.length > 0 && !can.simple && (

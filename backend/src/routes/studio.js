@@ -309,12 +309,14 @@ router.put('/items/:itemId/checklist', async (req, res) => {
 
 /**
  * The Creative team works their own tickets only (25 Nov 2026): the editor / designer on it, or the one who asked.
+ * Growth (2 Dec 2026) talks on the tickets they asked for — the server allowlist only opens the conversation to them.
  * Admins, the Studio and editors are not limited. Answers false (and has replied 403) when it isn't theirs.
  */
 async function creativeOwn(req, res, itemId) {
-  if (req.user?.role !== 'Creative') return true;
+  const role = req.user?.role;
+  if (role !== 'Creative' && role !== 'Growth') return true;
   const ok = await require('../lib/studio/myTasks').isMine({ brandId: req.brandId, user: req.user, itemId }).catch(() => false);
-  if (!ok) res.status(403).json({ error: 'That ticket isn’t yours — only its editor / designer or requester can change it here', code: 'not_yours' });
+  if (!ok) res.status(403).json({ error: role === 'Growth' ? 'You can comment on the tickets you asked for — open this one in Monday' : 'That ticket isn’t yours — only its editor / designer or requester can change it here', code: 'not_yours' });
   return ok;
 }
 
@@ -555,7 +557,8 @@ router.get('/ticket-form', async (req, res) => {
 router.post('/ticket/draft', async (req, res) => {
   try {
     const { form, config } = await formFor(req);
-    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: req.user?.name, files: req.body?.files, batch: req.body?.batch || null });
+    const userBrands = await require('../lib/userBrands').of(req.user?.id);   // their brands → the brand question offers those (2 Dec 2026)
+    const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: req.user?.name, userBrands, files: req.body?.files, batch: req.body?.batch || null });
     res.json(out);
   } catch (err) { errorJson(res, err); }
 });

@@ -39,6 +39,6 @@ test('Growth: may now save its own sidebar and notification settings, still no C
   assert.ok(growthMay('PUT', '/api/settings/view-order/sidebar'));
   assert.ok(growthMay('GET', '/api/notifications/settings'));
   assert.equal(growthMay('PATCH', '/api/studio/items/123'), false);
-  assert.equal(growthMay('POST', '/api/studio/items/123/updates'), false);
+  assert.equal(growthMay('POST', '/api/studio/items/123/updates'), true);   // 2 Dec 2026: on the tickets they asked for (studio.js checks)
   assert.equal(growthMay('GET', '/api/onair/media'), false);
 });

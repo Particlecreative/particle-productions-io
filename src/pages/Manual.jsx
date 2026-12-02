@@ -9,6 +9,12 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '2 Dec 2026', items: [
+    '🎯 Your brands first: if you run some of the studio’s brands (say Clearstep, Levitas, Blurr and Biomella), your pages open on them — Creative Studio (Overview, Workload, By product, My requests) and the Campaign Tracker. The switch at the top of each page shows All brands and back.',
+    '💬 Comment on your requests: open a ticket you asked for (Creative Studio → My requests) to see its status, updates, links and files — and now write an update, reply or like, right in CP. It posts on Monday as you.',
+    '✨ New ticket knows your brands: when what you ask for doesn’t say which brand, it asks among yours (and uses it if you have only one). Levitas is in the brand list too.',
+    '🔁 TV Productions for your brands: with Biomella or Blurr, switch brand at the top of the menu to see their TV productions; the Creative Studio works on any brand.',
+  ] },
   { date: '30 Nov 2026', items: [
     '⤢ New ticket in full screen: “Full screen” at the top of the form opens every field big — the task name as a title, the brief at full length on the left (it grows as you type, with a word count), brand / delivery / people in cards on the right. “Still needed” at the bottom jumps to each empty field; “Assistant” opens the chat beside it so you can keep asking for changes; drop files anywhere on the screen. Esc closes it.',
     '🧩 New ticket makes several tickets at once: list what you need in one message (or link a doc that lists it) — you get a tab per ticket, each with its own brief and files. Not sure if it’s one ticket or more? It asks, with buttons. You can also split by hand (“Split into tickets”, “+ Add ticket”), change one ticket by naming it (“make the NeoRoot one 15s”), and send them all with “Submit all”.',
@@ -354,9 +360,15 @@ const GROWTH_CATEGORY = {
           'After that, every brief and ticket you send is created on Monday as you — your name, your notifications.',
           'Skipped it? Click “Connect Monday” at the top of any page (or More → My Monday on your phone).',
         ]},
+        { type: 'guide', title: 'Growth managers: your brands', steps: [
+          'If you run some of the studio’s brands, an admin sets them on your user — your pages then open on those brands (the coloured dots at the top).',
+          'The switch at the top of every page: your brands · All brands. CP remembers your choice.',
+          'My requests shows your tickets for your brands; “N more for other brands” switches to all of them.',
+          'Open any ticket you asked for to read its updates, links and files and to comment — it posts on Monday as you. Other tickets are view-only.',
+        ]},
         { type: 'tips', items: [
           'You see timelines and stages, never budgets or payments.',
-          'The workload is view-only: the studio schedules and moves the work. Click any task to see it.',
+          'The workload is view-only: the studio schedules and moves the work. Click any task to see it — and comment on the ones you asked for.',
         ]},
       ],
     },

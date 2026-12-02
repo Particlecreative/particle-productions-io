@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, AlertTriangle, ExternalLink, Search, X } from 'luci
 import { studioApi } from '../../lib/studioService';
 import { useStudio } from '../studio/writes';
 import { Avatar, StatusPill, ProductTag, DIVISION, CATEGORY, NAVY, Seg } from '../studio/Bits';
+import { useGrowthScope } from './BrandScope';
 
 const ORDER = ['stuck', 'fixes', 'review', 'in_progress', 'queued', 'paused', 'other', 'delivered'];
 const dueOf = (it) => it.deadline || it.timeline?.to || null;
@@ -13,6 +14,7 @@ let cache = null;
 
 export default function MyRequests() {
   const { openTask } = useStudio();
+  const { inScope, active, setAll } = useGrowthScope();   // their brands first (2 Dec 2026)
   const [data, setData] = useState(() => cache?.data || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -26,18 +28,20 @@ export default function MyRequests() {
   useEffect(() => { if (!cache || Date.now() - cache.at > 120000) load(); }, [load]);
   const today = data?.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 
+  const scoped = useMemo(() => (data?.items || []).filter(inScope), [data, inScope]);
+  const hidden = (data?.items || []).length - scoped.length;
   const counts = useMemo(() => {
     const c = {};
-    for (const it of data?.items || []) if (it.open) c[it.status.category] = (c[it.status.category] || 0) + 1;
+    for (const it of scoped) if (it.open) c[it.status.category] = (c[it.status.category] || 0) + 1;
     return c;
-  }, [data]);
+  }, [scoped]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (data?.items || [])
+    return scoped
       .filter(it => (show === 'all' || (show === 'open' ? it.open : !it.open)) && (board === 'all' || it.board === board) && (!needle || it.name.toLowerCase().includes(needle)))
       .sort((a, b) => ORDER.indexOf(a.status.category) - ORDER.indexOf(b.status.category) || String(dueOf(a) || '9999').localeCompare(String(dueOf(b) || '9999')));
-  }, [data, show, board, q]);
-  const open = (data?.items || []).filter(it => it.open);
+  }, [scoped, show, board, q]);
+  const open = scoped.filter(it => it.open);
   const late = open.filter(it => dueOf(it) && dueOf(it) < today).length;
 
   return (
@@ -45,6 +49,8 @@ export default function MyRequests() {
       {data?.me && (
         <div className="text-xs text-gray-500 px-1">
           Tickets where <b className="text-gray-700">{data.me.name || 'you'}</b> is “Requested by” on Monday{data.me.source === 'email' ? ' (found by your email — connect your Monday to be sure)' : ''}.
+          {' '}Open one to see its updates, links and files — and to comment.
+          {active && hidden > 0 && <> <button type="button" onClick={() => setAll(true)} className="font-semibold text-[#0808f8] hover:underline">{hidden} more for other brands →</button></>}
         </div>
       )}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -88,6 +94,7 @@ export default function MyRequests() {
                   <span className={`block text-sm truncate ${it.open ? 'font-medium' : 'text-gray-500'}`} style={it.open ? { color: NAVY } : undefined} title={it.name}>{it.title || it.name}</span>
                   <span className="flex items-center gap-2 text-[11px] text-gray-400 min-w-0 mt-0.5">
                     {div && <span className="font-semibold" style={{ color: div.color }}>{div.label}</span>}
+                    {it.brand?.label && <span className="inline-flex items-center gap-1 font-semibold text-gray-500"><span className="h-1.5 w-1.5 rounded-full" style={{ background: it.brand.color || '#c4c4c4' }} />{it.brand.label}</span>}
                     <ProductTag product={it.product} />
                     {it.campaign && <span className="truncate">{it.campaign}</span>}
                   </span>

@@ -11,15 +11,15 @@ router.get('/', async (req, res) => {
     const includeDeleted = req.query.include_deleted === 'true';
     const { rows } = await db.query(
       includeDeleted
-        ? 'SELECT id, email, name, role, brand_id, active, avatar_url, super_admin, must_change_password, created_at, deleted_at FROM users ORDER BY name'
-        : 'SELECT id, email, name, role, brand_id, active, avatar_url, super_admin, must_change_password, created_at FROM users WHERE deleted_at IS NULL ORDER BY name'
+        ? "SELECT id, email, name, role, brand_id, active, avatar_url, super_admin, must_change_password, created_at, deleted_at, to_jsonb(users)->'studio_brands' AS studio_brands FROM users ORDER BY name"
+        : "SELECT id, email, name, role, brand_id, active, avatar_url, super_admin, must_change_password, created_at, to_jsonb(users)->'studio_brands' AS studio_brands FROM users WHERE deleted_at IS NULL ORDER BY name"
     );
 
     // Attach brand access to each user
     const access = await db.query('SELECT user_id, brand_ids FROM user_brand_access');
     const accessMap = Object.fromEntries(access.rows.map(r => [r.user_id, r.brand_ids]));
 
-    res.json(rows.map(u => ({ ...u, brand_ids: accessMap[u.id] ?? ['particle'] })));
+    res.json(rows.map(u => ({ ...u, brand_ids: accessMap[u.id] ?? ['particle'], studio_brands: Array.isArray(u.studio_brands) ? u.studio_brands : [] })));
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
@@ -33,7 +33,7 @@ router.get('/invites', requireAdmin, async (req, res) => {
 });
 router.post('/invites', requireAdmin, async (req, res) => {
   try {
-    const out = await require('../lib/invites').create({ emails: req.body?.emails, role: req.body?.role || 'Creative', brandIds: req.body?.brand_ids, by: req.user, appUrl: appBase(req) });
+    const out = await require('../lib/invites').create({ emails: req.body?.emails, role: req.body?.role || 'Creative', brandIds: req.body?.brand_ids, studioBrands: req.body?.studio_brands, by: req.user, appUrl: appBase(req) });
     res.json({ invites: out });
   } catch (err) { inviteErr(res, err); }
 });
@@ -46,7 +46,7 @@ router.delete('/invites/:id', requireAdmin, async (req, res) => {
 
 // POST /api/users  (Admin only)
 router.post('/', requireAdmin, async (req, res) => {
-  const { email, name, role, brand_id, password, brand_ids, must_change_password, super_admin } = req.body;
+  const { email, name, role, brand_id, password, brand_ids, must_change_password, super_admin, studio_brands } = req.body;
   if (!email || !name || !role || !password) {
     return res.status(400).json({ error: 'email, name, role, password required' });
   }
@@ -67,7 +67,9 @@ router.post('/', requireAdmin, async (req, res) => {
       [user.id, bids]
     );
 
-    res.status(201).json({ ...user, brand_ids: bids });
+    // the studio brands their Growth pages start on (2 Dec 2026)
+    const sb = studio_brands !== undefined ? await require('../lib/userBrands').set(user.id, studio_brands) : [];
+    res.status(201).json({ ...user, brand_ids: bids, studio_brands: sb });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email already exists' });
     console.error('POST /users error:', err);
@@ -116,7 +118,7 @@ router.patch('/:id', async (req, res) => {
     updates.push(['password_hash', hash]);
   }
 
-  if (!updates.length && !req.body.brand_ids) {
+  if (!updates.length && !req.body.brand_ids && !(isAdmin && req.body.studio_brands !== undefined)) {
     return res.status(400).json({ error: 'No valid fields' });
   }
 
@@ -139,12 +141,15 @@ router.patch('/:id', async (req, res) => {
       );
     }
 
+    // the studio brands their Growth pages start on (2 Dec 2026) — admins only
+    if (isAdmin && req.body.studio_brands !== undefined) await require('../lib/userBrands').set(req.params.id, req.body.studio_brands);
+
     const { rows } = await db.query(
       'SELECT id, email, name, role, brand_id, active, super_admin, must_change_password FROM users WHERE id = $1',
       [req.params.id]
     );
     const access = await db.query('SELECT brand_ids FROM user_brand_access WHERE user_id = $1', [req.params.id]);
-    res.json({ ...rows[0], brand_ids: access.rows[0]?.brand_ids ?? ['particle'] });
+    res.json({ ...rows[0], brand_ids: access.rows[0]?.brand_ids ?? ['particle'], studio_brands: await require('../lib/userBrands').of(req.params.id) });
   } catch (err) {
     console.error('PATCH /users error:', err);
     res.status(500).json({ error: 'Server error' });

@@ -7,6 +7,7 @@ import { getGroups, createGroup, updateGroup, deleteGroup, getBrands } from '../
 import { apiGet, apiPost, apiPatch, apiDelete } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
 import clsx from 'clsx';
+import { StudioBrandPicker } from '../components/growth/BrandScope';
 
 const IS_DEV = import.meta.env.DEV;
 
@@ -84,6 +85,12 @@ function UsersTab() {
   async function handleToggleActive(id, currentlyActive) {
     setUsers(us => us.map(u => u.id === id ? { ...u, active: !currentlyActive } : u));
     if (!IS_DEV) await apiPatch(`/users/${id}`, { active: !currentlyActive }).catch(() => {});
+  }
+
+  // a growth manager's studio brands — their Growth pages start on these (2 Dec 2026)
+  async function handleStudioBrands(userId, next) {
+    setUsers(us => us.map(u => (u.id === userId ? { ...u, studio_brands: next } : u)));
+    if (!IS_DEV) await apiPatch(`/users/${userId}`, { studio_brands: next }).catch(() => {});
   }
 
   async function handleBrandToggle(userId, brandId) {
@@ -397,6 +404,11 @@ function UsersTab() {
                         {ROLES.map(r => <option key={r}>{r}</option>)}
                       </select>
                     </div>
+                    {u.role === 'Growth' && (
+                      <div className="mt-1.5 max-w-[260px]" title="Their brands — the Growth pages start on these">
+                        <StudioBrandPicker compact value={u.studio_brands || []} onChange={(next) => handleStudioBrands(u.id, next)} />
+                      </div>
+                    )}
                   </td>
                   {isSuperAdmin && (
                     <td>

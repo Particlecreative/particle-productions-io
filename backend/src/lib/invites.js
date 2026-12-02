@@ -30,6 +30,8 @@ function ensure() {
         opened_at TIMESTAMPTZ, accepted_at TIMESTAMPTZ, user_id TEXT, revoked_at TIMESTAMPTZ, bamboo_skipped_at TIMESTAMPTZ);
       CREATE INDEX IF NOT EXISTS idx_user_invites_email ON user_invites (lower(email));
       CREATE INDEX IF NOT EXISTS idx_user_invites_user ON user_invites (user_id);
+      ALTER TABLE user_invites ADD COLUMN IF NOT EXISTS studio_brands TEXT[];
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS studio_brands TEXT[];
     `).catch((e) => { ready = null; throw e; });
   }
   return ready;
@@ -53,12 +55,12 @@ function statusOf(i, now = Date.now()) {
   return i.opened_at ? 'opened' : 'sent';
 }
 
-async function newInvite({ email, role, brandIds, by }) {
+async function newInvite({ email, role, brandIds, studioBrands = null, by }) {
   const token = crypto.randomBytes(24).toString('base64url');
   const { rows } = await db.query(
-    `INSERT INTO user_invites (token_hash, token_sealed, email, role, brand_ids, invited_by, invited_by_name, expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, NOW() + make_interval(days => $8)) RETURNING *`,
-    [hashOf(token), seal(token), email, role, brandIds, by?.id ? String(by.id) : null, by?.name || null, TTL_DAYS]);
+    `INSERT INTO user_invites (token_hash, token_sealed, email, role, brand_ids, invited_by, invited_by_name, expires_at, studio_brands)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, NOW() + make_interval(days => $8), $9) RETURNING *`,
+    [hashOf(token), seal(token), email, role, brandIds, by?.id ? String(by.id) : null, by?.name || null, TTL_DAYS, studioBrands?.length ? studioBrands : null]);
   return { invite: rows[0], token };
 }
 
@@ -66,12 +68,13 @@ async function newInvite({ email, role, brandIds, by }) {
  * Invite e-mails → [{ email, status, url?, expires_at? }]. A pending invite is reused (same link); an e-mail that already
  * has an active CP user is reported, not invited.
  */
-async function create({ emails, role = 'Creative', brandIds = ['particle'], by, appUrl }) {
+async function create({ emails, role = 'Creative', brandIds = ['particle'], studioBrands = [], by, appUrl }) {
   await ensure();
   if (!ROLES.has(role)) throw bad('Pick a role for the people you invite');
   const list = [...new Set((Array.isArray(emails) ? emails : String(emails || '').split(/[\s,;]+/)).map(cleanEmail).filter(Boolean))].slice(0, 50);
   if (!list.length) throw bad('Add at least one e-mail');
   const bids = (Array.isArray(brandIds) && brandIds.length ? brandIds : ['particle']).map(String).slice(0, 10);
+  const sbs = require('./userBrands').clean(studioBrands);   // the studio brands their Growth pages start on (2 Dec 2026)
   const out = [];
   for (const email of list) {
     if (!EMAIL_RE.test(email)) { out.push({ email, status: 'invalid' }); continue; }
@@ -86,8 +89,11 @@ async function create({ emails, role = 'Creative', brandIds = ['particle'], by, 
       await db.query('UPDATE user_invites SET revoked_at = NOW() WHERE id = $1', [invite.id]);
       invite = null; token = null;
     }
-    if (!invite || !token) ({ invite, token } = await newInvite({ email, role, brandIds: bids, by }));
-    out.push({ id: invite.id, email, role: invite.role, status: statusOf(invite), url: linkFor(appUrl, token), expires_at: invite.expires_at });
+    if (invite && token) {                           // the same link — with the access chosen now
+      ({ rows: [invite] } = await db.query('UPDATE user_invites SET brand_ids = $2, studio_brands = $3 WHERE id = $1 RETURNING *', [invite.id, bids, sbs.length ? sbs : null]));
+    }
+    if (!invite || !token) ({ invite, token } = await newInvite({ email, role, brandIds: bids, studioBrands: sbs, by }));
+    out.push({ id: invite.id, email, role: invite.role, status: statusOf(invite), url: linkFor(appUrl, token), expires_at: invite.expires_at, studio_brands: invite.studio_brands || [] });
   }
   return out;
 }
@@ -150,6 +156,7 @@ async function accept(token, { name, password } = {}) {
       user = rows[0];
     }
     await q(`INSERT INTO user_brand_access (user_id, brand_ids) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET brand_ids = EXCLUDED.brand_ids`, [user.id, i.brand_ids || ['particle']]);
+    await q('UPDATE users SET studio_brands = $2 WHERE id = $1', [user.id, i.studio_brands?.length ? i.studio_brands : null]);
     await q('UPDATE user_invites SET user_id = $2 WHERE id = $1', [i.id, String(user.id)]);
     if (client) await q('COMMIT');
   } catch (e) {
@@ -158,7 +165,7 @@ async function accept(token, { name, password } = {}) {
     throw e;
   } finally { client?.release?.(); }
 
-  const payload = { id: user.id, email: user.email, name: user.name, role: user.role, brand_id: user.brand_id, super_admin: false, brand_ids: i.brand_ids || ['particle'], must_change_password: false };
+  const payload = { id: user.id, email: user.email, name: user.name, role: user.role, brand_id: user.brand_id, super_admin: false, brand_ids: i.brand_ids || ['particle'], must_change_password: false, studio_brands: i.studio_brands || [] };
   const signed = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '24h' });
   require('./activity').record(payload, { kind: 'joined', label: 'Joined CP from the invite' });
   await notifyInviter(i, `${user.name} joined CP 🎉 — next: connecting Monday and BambooHR`, { dedupe: `invite:joined:${user.id}`, link: `/activity?who=${user.id}`, meta: { user_id: user.id, step: 'joined' } });
@@ -269,6 +276,7 @@ async function list({ appUrl } = {}) {
     if (pending && r.token_sealed) { try { url = linkFor(appUrl, unseal(r.token_sealed)); } catch { url = null; } }
     return {
       id: r.id, email: r.email, role: r.role, status, url, invited_by: r.invited_by_name, created_at: r.created_at, expires_at: r.expires_at,
+      brand_ids: r.brand_ids || ['particle'], studio_brands: r.studio_brands || [],
       opened_at: r.opened_at, joined_at: r.accepted_at, user_id: r.user_id, name: r.user_name || nameGuess(r.email),
       monday: r.user_id ? mon.has(String(r.user_id)) : false, bamboo: r.user_id ? bam.has(String(r.user_id)) : false,
       bamboo_skipped: !!r.bamboo_skipped_at, last_seen: seen.get(String(r.user_id))?.at || null, actions: seen.get(String(r.user_id))?.n || 0,
@@ -288,7 +296,7 @@ async function renew(id, { by, appUrl } = {}) {
   const { rows } = await db.query('SELECT * FROM user_invites WHERE id = $1 AND accepted_at IS NULL', [Number(id)]);
   if (!rows[0]) throw bad('That invite is already used', 404);
   await db.query('UPDATE user_invites SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL', [rows[0].id]);
-  const { invite, token } = await newInvite({ email: rows[0].email, role: rows[0].role, brandIds: rows[0].brand_ids, by });
+  const { invite, token } = await newInvite({ email: rows[0].email, role: rows[0].role, brandIds: rows[0].brand_ids, studioBrands: rows[0].studio_brands || null, by });
   return { id: invite.id, email: invite.email, role: invite.role, status: 'sent', url: linkFor(appUrl, token), expires_at: invite.expires_at };
 }
 

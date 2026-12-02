@@ -17,6 +17,8 @@ test('Growth gate: the Growth Studio is open', () => {
     ['PUT', `/api/medium/briefs/${ID}`], ['POST', `/api/medium/briefs/${ID}/approve`], ['POST', `/api/medium/briefs/${ID}/submit`],
     ['GET', '/api/me/monday'], ['POST', '/api/me/monday/token'], ['GET', '/api/me/monday/connect'], ['DELETE', '/api/me/monday'], ['POST', '/api/me/activity'],
     ['GET', '/api/growth/afterlife-pass'], ['GET', '/api/studio/my-requests'], ['GET', '/api/medium/market'], ['GET', '/api/medium/config'], ['GET', '/api/medium/corpus'],
+    // 2 Dec 2026: the conversation on their own requests (routes/studio.js checks the ticket is theirs)
+    ['POST', '/api/studio/items/123/updates'], ['POST', '/api/studio/items/123/updates/456/like'], ['PUT', '/api/studio/items/123/updates/456'],
   ];
   for (const [m, p] of ok) assert.ok(growthMay(m, p), `${m} ${p} should be allowed`);
 });
@@ -28,7 +30,7 @@ test('Growth gate: money, admin, moving work and Medium settings are closed', ()
     ['PATCH', '/api/productions/PRD26-20'], ['POST', '/api/productions'], ['GET', '/api/productions/PRD26-20/history'], ['GET', '/api/tracker'],
     ['PATCH', '/api/studio/items/123'], ['POST', '/api/studio/items/123/archive'], ['PUT', '/api/studio/autoplan'], ['POST', '/api/studio/fit'], ['PUT', '/api/studio/campaign-groups'],
     ['POST', '/api/studio/ticket-link'], ['GET', '/api/studio/connections'],
-    ['POST', '/api/studio/items/123/updates'], ['POST', '/api/studio/items/123/updates/456/like'], ['PUT', '/api/studio/items/123/updates/456'],
+    ['DELETE', '/api/studio/items/123/updates/456'], ['PATCH', '/api/studio/items/123/link'], ['PATCH', '/api/studio/items/123'],
     ['PUT', '/api/medium/config'], ['POST', '/api/medium/buyer-signal'], ['POST', '/api/medium/market/refresh'], ['POST', '/api/medium/corpus/ingest'], ['PUT', '/api/medium/surveys/key'], ['POST', '/api/medium/autopilot/run'],
     ['POST', '/api/medium/campaigns/backfill'], ['POST', '/api/medium/mass/produce'], ['GET', '/api/activity'], ['POST', '/api/library/items'],
   ];
@@ -61,4 +63,11 @@ test('Ads Library pass: the AfterLife contract (payload + HMAC with the derived 
 test('Brief signature: their name on it, and who sent it when CP’s account created it', () => {
   assert.equal(briefSignature({ approver: 'Dana Levi', author: 'Dana Levi', asUser: true }), 'Brief by Medium for Dana Levi · approved by Dana Levi');
   assert.equal(briefSignature({ approver: 'Tomer', author: 'Medium autopilot', asUser: false }), 'Brief written by Medium · approved by Tomer · sent from CP by Tomer');
+});
+
+test('Growth managers: their studio brands are cleaned to the Studio’s labels', () => {
+  const { clean } = require('../src/lib/userBrands');
+  assert.deepEqual(clean(['blurr', 'Biomella', 'LEVITAS', 'Clearstep', 'nope', 'blurr']), ['Clearstep', 'Levitas', 'Biomella', 'Blurr']);
+  assert.deepEqual(clean(null), []);
+  assert.deepEqual(clean(['  particle ']), ['Particle']);
 });

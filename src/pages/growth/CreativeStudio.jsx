@@ -1,7 +1,7 @@
 // Creative Studio (Growth team, 17 Nov 2026): Overview (the studio right now + their briefs), Workload (view only),
 // By product (24 Nov: every product week by week, video / design, Meta or not) and My requests (the tickets they asked for, from their own Monday user). Briefs Creator, New ticket, Campaign Tracker,
 // Ads Library, TV Productions and TV Library are their own entries in the left panel.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LayoutDashboard, GanttChart, Inbox, ArrowRight, Loader2, Boxes } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -15,6 +15,7 @@ import WorkStats from '../../components/studio/WorkStats';
 import ProductWeeks from '../../components/studio/ProductWeeks';
 import GrowthShell, { useMondayStatus } from '../../components/growth/GrowthShell';
 import MyRequests from '../../components/growth/MyRequests';
+import { useGrowthScope, BrandDots } from '../../components/growth/BrandScope';
 import { SKIP_KEY } from './Welcome';
 
 const TABS = [['overview', 'Overview', LayoutDashboard], ['workload', 'Workload', GanttChart], ['products', 'By product', Boxes], ['requests', 'My requests', Inbox]];
@@ -40,10 +41,14 @@ export default function CreativeStudio() {
   }, [monday, isGrowth, nav]);
   useEffect(() => { const l = TABS.find(([k]) => k === tab)?.[1]; if (l) meApi.pageView(`Creative Studio · ${l}`); }, [tab]);
 
-  if (brandId && brandId !== 'particle') return <div className="p-10 text-center text-sm text-gray-500">The Creative Studio works on Particle — switch to the Particle brand.</div>;
+  // The studio is one place for every brand (its tickets carry the Brands column), so it works whichever CP brand is
+  // picked — growth managers for Biomella / Blurr switch brands for TV Productions (2 Dec 2026).
+  void brandId;
+  const myBrands = Array.isArray(user?.studio_brands) ? user.studio_brands : [];
 
   return (
-    <GrowthShell eyebrow="Creative Studio" title={user?.name ? `Hi ${first(user.name)}` : 'Creative Studio'}>
+    <GrowthShell eyebrow={myBrands.length ? 'Creative Studio · Growth manager' : 'Creative Studio'} title={user?.name ? `Hi ${first(user.name)}` : 'Creative Studio'}
+      sub={myBrands.length ? <BrandDots brands={myBrands} /> : null}>
       <nav className="grid grid-cols-2 sm:flex gap-1 p-1 mb-4 rounded-2xl bg-white border border-gray-200 w-full sm:w-fit" role="tablist" aria-label="Creative Studio">
         {TABS.map(([k, label, Icon]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
@@ -54,16 +59,28 @@ export default function CreativeStudio() {
         ))}
       </nav>
       {tab === 'overview' && <Overview setTab={setTab} monday={monday} />}
-      {tab === 'workload' && <Workload f={WORKLOAD_F} />}
-      {tab === 'products' && <ProductWeeks />}
+      {tab === 'workload' && <ScopedWorkload />}
+      {tab === 'products' && <ScopedProductWeeks />}
       {tab === 'requests' && <MyRequests />}
     </GrowthShell>
   );
 }
 
+/** The Workload and By product, starting on their brands (the switch in the header — BrandScope). */
+function ScopedWorkload() {
+  const { active } = useGrowthScope();
+  const f = useMemo(() => ({ ...WORKLOAD_F, brands: active || [] }), [active]);
+  return <Workload f={f} />;
+}
+function ScopedProductWeeks() {
+  const { active } = useGrowthScope();
+  return <ProductWeeks brands={active} />;
+}
+
 /** The studio right now (stats), their briefs, and where to start. */
 function Overview({ setTab, monday }) {
   const nav = useNavigate();
+  const { inScope, active } = useGrowthScope();
   const [data, setData] = useState(null);
   const [briefs, setBriefs] = useState(null);
   useEffect(() => {
@@ -90,8 +107,8 @@ function Overview({ setTab, monday }) {
       </div>
 
       <section>
-        <div className="flex items-baseline gap-2 mb-2"><H2>The studio right now</H2><button type="button" onClick={() => setTab('workload')} className="text-xs font-semibold text-[#0808f8] hover:underline">Workload →</button></div>
-        {data ? <WorkStats items={data.items || []} /> : <div className="py-10 text-center text-gray-400"><Loader2 className="inline animate-spin" /></div>}
+        <div className="flex items-baseline gap-2 mb-2"><H2>{active ? 'Your brands right now' : 'The studio right now'}</H2><button type="button" onClick={() => setTab('workload')} className="text-xs font-semibold text-[#0808f8] hover:underline">Workload →</button></div>
+        {data ? <WorkStats items={(data.items || []).filter(inScope)} /> : <div className="py-10 text-center text-gray-400"><Loader2 className="inline animate-spin" /></div>}
       </section>
 
       <section>

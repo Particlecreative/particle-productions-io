@@ -30,8 +30,9 @@ export const inviteApi = {
     return devList();
   },
   /** Admin: invite e-mails → their personal links. */
-  create: async (emails, role = 'Creative') => {
-    if (LIVE) return (await apiPost('/users/invites', { emails, role })).invites;
+  /** extra: { brand_ids, studio_brands } — a growth manager's brands (2 Dec 2026) */
+  create: async (emails, role = 'Creative', extra = {}) => {
+    if (LIVE) return (await apiPost('/users/invites', { emails, role, ...extra })).invites;
     const all = devList();
     const out = [];
     for (const raw of emails) {
