@@ -92,6 +92,7 @@ app.use('/api/scripts',        require('./routes/scripts'));
 app.use('/api/scripts-home',   require('./routes/scriptsHome'));   // Scripts day to day: cards, on set, hand-off, results (1 Dec 2026)
 app.use('/api/script-comments', require('./routes/scriptsComments')); // mentions, assign, suggestions, triage inbox (share-link edits need no sign-in)
 app.use('/api/scripts-create', require('./routes/scriptsCreate'));   // the one-box script start: import / write / new version (verifyJWT inside)
+app.use('/api/script-share',   require('./routes/scriptsShare'));   // share links: roles, expiry, passwords, seen by, client approval
 app.use('/api/admin',          require('./routes/admin'));
 app.use('/api/casting-auto',   require('./routes/castingAutomation'));
 app.use('/api/drive',          require('./routes/drive'));
