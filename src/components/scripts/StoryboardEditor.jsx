@@ -12,7 +12,7 @@ import {
   Columns3, Table2, Layout, Volume2, ChevronLeft, ChevronRight as ChevronRightIcon,
   Loader2, RefreshCw, ExternalLink, Film, Maximize2, ArrowLeft, MoreHorizontal,
   Image as ImageIcon, Wand2, CheckCircle, Clock, Settings, VolumeX, Package,
-  Scissors, Palette,
+  Scissors, Palette, Clapperboard, Timer, ShieldCheck, GitCompare, SlidersHorizontal, Headphones, Wrench, Keyboard,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBrand } from '../../context/BrandContext';
@@ -31,25 +31,15 @@ import { importBody } from '../../lib/scriptImportInput';
 import { StoryboardGrid, ScenePresenter, ImageLightbox, sceneImageItems, itemIndex } from './ScriptViews';
 import { tidySceneHtml } from '../../lib/sceneText';
 import EnginePicker from '../swipe/EnginePicker';
+import ShootMode from './ShootMode';
+import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } from './ScriptTools';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 function jwt() { return localStorage.getItem('cp_auth_token'); }
 
-// Higgsfield's picture engines for storyboard frames (Tomer, 1 Dec 2026: "maybe other engine?") — the same live
-// catalog and picker as Swipe, through the Scripts API
-const authGet = async (path, opts = {}) => {
-  const r = await fetch(`${API}/api/scripts${path}`, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${jwt()}` } });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
-  return d;
-};
-const scriptEngineApi = {
-  engines: () => authGet('/image-engines'),
-  quote: (model, params = {}) => authGet(`/image-engines/quote?model=${encodeURIComponent(model)}&params=${encodeURIComponent(JSON.stringify(params))}`),
-  refreshEngines: () => authGet('/image-engines/refresh', { method: 'POST' }),
-};
-const ENGINE_KEY = 'scripts_image_engine';
+// the picture engines (Higgsfield's live catalog) — shared with Shoot Mode
+import { scriptEngineApi, ENGINE_KEY } from '../../lib/scriptEngines';
 
 // ── VO duration estimate (word count at 130 WPM) ─────────────────────────────
 const VO_WPM = 130;
@@ -219,7 +209,7 @@ function stripHtml(html) {
 // ── Floating formatting toolbar ───────────────────────────────────────────────
 const FORMAT_COLORS = ['#1f2937', '#dc2626', '#2563eb', '#16a34a', '#9333ea', '#d97706'];
 
-function FormatToolbar({ style, onDismiss }) {
+function FormatToolbar({ style, onDismiss, onAI }) {
   const fmt = (cmd, val) => { document.execCommand(cmd, false, val); };
   return (
     <div
@@ -272,6 +262,15 @@ function FormatToolbar({ style, onDismiss }) {
       >
         <VolumeX size={13} />
       </button>
+      {onAI && (
+        <>
+          <div className="w-px h-4 bg-white/20 mx-0.5" />
+          <Sparkles size={12} className="text-violet-300 mx-0.5" aria-hidden />
+          {[['shorter', 'Shorter'], ['punchier', 'Punchier'], ['alternatives', '3 options'], ['fix', 'Fix'], ['hebrew', 'עב']].map(([k, l]) => (
+            <button key={k} onClick={() => onAI(k, l)} className="h-7 px-2 rounded-lg text-white/90 hover:bg-white/20 text-[11px] font-semibold transition-colors" title={k === 'hebrew' ? 'Translate to Hebrew' : `${l} (AI)`}>{l}</button>
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -314,7 +313,7 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
 
 
   return (
-    <tr ref={setNodeRef} style={style} className={`border-b border-gray-100 group align-top ${scene.highlight_color ? '' : 'hover:bg-gray-50/50'}`}>
+    <tr ref={setNodeRef} style={style} data-scene-id={scene.id} className={`border-b border-gray-100 group align-top ${scene.highlight_color ? '' : 'hover:bg-gray-50/50'}`}>
       {/* Drag handle */}
       <td className="w-6 px-1 pt-3">
         {!readOnly && (
@@ -822,6 +821,91 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       return updated;
     });
   }, [debounceSave]);
+
+  // ── editor tools (Tomer, 2 Dec 2026: "do all") ──
+  const [fitOpen, setFitOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [compareV, setCompareV] = useState(null);
+  const [aiSel, setAiSel] = useState(null);          // the AI menu on a selection: { label, loading, options, range, el, top, left }
+  const [showTools, setShowTools] = useState(false);
+  const [showViewOpts, setShowViewOpts] = useState(false);
+  const runSelectionAI = async (action, label) => {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.toString().trim()) return;
+    const range = sel.getRangeAt(0).cloneRange();
+    let el = range.startContainer;
+    while (el && !(el.nodeType === 1 && el.isContentEditable && el.getAttribute('contenteditable') === 'true')) el = el.parentNode;
+    const rect = range.getBoundingClientRect();
+    const text = sel.toString().trim();
+    setAiSel({ label: `${label} — “${text.length > 40 ? `${text.slice(0, 40)}…` : text}”`, loading: true, options: [], range, el, top: rect.bottom + 10, left: Math.max(8, rect.left) });
+    try {
+      const r = await fetch(`${API}/api/scripts/${scriptId}/ai/rewrite`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` }, body: JSON.stringify({ text, action, context: el?.innerText?.slice(0, 1500) || '' }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'The AI edit failed');
+      setAiSel(st => (st ? { ...st, loading: false, options: d.options || [] } : st));
+    } catch (e) { toast.error(e.message); setAiSel(null); }
+  };
+  const applySelectionAI = (text) => {
+    const { range, el } = aiSel || {};
+    setAiSel(null);
+    if (!range) return;
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand('insertText', false, text);
+    el?.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  };
+  /** New HTML for some scenes' VO (fit to length). */
+  const applySceneVO = (updates) => {
+    setScript(prev => {
+      const byId = new Map(updates.map(u => [u.scene_id, u.html]));
+      const updated = { ...prev, scenes: prev.scenes.map(sc => (byId.has(sc.id) ? { ...sc, what_we_hear: byId.get(sc.id) } : sc)) };
+      debounceSave(updated);
+      return updated;
+    });
+    toast.success(`Updated ${updates.length} scene${updates.length === 1 ? '' : 's'}`);
+  };
+  /** A script-check fix: replace the quoted words in that field (only when they appear as plain text). */
+  const applyCheckFix = (it) => {
+    const sc = (script.scenes || []).find(x => x.id === it.scene_id);
+    const html = String(sc?.[it.field] || '');
+    const q = it.quote.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const at = html.indexOf(q) >= 0 ? q : html.indexOf(it.quote) >= 0 ? it.quote : null;
+    if (!sc || !at) return false;
+    updateScene(sc.id, it.field, html.replace(at, it.fix.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')));
+    return true;
+  };
+  /** Keyboard flow in the table: ⌘↵ new scene after this one · ⌘⇧↑/↓ move this scene. */
+  const moveSceneBy = (sceneId, dir) => {
+    setScript(prev => {
+      const list = [...(prev.scenes || [])]; const i = list.findIndex(x => x.id === sceneId); const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return prev;
+      const updated = { ...prev, scenes: arrayMove(list, i, j).map((x, k) => ({ ...x, order: k })) };
+      debounceSave(updated);
+      return updated;
+    });
+  };
+  const addSceneAfter = (sceneId) => {
+    setScript(prev => {
+      const list = [...(prev.scenes || [])]; const i = list.findIndex(x => x.id === sceneId);
+      const fresh = { id: crypto.randomUUID(), order: i + 1, location: '', what_we_see: '', what_we_hear: '', duration: '', collapsed: false, images: [] };
+      list.splice(i + 1, 0, fresh);
+      const updated = { ...prev, scenes: list.map((x, k) => ({ ...x, order: k })) };
+      debounceSave(updated);
+      return updated;
+    });
+  };
+  useEffect(() => {
+    if (readOnly) return undefined;
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const row = e.target?.closest?.('tr[data-scene-id]');
+      if (!row) return;
+      const id = row.getAttribute('data-scene-id');
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addSceneAfter(id); }
+      else if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveSceneBy(id, e.key === 'ArrowUp' ? -1 : 1); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addScene = () => {
     const newScene = {
@@ -1895,54 +1979,49 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         {/* ── Toolbar — single clean row ── */}
         <div className="flex items-center gap-1.5 flex-wrap scripts-no-print">
           {/* Views */}
-          <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
-            {[{ id: 'table', icon: Table2, label: 'Table' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Storyboard' }].map(v => (
-              <button key={v.id} onClick={() => { setActiveView(v.id); localStorage.setItem(`script_view_${scriptId}`, v.id); }}
-                className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${activeView === v.id ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'}`}>
-                <v.icon size={12} /> {v.label}
+          <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-1" role="tablist" aria-label="Script views">
+            {[{ id: 'table', icon: Table2, label: 'Script' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Storyboard' }, { id: 'shoot', icon: Clapperboard, label: 'Shoot Mode' }].map(v => (
+              <button key={v.id} role="tab" aria-selected={activeView === v.id} onClick={() => { setActiveView(v.id); localStorage.setItem(`script_view_${scriptId}`, v.id); }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${activeView === v.id ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-800'}`}>
+                <v.icon size={13} /> {v.label}
               </button>
             ))}
           </div>
 
-          {/* Column picker (table only) */}
-          {activeView === 'table' && !readOnly && (
+          {/* View options (table): row size, columns, keyboard */}
+          {activeView === 'table' && (
             <div className="relative">
-              <button onClick={() => setShowColMenu(p => !p)}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-gray-500 hover:bg-gray-100 border border-gray-200 transition-colors">
-                <Columns3 size={12} /> Columns
+              <button onClick={() => setShowViewOpts(p => !p)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-gray-600 hover:bg-gray-100 border border-gray-200 transition-colors" aria-expanded={showViewOpts}>
+                <SlidersHorizontal size={13} /> View
               </button>
-              {showColMenu && (
-                <div className="absolute top-full mt-1 left-0 bg-white border border-gray-200 rounded-xl shadow-lg p-3 z-20 min-w-[180px]">
-                  <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-2">Show / Hide Columns</p>
-                  {Object.keys(visibleCols).map(col => (
-                    <label key={col} className="flex items-center gap-2 py-1 text-xs text-gray-700 cursor-pointer hover:text-gray-900">
-                      <input type="checkbox" checked={visibleCols[col]} onChange={e => {
-                        const next = { ...visibleCols, [col]: e.target.checked };
-                        setVisibleCols(next);
-                        localStorage.setItem(`script_cols_${scriptId}`, JSON.stringify(next));
-                      }} className="accent-indigo-600" />
-                      {col.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
-                    </label>
-                  ))}
+              {showViewOpts && (
+                <div className="absolute top-full mt-1.5 left-0 bg-white border border-gray-200 rounded-2xl shadow-xl p-3 z-30 w-60" onMouseLeave={() => setShowViewOpts(false)}>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Rows</p>
+                  <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5 mb-3">
+                    {[{ key: 'compact', label: 'Compact' }, { key: 'default', label: 'Normal' }, { key: 'spacious', label: 'Roomy' }].map(d => (
+                      <button key={d.key} onClick={() => { setRowDensity(d.key); localStorage.setItem(`script_density_${scriptId}`, d.key); }}
+                        className={`flex-1 text-[11px] font-semibold py-1 rounded-md ${rowDensity === d.key ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{d.label}</button>
+                    ))}
+                  </div>
+                  {!readOnly && (
+                    <>
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1">Columns</p>
+                      {Object.keys(visibleCols).map(col => (
+                        <label key={col} className="flex items-center gap-2 py-1 text-xs text-gray-700 cursor-pointer hover:text-gray-900">
+                          <input type="checkbox" checked={visibleCols[col]} onChange={e => {
+                            const next = { ...visibleCols, [col]: e.target.checked };
+                            setVisibleCols(next);
+                            localStorage.setItem(`script_cols_${scriptId}`, JSON.stringify(next));
+                          }} className="accent-indigo-600" />
+                          {col.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                        </label>
+                      ))}
+                      <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-3 mb-1 flex items-center gap-1"><Keyboard size={11} /> Keyboard</p>
+                      <p className="text-[11px] text-gray-500 leading-relaxed">⌘↵ new scene below · ⌘⇧↑ / ⌘⇧↓ move the scene · select words for B / I / AI</p>
+                    </>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Row density toggle */}
-          {activeView === 'table' && (
-            <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
-              {[
-                { key: 'compact', label: 'S', title: 'Compact rows' },
-                { key: 'default', label: 'M', title: 'Default rows' },
-                { key: 'spacious', label: 'L', title: 'Spacious rows + large images' },
-              ].map(d => (
-                <button key={d.key} title={d.title}
-                  onClick={() => { setRowDensity(d.key); localStorage.setItem(`script_density_${scriptId}`, d.key); }}
-                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded transition-colors ${rowDensity === d.key ? 'bg-white shadow-sm text-gray-800' : 'text-gray-400 hover:text-gray-600'}`}>
-                  {d.label}
-                </button>
-              ))}
             </div>
           )}
 
@@ -1966,8 +2045,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           ) : (
             <button onClick={handlePlayFullVO} disabled={downloadingFullVO}
               className="flex items-center gap-1 text-[10px] px-2 py-1 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 font-medium">
-              {downloadingFullVO ? <Loader2 size={10} className="animate-spin" /> : <Play size={10} />}
-              {downloadingFullVO ? 'Gen...' : 'Play All'}
+              {downloadingFullVO ? <Loader2 size={10} className="animate-spin" /> : <Headphones size={11} />}
+              {downloadingFullVO ? 'Making VO…' : 'Listen'}
             </button>
           )}
 
@@ -1976,38 +2055,43 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           {/* Actions */}
           {!readOnly && (
             <>
-              <button onClick={() => setShowBlocks(true)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-gray-600 hover:bg-gray-100 border border-gray-200 transition-colors">
-                <Package size={11} /> Blocks
-              </button>
-              <button onClick={() => setShowVideoMatch(true)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-gray-600 hover:bg-gray-100 border border-gray-200 transition-colors"
-                title="Match video frames to script scenes">
-                <Film size={11} /> Video
-              </button>
-              <button onClick={() => { setShowAIChat(true); setAiChatSelectedText(''); setAiChatSceneId(null); }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-600 text-white hover:bg-purple-700 transition-colors">
-                <Sparkles size={11} /> AI
-              </button>
-              {scenes.some(s => !s.images || s.images.length === 0) && (
-                <button onClick={() => handleGenerateAll()} disabled={generatingAll}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-50 transition-colors">
-                  {generatingAll
-                    ? <><Loader2 size={11} className="animate-spin" /> {generateAllProgress.current}/{generateAllProgress.total}</>
-                    : <><ImageIcon size={11} /> Images ({scenes.filter(s => !s.images || s.images.length === 0).length})</>
-                  }
+              <div className="relative">
+                <button onClick={() => setShowTools(p => !p)} aria-expanded={showTools} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-gray-700 hover:bg-gray-100 border border-gray-200 transition-colors">
+                  <Wrench size={13} /> Tools <ChevronDown size={11} className="opacity-60" />
                 </button>
-              )}
-              <button onClick={() => { setShowComments(true); loadComments(); }}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs border transition-colors ${openCommentCount > 0 ? 'border-amber-300 bg-amber-50 text-amber-700 font-semibold' : 'border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
-                <MessageSquare size={11} /> {openCommentCount > 0 ? openCommentCount : ''}
+                {showTools && (
+                  <div className="absolute right-0 top-full mt-1.5 bg-white border border-gray-200 rounded-2xl shadow-xl py-1.5 z-30 w-64" onMouseLeave={() => setShowTools(false)}>
+                    {[
+                      { icon: Timer, label: 'Fit to length', sub: `Tighten the VO to ${targetSeconds}s`, on: () => setFitOpen(true) },
+                      { icon: ShieldCheck, label: 'Check the script', sub: 'Spelling, brand names, risky claims', on: () => setCheckOpen(true) },
+                      { icon: ImageIcon, label: `Generate images${scenes.some(s => !s.images || s.images.length === 0) ? ` (${scenes.filter(s => !s.images || s.images.length === 0).length} missing)` : ''}`, sub: generatingAll ? `Working ${generateAllProgress.current}/${generateAllProgress.total}` : 'One frame per scene', on: () => handleGenerateAll(), disabled: generatingAll },
+                      { icon: Package, label: 'Blocks', sub: 'Reusable scenes and lines', on: () => setShowBlocks(true) },
+                      { icon: Film, label: 'Match a video', sub: 'Pull frames from an edit into scenes', on: () => setShowVideoMatch(true) },
+                    ].map(t => (
+                      <button key={t.label} disabled={t.disabled} onClick={() => { setShowTools(false); t.on(); }} className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-gray-50 disabled:opacity-50">
+                        <t.icon size={15} className="text-indigo-600 mt-0.5 flex-none" />
+                        <span><span className="block text-xs font-semibold text-gray-800">{t.label}</span><span className="block text-[11px] text-gray-500">{t.sub}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button onClick={() => { setShowAIChat(true); setAiChatSelectedText(''); setAiChatSceneId(null); }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 text-white hover:bg-violet-700 transition-colors">
+                <Sparkles size={12} /> AI
               </button>
-              <button onClick={() => setShowShare(true)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors">
-                <Share2 size={11} />
+              <button onClick={() => { setShowComments(true); loadComments(); }}
+                title="Comments" className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs border transition-colors ${openCommentCount > 0 ? 'border-amber-300 bg-amber-50 text-amber-700 font-semibold' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                <MessageSquare size={13} /> {openCommentCount > 0 ? openCommentCount : ''}
+              </button>
+              <button onClick={() => setShowShare(true)} title="Share" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors">
+                <Share2 size={13} /> Share
               </button>
             </>
           )}
-          <button onClick={() => { setPresentIdx(0); setPresentMode(true); }} disabled={!scenes.length} title="Play the storyboard full screen"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-900 text-white hover:bg-black transition-colors disabled:opacity-40">
-            <Play size={11} className="fill-current" /> Play
+          <button onClick={() => { setPresentIdx(0); setPresentMode(true); }} disabled={!scenes.length} title="Present the storyboard full screen"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gray-900 text-white hover:bg-black transition-colors disabled:opacity-40">
+            <Maximize2 size={12} /> Present
           </button>
           {/* ⋯ More menu */}
           {!readOnly && (
@@ -2328,6 +2412,16 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         )}
 
         {/* Storyboard View — big frames, clean text, Play from any scene (ScriptViews.jsx) */}
+        {activeView === 'shoot' && (
+          <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user} photos={() => {
+            // the cast and product photos picked in the image wizard (this browser), so frames keep the real faces and product
+            let cast = []; let product = [];
+            try { cast = JSON.parse(localStorage.getItem(`script_char_photos_${scriptId}`) || '[]'); } catch { /* none */ }
+            try { product = JSON.parse(localStorage.getItem(`script_product_photos_${scriptId}`) || '[]'); } catch { /* none */ }
+            return { cast_photos: cast.filter(p => p?.base64).map(p => ({ name: p.name, base64: p.base64, mimeType: p.mimeType })), product_photos: product.filter(p => p?.base64).map(p => ({ base64: p.base64, mimeType: p.mimeType })) };
+          }} />
+        )}
+
         {activeView === 'storyboard' && (
           <StoryboardGrid
             className="p-4 md:p-6"
@@ -2496,9 +2590,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
               <div key={v.id} className={`border rounded-xl p-3 ${i === 0 ? 'border-indigo-200 bg-indigo-50' : 'border-gray-100'}`}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-600">v{v.version_number}{i === 0 ? ' (latest)' : ''}</span>
-                  {i !== 0 && (
-                    <button onClick={() => handleRestoreVersion(v.id)} className="text-xs text-indigo-600 hover:underline">Restore</button>
-                  )}
+                  <span className="flex items-center gap-2">
+                    <button onClick={() => setCompareV(v)} className="text-xs text-gray-600 hover:text-indigo-600 flex items-center gap-1"><GitCompare size={11} /> Compare</button>
+                    {i !== 0 && <button onClick={() => handleRestoreVersion(v.id)} className="text-xs text-indigo-600 hover:underline">Restore</button>}
+                  </span>
                 </div>
                 {v.change_summary && <p className="text-xs text-gray-500 mt-0.5">{v.change_summary}</p>}
                 <p className="text-[10px] text-gray-400 mt-1">{v.changed_by_name} · {new Date(v.created_at).toLocaleDateString()}</p>
@@ -2681,8 +2776,13 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       )}
 
       {/* ── Format Toolbar (global, shown on text selection) ── */}
+      {fitOpen && <FitLengthModal scriptId={scriptId} target={targetSeconds} current={totalVoSeconds} onApply={applySceneVO} onClose={() => setFitOpen(false)} />}
+      {checkOpen && <CheckScriptModal scriptId={scriptId} onFix={applyCheckFix} onClose={() => setCheckOpen(false)} />}
+      {compareV && <VersionCompare scriptId={scriptId} version={compareV} scenes={scenes} onRestore={(id) => { setCompareV(null); handleRestoreVersion(id); }} onClose={() => setCompareV(null)} />}
+      <SelectionAIPopover state={aiSel} onPick={applySelectionAI} onClose={() => setAiSel(null)} />
+
       {!readOnly && formatToolbar && (
-        <FormatToolbar style={{ position: 'fixed', top: formatToolbar.top, left: formatToolbar.left }} />
+        <FormatToolbar style={{ position: 'fixed', top: formatToolbar.top, left: formatToolbar.left }} onAI={runSelectionAI} />
       )}
 
       {/* ── Voice Picker Modal ── */}
