@@ -89,6 +89,7 @@ app.use('/api/call-sheets',    require('./routes/callSheets'));
 app.use('/api/cc-purchases',   require('./routes/ccPurchases'));
 app.use('/api/weekly-reports', require('./routes/weeklyReports'));
 app.use('/api/scripts',        require('./routes/scripts'));
+app.use('/api/scripts-create', require('./routes/scriptsCreate'));   // the one-box script start: import / write / new version (verifyJWT inside)
 app.use('/api/admin',          require('./routes/admin'));
 app.use('/api/casting-auto',   require('./routes/castingAutomation'));
 app.use('/api/drive',          require('./routes/drive'));
