@@ -1,594 +1,269 @@
-import { useState, useEffect, useRef } from 'react';
-import { X, FileText, Sparkles, Upload, Loader2, ArrowLeft, Link, Package } from 'lucide-react';
+// New script (rebuilt 2 Dec 2026 — Tomer: "do all"). One box instead of name → method → content: describe it, paste
+// it, or drop a file. A file, a Google Docs / Slides link or pasted script text is imported; a short brief or a
+// Monday ticket link is written by Claude as 2–3 options; "New version of a script" starts from a winner. Every way
+// ends in an editable preview (name, production, scenes), then POST /api/scripts — Shoot Mode starts on the server.
+import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import ProductionPicker from '../ui/ProductionPicker';
-import ImportLinkOrText from './ImportLinkOrText';
-import { importBody } from '../../lib/scriptImportInput';
+import { X, ArrowLeft, CheckCircle2, ArrowRight, Clapperboard } from 'lucide-react';
+import StartBox from './create/StartBox';
+import BriefChoices from './create/BriefChoices';
+import OptionsPicker from './create/OptionsPicker';
+import VersionPicker from './create/VersionPicker';
+import ScenePreview, { CreateBar } from './create/ScenePreview';
+import Working from './create/Working';
+import { runJob, fileToBase64, readMondayBrief, listProductions, createScript, attachSource } from './create/api';
+import { detectInput, titleFromFileName, titleFromText, guessProduct, guessLength, guessProduction, toDraft, fromDraft, totalSeconds, LENGTHS } from './create/logic';
 
-const API = import.meta.env.VITE_API_URL || '';
-function jwt() { return localStorage.getItem('cp_auth_token'); }
-// Imported scene text is HTML (lines joined with <br>) — the one-line preview shows it as plain text
-function plainText(html) {
-  return (html || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-}
-
-const TONES = ['Cinematic', 'Energetic', 'Emotional', 'Humorous', 'Dramatic', 'Corporate', 'Minimalist'];
-const DURATIONS = ['15s', '30s', '45s', '60s', '90s', '2min'];
-const SCENE_COUNTS = ['3', '4', '5', '6', '8', '10'];
-
-const STATUS_MSGS = [
-  'Reading your brief...',
-  'Crafting scenes...',
-  'Building the storyboard...',
-  'Adding visual details...',
-  'Polishing the script...',
-];
+const HEAD = {
+  start: ['New script', 'Describe it, paste it, or drop a file'],
+  brief: ['Write from a brief', 'A few choices, then Claude writes 3 options'],
+  options: ['Pick an option', 'You can change every scene next'],
+  version: ['New version of a script', 'Start from one that worked'],
+  preview: ['Check the scenes', 'Edit anything, then create the script'],
+};
+const WIDE = new Set(['options', 'preview']);
+const nearestLength = (n) => (n ? LENGTHS.reduce((b, l) => (Math.abs(l - n) < Math.abs(b - n) ? l : b), LENGTHS[0]) : null);
 
 export default function NewScriptModal({ defaultProductionId, defaultBrandId, onCreated, onClose }) {
-  const [step, setStep] = useState(1);
+  const [stage, setStage] = useState('start');
+  const [history, setHistory] = useState([]);
+  const [error, setError] = useState('');
+  const [working, setWorking] = useState(null);           // { title, stage, columns, cards }
+  const jobRef = useRef(null);
+
+  // start box
+  const [text, setText] = useState('');
+  const [file, setFile] = useState(null);
+  const [mode, setMode] = useState(null);
+  // brief
+  const [brief, setBrief] = useState('');
+  const [ticket, setTicket] = useState(null);
+  const [choices, setChoices] = useState({ product: '', length: 30, angle: '', cta: '' });
+  const [options, setOptions] = useState([]);
+  // new version
+  const [picked, setPicked] = useState(null);
+  const [direction, setDirection] = useState('');
+  // preview
   const [productions, setProductions] = useState([]);
-  const [productionId, setProductionId] = useState(defaultProductionId || '');
   const [title, setTitle] = useState('');
-  const [commercialTarget, setCommercialTarget] = useState('30');
-  const [method, setMethod] = useState(null);
-
-  // AI state
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiProduct, setAiProduct] = useState('');
-  const [aiReferences, setAiReferences] = useState([]); // [{type:'url'|'file', value, name}]
-  const [aiRefInput, setAiRefInput] = useState('');
-  const [aiReferenceFetching, setAiReferenceFetching] = useState(false);
-  const aiRefFileRef = useRef();
-  const [tone, setTone] = useState('Cinematic');
-  const [duration, setDuration] = useState('30s');
-  const [sceneCount, setSceneCount] = useState('4');
-  const [aiStatus, setAiStatus] = useState('idle');
-  const [aiScenes, setAiScenes] = useState([]);
-  const [aiError, setAiError] = useState('');
-  const [statusMsg, setStatusMsg] = useState('');
-
-  // Import state
-  const [importUrl, setImportUrl] = useState('');
-  const [importFile, setImportFile] = useState(null);
-  const [importStatus, setImportStatus] = useState('idle');
-  const [importScenes, setImportScenes] = useState([]);
-  const [importError, setImportError] = useState('');
-  const [dragOver, setDragOver] = useState(false);
-  const fileRef = useRef();
+  const [titleHint, setTitleHint] = useState('');
+  const [productionId, setProductionId] = useState(defaultProductionId || '');
+  const [productionHint, setProductionHint] = useState('');
+  const [prodTouched, setProdTouched] = useState(!!defaultProductionId);
+  const [draft, setDraft] = useState([]);
+  const [sourceFile, setSourceFile] = useState(null);
+  const [notes, setNotes] = useState([]);
+  const [lengthTarget, setLengthTarget] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState(null);
+  const creatingRef = useRef(false);
+  creatingRef.current = creating;
 
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch(`${API}/api/productions`, { headers: { Authorization: `Bearer ${jwt()}` } });
-        const data = await res.json();
-        setProductions(Array.isArray(data) ? data : []);
-      } catch (e) {}
-    })();
+    listProductions().then((r) => setProductions(Array.isArray(r) ? r : [])).catch(() => {});
+    const onKey = (e) => { if (e.key === 'Escape' && !creatingRef.current) close(); };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); if (jobRef.current) jobRef.current.aborted = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function getBrandId() {
-    if (defaultBrandId) return defaultBrandId;
-    const prod = productions.find(p => p.id === productionId);
-    return prod?.brand_id || '';
+  function close() { if (jobRef.current) jobRef.current.aborted = true; onClose(); }
+  function go(next) { setHistory((h) => [...h, stage]); setStage(next); setError(''); }
+  function back() {
+    if (jobRef.current) jobRef.current.aborted = true;
+    setWorking(null);
+    setError('');
+    setStage(history[history.length - 1] || 'start');
+    setHistory(history.slice(0, -1));
   }
 
-  async function handleCreate(scenesOverride) {
+  /** Run a background job with the skeleton showing; errors come back to the stage that started it. */
+  async function withJob(view, fn) {
+    const signal = { aborted: false };
+    jobRef.current = signal;
+    setError('');
+    setWorking(view);
+    try {
+      const out = await fn(signal, (s) => setWorking((w) => (w ? { ...w, stage: s } : w)));
+      return signal.aborted ? null : out;
+    } catch (err) {
+      if (!signal.aborted && !err.cancelled) setError(err.message === 'SYSTEM_UPDATING' ? 'CP is updating — try again in a minute.' : err.message || 'Something went wrong — try again');
+      return null;
+    } finally {
+      if (jobRef.current === signal) { jobRef.current = null; setWorking(null); }
+    }
+  }
+
+  function guessProd(name, product, { fallbackId } = {}) {
+    if (prodTouched) return;
+    const g = guessProduction(name, productions, { product });
+    if (g) { setProductionId(g.id); setProductionHint(`Guessed from the name: ${g.name} — change it if it’s wrong`); }
+    else if (fallbackId) { setProductionId(fallbackId); setProductionHint('Same production as the original script'); }
+    else { setProductionId(''); setProductionHint(''); }
+  }
+
+  function openPreview({ scenes, title: t, hint, source = null, notes: n = [], product = '', length = null, fallbackProductionId }) {
+    setDraft(toDraft(scenes));
+    setTitle(t || '');
+    setTitleHint(t ? hint || '' : '');
+    setSourceFile(source);
+    setNotes(n);
+    setLengthTarget(length);
+    guessProd(t || '', product, { fallbackId: fallbackProductionId });
+    go('preview');
+  }
+
+  // ── Start box ──
+  async function onContinue(action) {
+    const det = detectInput({ text, file });
+    if (action === 'import') {
+      const result = await withJob({ title: file ? `Reading ${file.name}` : det.kind === 'script' ? 'Splitting your script into scenes' : `Opening the ${det.label}`, cards: 3 }, async (signal, onStage) => {
+        let body;
+        if (file) {
+          if (file.size > 50 * 1024 * 1024) throw new Error('That file is over 50 MB.');
+          body = { fileBase64: await fileToBase64(file), fileName: file.name, mimeType: file.type };
+        } else if (det.url) body = { url: det.url };
+        else body = { text };
+        return runJob('/analyze', body, { onStage, signal });
+      });
+      if (!result) return;
+      const t = result.title || (file ? titleFromFileName(file.name) : titleFromText(text));
+      const hint = result.title ? 'From the document — edit it if you like' : file ? 'From the file name — edit it if you like' : t ? 'From the first line — edit it if you like' : '';
+      openPreview({ scenes: result.scenes, title: t, hint, source: result.source_file, notes: result.notes, product: guessProduct(t) });
+      return;
+    }
+    if (action === 'brief') {
+      if (det.kind === 'monday') {
+        const t = await withJob({ title: 'Reading the Monday ticket', cards: 2 }, () => readMondayBrief(det.url));
+        if (!t) return;
+        setTicket(t);
+        setBrief(t.brief);
+        setChoices((c) => ({ ...c, product: t.product || guessProduct(t.brief), length: guessLength(t.brief) || c.length }));
+      } else {
+        setTicket(null);
+        setBrief(text.trim());
+        setChoices((c) => ({ ...c, product: guessProduct(text), length: guessLength(text) || 30 }));
+      }
+      go('brief');
+    }
+  }
+
+  async function writeOptions() {
+    const result = await withJob({ title: 'Claude is writing 3 options', columns: true, cards: 3 }, (signal, onStage) =>
+      runJob('/options', { brief, ...choices, brand_id: defaultBrandId || undefined, source: ticket ? `Monday ticket “${ticket.name}”` : '' }, { onStage, signal }));
+    if (!result) return;
+    setOptions(result.options || []);
+    if (stage !== 'options') go('options');
+  }
+
+  function pickOption(o) {
+    openPreview({ scenes: o.scenes, title: o.title, hint: 'Suggested by Claude — edit it if you like', product: choices.product || guessProduct(`${o.title} ${brief}`), length: o.length_seconds || choices.length });
+  }
+
+  async function writeVersion() {
+    const result = await withJob({ title: `Writing a new version of “${picked?.title || 'the script'}”`, cards: 3 }, (signal, onStage) =>
+      runJob('/version', { script_id: picked.id, direction }, { onStage, signal }));
+    if (!result) return;
+    openPreview({ scenes: result.scenes, title: result.title, hint: result.changes, product: guessProduct(`${direction} ${result.title}`), length: result.length_seconds, fallbackProductionId: picked.production_id });
+  }
+
+  async function createBlank() {
     setCreating(true);
     try {
-      const res = await fetch(`${API}/api/scripts`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: title || 'Untitled Script',
-          production_id: productionId || null,
-          brand_id: getBrandId(),
-          scenes: scenesOverride || [],
-        }),
-      });
-      const script = await res.json();
-      if (script.id) {
-        if (commercialTarget !== 'other') {
-          localStorage.setItem(`script_target_${script.id}`, commercialTarget);
-        }
-        onCreated(script);
-      }
-    } catch {
+      const s = await createScript({ title: 'Untitled script', production_id: defaultProductionId || null, brand_id: defaultBrandId || undefined, scenes: [] });
+      if (s?.id) onCreated(s);
+    } catch (err) { setError(err.message || 'Could not create the script'); }
+    setCreating(false);
+  }
+
+  async function create() {
+    const scenes = fromDraft(draft);
+    if (!scenes.length) { setError('Add at least one scene'); return; }
+    setCreating(true);
+    setError('');
+    try {
+      const prod = productions.find((p) => p.id === productionId);
+      const s = await createScript({ title: title.trim() || 'Untitled script', production_id: productionId || null, brand_id: defaultBrandId || prod?.brand_id || undefined, scenes });
+      if (!s?.id) throw new Error('Could not create the script');
+      const target = nearestLength(lengthTarget || totalSeconds(draft));
+      if (target === 30 || target === 60) { try { localStorage.setItem(`script_target_${s.id}`, String(target)); } catch { /* private mode */ } }
+      if (sourceFile?.url) attachSource(s.id, sourceFile).catch(() => {});
+      setCreated(s);
+      setTimeout(() => onCreated(s), 2200);
+    } catch (err) {
+      setError(err.message || 'Could not create the script');
       setCreating(false);
     }
   }
 
-  async function handleAiGenerate() {
-    setAiStatus('generating');
-    setAiError('');
-    let mi = 0;
-    setStatusMsg(STATUS_MSGS[0]);
-    const interval = setInterval(() => {
-      mi = (mi + 1) % STATUS_MSGS.length;
-      setStatusMsg(STATUS_MSGS[mi]);
-    }, 2200);
-    try {
-      const res = await fetch(`${API}/api/scripts/temp/ai-generate`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'generate',
-          prompt: `${aiPrompt}\n\nTone: ${tone}. Duration: ${duration}. Number of scenes: ${sceneCount}.`,
-          product: aiProduct.trim() || undefined,
-          references: aiReferences.length > 0 ? aiReferences : undefined,
-        }),
-      });
-      clearInterval(interval);
-      const data = await res.json();
-      if (data.scenes && Array.isArray(data.scenes)) {
-        setAiScenes(data.scenes);
-        setAiStatus('preview');
-      } else {
-        setAiError(data.error || 'Generation failed. Please try again.');
-        setAiStatus('error');
-      }
-    } catch (e) {
-      clearInterval(interval);
-      setAiError('Network error. Please try again.');
-      setAiStatus('error');
-    }
-  }
-
-  async function handleImportExtract() {
-    setImportStatus('extracting');
-    setImportError('');
-    try {
-      let res;
-      if (importFile) {
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = e => resolve(e.target.result.split(',')[1]);
-          reader.onerror = reject;
-          reader.readAsDataURL(importFile);
-        });
-        res = await fetch(`${API}/api/scripts/import`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileBase64: base64, fileName: importFile.name, mimeType: importFile.type }),
-        });
-      } else if (importBody(importUrl)) {
-        // A Google link, or pasted script text (e.g. from a Claude artifact)
-        res = await fetch(`${API}/api/scripts/import`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${jwt()}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify(importBody(importUrl)),
-        });
-      } else { setImportStatus('idle'); return; }
-      const data = await res.json();
-      if (data.scenes && Array.isArray(data.scenes)) {
-        setImportScenes(data.scenes);
-        setImportStatus('preview');
-      } else {
-        setImportError(data.error || 'Could not extract scenes. Please try again.');
-        setImportStatus('error');
-      }
-    } catch (e) {
-      setImportError('Network error. Please try again.');
-      setImportStatus('error');
-    }
-  }
-
-  const canStep1 = title.trim().length > 0;
-
-  // Chips component
-  function ChipRow({ label, options, value, onChange }) {
-    return (
-      <div>
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{label}</p>
-        <div className="flex flex-wrap gap-1.5">
-          {options.map(opt => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => onChange(opt)}
-              className={clsx(
-                'px-3 py-1.5 rounded-full text-xs font-semibold border transition-all',
-                value === opt
-                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                  : 'border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-600'
-              )}
-            >
-              {opt}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  const [head, sub] = HEAD[stage] || HEAD.start;
+  const wide = WIDE.has(stage) && !created;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl shadow-2xl max-h-[92vh] overflow-y-auto">
-        {/* Header */}
-        <div className="sticky top-0 bg-white/95 backdrop-blur-sm z-10 px-6 pt-5 pb-3 flex items-center justify-between border-b border-gray-100">
-          <div className="flex items-center gap-3">
-            {step > 1 && (
-              <button
-                onClick={() => { setStep(s => s - 1); setMethod(null); setAiStatus('idle'); setImportStatus('idle'); }}
-                className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors"
-              >
-                <ArrowLeft size={15} />
-              </button>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !creating && !working) close(); }}>
+      <div role="dialog" aria-modal="true" aria-label={head}
+        className={clsx('modal-panel w-full bg-gray-50 shadow-2xl rounded-t-3xl sm:rounded-3xl max-h-[94vh] flex flex-col overflow-hidden transition-[max-width] duration-300', wide ? 'sm:max-w-4xl' : 'sm:max-w-xl')}>
+        {!created && (
+          <div className="flex items-center gap-3 border-b border-gray-200 bg-white px-4 sm:px-6 py-3.5">
+            {stage !== 'start' && (
+              <button type="button" onClick={back} disabled={creating} aria-label="Back"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100"><ArrowLeft size={16} /></button>
             )}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-indigo-500">
-                {step === 1 ? 'New Script' : step === 2 ? 'Choose method' : method === 'ai' ? 'AI Generate' : 'Import'}
-              </p>
-              <h2 className="text-base font-black text-gray-900 leading-tight">
-                {step === 1 ? (title.trim() || 'Create a Script') :
-                 step === 2 ? 'How do you want to start?' :
-                 method === 'ai' ? 'Describe your script' : 'Import a file, link or text'}
-              </h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base font-semibold text-gray-900 leading-tight">{head}</h2>
+              <p className="text-xs text-gray-500 truncate">{sub}</p>
             </div>
+            <button type="button" onClick={close} disabled={creating} aria-label="Close"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100"><X size={16} /></button>
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors">
-            <X size={15} />
-          </button>
-        </div>
+        )}
 
-        {/* Step indicators */}
-        <div className="flex items-center gap-1.5 px-6 pt-3 pb-1">
-          {[1, 2, 3].map(s => (
-            <div key={s} className={clsx('h-1 rounded-full transition-all', s === step ? 'bg-indigo-600 flex-[2]' : s < step ? 'bg-indigo-200 flex-1' : 'bg-gray-100 flex-1')} />
-          ))}
-        </div>
-
-        <div className="px-6 py-5">
-
-          {/* ── STEP 1 ── */}
-          {step === 1 && (
-            <div className="space-y-5">
-              {/* Script name — hero input */}
-              <div>
-                <input
-                  autoFocus
-                  value={title}
-                  onChange={e => setTitle(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && canStep1) setStep(2); }}
-                  placeholder="Script name..."
-                  className="w-full text-2xl font-bold text-gray-900 placeholder-gray-200 border-0 border-b-2 border-gray-100 focus:border-indigo-400 outline-none pb-3 bg-transparent transition-colors"
-                />
-              </div>
-
-              {/* Commercial length */}
-              <div>
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Commercial length</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { val: '30', label: ':30s', sub: '30 second' },
-                    { val: '60', label: ':60s', sub: '60 second' },
-                    { val: 'other', label: 'Other', sub: 'Custom' },
-                  ].map(opt => (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      onClick={() => setCommercialTarget(opt.val)}
-                      className={clsx(
-                        'py-3 px-2 rounded-2xl border-2 text-center transition-all',
-                        commercialTarget === opt.val
-                          ? 'border-indigo-500 bg-indigo-50'
-                          : 'border-gray-100 hover:border-gray-200 bg-gray-50'
-                      )}
-                    >
-                      <div className={clsx('text-lg font-black', commercialTarget === opt.val ? 'text-indigo-700' : 'text-gray-700')}>{opt.label}</div>
-                      <div className={clsx('text-[10px]', commercialTarget === opt.val ? 'text-indigo-500' : 'text-gray-400')}>{opt.sub}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Production — optional, compact */}
-              <div>
-                <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1 mb-2">
-                  Production
-                  <span className="normal-case font-normal text-gray-300">(optional)</span>
-                </label>
-                <ProductionPicker
-                  productions={productions}
-                  value={productionId}
-                  onChange={setProductionId}
-                  placeholder="No production (optional)"
-                  mode="dropdown"
-                />
-              </div>
-
-              <button
-                onClick={() => setStep(2)}
-                disabled={!canStep1}
-                className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-bold rounded-2xl transition-all text-sm"
-              >
-                Continue →
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+          {created ? (
+            <div className="py-10 text-center">
+              <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center"><CheckCircle2 size={28} className="text-emerald-600" /></div>
+              <h2 className="mt-4 text-lg font-semibold text-gray-900">“{created.title}” is ready</h2>
+              <p className="mx-auto mt-1 max-w-sm text-sm text-gray-500">
+                <Clapperboard size={15} className="inline -mt-0.5 mr-1 text-indigo-600" />Shoot Mode is drawing the storyboard — the frames appear in a minute or two.
+              </p>
+              <button type="button" onClick={() => onCreated(created)}
+                className="mt-6 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                Open the script <ArrowRight size={15} />
               </button>
             </div>
-          )}
-
-          {/* ── STEP 2 ── */}
-          {step === 2 && (
-            <div className="space-y-3">
-              {[
-                {
-                  key: 'empty',
-                  icon: FileText,
-                  iconBg: 'bg-gray-100',
-                  iconColor: 'text-gray-500',
-                  borderColor: 'border-l-gray-300',
-                  title: 'Start Empty',
-                  desc: 'Open a blank storyboard and fill it yourself',
-                },
-                {
-                  key: 'ai',
-                  icon: Sparkles,
-                  iconBg: 'bg-indigo-100',
-                  iconColor: 'text-indigo-600',
-                  borderColor: 'border-l-indigo-500',
-                  title: 'AI Generate',
-                  desc: 'Describe your spot — Claude builds the full storyboard',
-                  highlight: true,
-                },
-                {
-                  key: 'import',
-                  icon: Upload,
-                  iconBg: 'bg-emerald-100',
-                  iconColor: 'text-emerald-600',
-                  borderColor: 'border-l-emerald-500',
-                  title: 'Import',
-                  desc: 'From PDF, Word, a text file, Google Docs, or Slides',
-                },
-              ].map(card => {
-                const Icon = card.icon;
-                return (
-                  <button
-                    key={card.key}
-                    onClick={() => {
-                      if (card.key === 'empty') {
-                        handleCreate([]);
-                      } else {
-                        setMethod(card.key);
-                        setStep(3);
-                      }
-                    }}
-                    disabled={creating}
-                    className={clsx(
-                      'w-full text-left flex items-center gap-4 p-4 rounded-2xl border border-gray-100 border-l-4 transition-all hover:shadow-md hover:-translate-y-0.5',
-                      card.borderColor,
-                      card.highlight ? 'bg-indigo-50/50' : 'bg-white hover:bg-gray-50'
-                    )}
-                  >
-                    <div className={clsx('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', card.iconBg)}>
-                      <Icon size={20} className={card.iconColor} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className={clsx('font-bold text-sm', card.highlight ? 'text-indigo-800' : 'text-gray-800')}>{card.title}</div>
-                      <div className="text-xs text-gray-500 mt-0.5 leading-relaxed">{card.desc}</div>
-                    </div>
-                    <div className="text-gray-300 text-lg">›</div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* ── STEP 3A: AI ── */}
-          {step === 3 && method === 'ai' && (
-            <div className="space-y-5">
-              {aiStatus === 'generating' && (
-                <div className="flex flex-col items-center justify-center py-16 gap-5">
-                  <div className="flex gap-2">
-                    {[0, 1, 2].map(i => (
-                      <div key={i} className="w-2.5 h-2.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
-                    ))}
-                  </div>
-                  <p className="text-sm text-gray-500 font-medium">{statusMsg}</p>
-                </div>
-              )}
-              {aiStatus === 'preview' && (
-                <div>
-                  <p className="text-sm font-semibold text-gray-700 mb-3">{aiScenes.length} scenes — looks good?</p>
-                  <div className="space-y-2 max-h-52 overflow-y-auto mb-4 pr-1">
-                    {aiScenes.map((s, i) => (
-                      <div key={s.id || i} className="bg-gray-50 rounded-xl p-3 text-xs">
-                        <div className="font-mono text-gray-400 mb-1">{i + 1}. {s.location || 'Location TBD'}</div>
-                        {s.what_we_see && <p className="text-gray-700 line-clamp-1"><span className="font-semibold">See:</span> {s.what_we_see}</p>}
-                        {s.what_we_hear && <p className="text-indigo-600 italic line-clamp-1"><span className="font-semibold not-italic text-indigo-700">Hear:</span> {s.what_we_hear}</p>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => handleCreate(aiScenes)} disabled={creating} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl text-sm font-bold hover:bg-indigo-700 disabled:opacity-50">
-                      {creating ? 'Creating...' : 'Use These Scenes →'}
-                    </button>
-                    <button onClick={() => setAiStatus('idle')} className="py-3 px-4 border border-gray-200 rounded-2xl text-sm text-gray-600 hover:bg-gray-50">Redo</button>
-                  </div>
-                </div>
-              )}
-              {(aiStatus === 'idle' || aiStatus === 'error') && (
-                <>
-                  {/* Product + Reference — context inputs */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 mb-1.5">
-                        <Package size={11} /> Product
-                        <span className="font-normal text-gray-300">optional</span>
-                      </label>
-                      <input
-                        value={aiProduct}
-                        onChange={e => setAiProduct(e.target.value)}
-                        placeholder="e.g. Nike Air Max, iPhone 15..."
-                        className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 placeholder-gray-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 mb-1.5">
-                        <Link size={11} /> References
-                        <span className="font-normal text-gray-300">up to 3 — URLs or files</span>
-                      </label>
-                      {/* Reference chips */}
-                      {aiReferences.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mb-2">
-                          {aiReferences.map((ref, i) => (
-                            <span key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-medium max-w-[200px]">
-                              {ref.type === 'url' ? <Link size={10} /> : <FileText size={10} />}
-                              <span className="truncate">{ref.name || ref.value}</span>
-                              <button onClick={() => setAiReferences(prev => prev.filter((_, pi) => pi !== i))} className="text-indigo-400 hover:text-red-500 shrink-0">
-                                <X size={10} />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {aiReferences.length < 3 && (
-                        <div className="flex gap-2">
-                          <input
-                            value={aiRefInput}
-                            onChange={e => setAiRefInput(e.target.value)}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter' && aiRefInput.trim()) {
-                                e.preventDefault();
-                                setAiReferences(prev => [...prev, { type: 'url', value: aiRefInput.trim(), name: aiRefInput.trim().replace(/^https?:\/\//, '').slice(0, 40) }]);
-                                setAiRefInput('');
-                              }
-                            }}
-                            placeholder="Paste URL and press Enter..."
-                            className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-300 placeholder-gray-300"
-                          />
-                          <button
-                            onClick={() => aiRefFileRef.current?.click()}
-                            className="px-3 py-2 border border-gray-200 rounded-xl text-xs text-gray-500 hover:bg-gray-50 flex items-center gap-1"
-                          >
-                            <Upload size={11} /> File
-                          </button>
-                          <input
-                            ref={aiRefFileRef}
-                            type="file"
-                            accept=".pdf,.docx,.txt,.doc,image/*"
-                            className="hidden"
-                            onChange={e => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              const reader = new FileReader();
-                              reader.onload = ev => {
-                                const base64 = ev.target.result.split(',')[1];
-                                setAiReferences(prev => [...prev, {
-                                  type: 'file',
-                                  value: base64,
-                                  name: file.name,
-                                  mimeType: file.type,
-                                }]);
-                              };
-                              reader.readAsDataURL(file);
-                              e.target.value = '';
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Brief */}
-                  <div>
-                    <label className="text-xs font-semibold text-gray-500 mb-1.5 block">Script brief</label>
-                    <textarea
-                      value={aiPrompt}
-                      onChange={e => setAiPrompt(e.target.value)}
-                      placeholder="Describe your spot... e.g. '30-second Nike ad for Instagram. Athlete running at dawn. Voiceover on perseverance. Powerful and emotional.'"
-                      rows={4}
-                      className="w-full border border-gray-200 rounded-2xl p-4 text-sm text-gray-800 outline-none resize-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 placeholder-gray-300 leading-relaxed"
-                    />
-                    {aiError && <p className="text-xs text-red-500 mt-1">{aiError}</p>}
-                  </div>
-
-                  <ChipRow label="Tone" options={TONES} value={tone} onChange={setTone} />
-                  <ChipRow label="Duration" options={DURATIONS} value={duration} onChange={setDuration} />
-                  <ChipRow label="Scenes" options={SCENE_COUNTS} value={sceneCount} onChange={setSceneCount} />
-                  <button
-                    onClick={handleAiGenerate}
-                    disabled={!aiPrompt.trim()}
-                    className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-2xl text-sm font-bold hover:from-indigo-700 hover:to-purple-700 disabled:opacity-40 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Sparkles size={15} /> Generate Script
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ── STEP 3B: Import ── */}
-          {step === 3 && method === 'import' && (
-            <div className="space-y-4">
-              {importStatus === 'extracting' && (
-                <div className="flex flex-col items-center py-16 gap-4">
-                  <div className="flex gap-2">
-                    {[0, 1, 2].map(i => (
-                      <div key={i} className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
-                    ))}
-                  </div>
-                  <p className="text-sm text-gray-500">Extracting scenes{importFile ? ' from your file' : ''}...</p>
-                </div>
-              )}
-              {importStatus === 'preview' && (
-                <div>
-                  <p className="text-sm font-semibold text-gray-700 mb-3">{importScenes.length} scenes extracted</p>
-                  <div className="space-y-2 max-h-52 overflow-y-auto mb-4">
-                    {importScenes.map((s, i) => (
-                      <div key={s.id || i} className="bg-gray-50 rounded-xl p-3 text-xs">
-                        <div className="font-mono text-gray-400 mb-1">{i + 1}. {s.location || 'Scene'}</div>
-                        {s.what_we_see && <p className="text-gray-700 line-clamp-1">{plainText(s.what_we_see)}</p>}
-                        {s.what_we_hear && <p className="text-indigo-600 italic line-clamp-1">{plainText(s.what_we_hear)}</p>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => handleCreate(importScenes)} disabled={creating} className="flex-1 py-3 bg-emerald-600 text-white rounded-2xl text-sm font-bold hover:bg-emerald-700 disabled:opacity-50">
-                      {creating ? 'Creating...' : 'Use These Scenes →'}
-                    </button>
-                    <button onClick={() => setImportStatus('idle')} className="py-3 px-4 border border-gray-200 rounded-2xl text-sm text-gray-600 hover:bg-gray-50">Back</button>
-                  </div>
-                </div>
-              )}
-              {(importStatus === 'idle' || importStatus === 'error') && (
-                <>
-                  {/* Drop zone */}
-                  <div
-                    onClick={() => fileRef.current?.click()}
-                    onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files[0]) setImportFile(e.dataTransfer.files[0]); }}
-                    className={clsx(
-                      'border-2 rounded-2xl p-8 text-center cursor-pointer transition-all',
-                      dragOver ? 'border-emerald-400 bg-emerald-50' : importFile ? 'border-emerald-300 bg-emerald-50/50' : 'border-dashed border-gray-200 hover:border-gray-300 hover:bg-gray-50'
-                    )}
-                  >
-                    <Upload size={24} className={clsx('mx-auto mb-2', importFile ? 'text-emerald-500' : 'text-gray-300')} />
-                    <p className={clsx('text-sm font-semibold', importFile ? 'text-emerald-700' : 'text-gray-500')}>
-                      {importFile ? importFile.name : 'Drop file or tap to upload'}
-                    </p>
-                    <p className="text-xs text-gray-400 mt-1">PDF · DOC · DOCX · PPT · PPTX · TXT</p>
-                    <input ref={fileRef} type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,text/plain" className="hidden" onChange={e => setImportFile(e.target.files[0])} />
-                  </div>
-
-                  {/* Link or pasted text */}
-                  <ImportLinkOrText value={importUrl} onChange={v => { setImportUrl(v); if (importError) setImportError(''); }} />
-                  {importError && <p className="text-xs text-red-500">{importError}</p>}
-
-                  <button
-                    onClick={handleImportExtract}
-                    disabled={!importFile && !importBody(importUrl)}
-                    className="w-full py-3.5 bg-emerald-600 text-white rounded-2xl text-sm font-bold hover:bg-emerald-700 disabled:opacity-40 transition-all"
-                  >
-                    Extract Script
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
+          ) : working ? (
+            <Working title={working.title} stage={working.stage} columns={working.columns} cards={working.cards} />
+          ) : stage === 'start' ? (
+            <StartBox text={text} setText={setText} file={file} setFile={setFile} mode={mode} setMode={setMode} error={error} busy={creating}
+              onContinue={onContinue} onVersion={() => go('version')} onBlank={createBlank} />
+          ) : stage === 'brief' ? (
+            <BriefChoices brief={brief} setBrief={setBrief} ticket={ticket} choices={choices} setChoices={setChoices} onWrite={writeOptions} error={error} />
+          ) : stage === 'options' ? (
+            <>
+              {error && <p className="mb-3 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm text-red-600">{error}</p>}
+              <OptionsPicker options={options} onPick={pickOption} onRewrite={writeOptions} />
+            </>
+          ) : stage === 'version' ? (
+            <VersionPicker picked={picked} setPicked={setPicked} direction={direction} setDirection={setDirection} onWrite={writeVersion} error={error} />
+          ) : stage === 'preview' ? (
+            <ScenePreview
+              title={title}
+              setTitle={(t) => { setTitle(t); setTitleHint(''); guessProd(t, guessProduct(t)); }}
+              titleHint={titleHint}
+              productions={productions}
+              productionId={productionId}
+              setProductionId={(id) => { setProductionId(id); setProdTouched(true); setProductionHint(''); }}
+              productionHint={productionHint}
+              draft={draft}
+              setDraft={setDraft}
+              sourceFile={sourceFile}
+              notes={notes}
+            />
+          ) : null}
         </div>
+        {stage === 'preview' && !created && !working && (
+          <CreateBar error={error} creating={creating} disabled={!draft.length} onCreate={create} />
+        )}
       </div>
     </div>
   );
