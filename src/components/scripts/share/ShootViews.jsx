@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import { Clapperboard, Clock, MapPin, Package, Users, Film, Type } from 'lucide-react';
 import { fmtRuntime } from '../../../lib/sceneText';
 import { shotsBySetup } from './printPack';
+import FramePins from '../comments/FramePins';
 
 const SIZE_NAMES = { EWS: 'Extreme wide', WS: 'Wide', MWS: 'Medium wide', MS: 'Medium', MCU: 'Medium close-up', CU: 'Close-up', ECU: 'Extreme close-up', INSERT: 'Insert' };
 const secs = (d) => (typeof d === 'number' ? `${Math.round(d * 10) / 10}s` : d || '');
@@ -44,7 +45,8 @@ function Summary({ shoot }) {
 }
 
 /** The shot board. onOpenFrame(shotId) opens a frame full screen. */
-export function ShootBoard({ shoot, onOpenFrame }) {
+/** pins = { comments, focusId, canComment, onCreate, onOpenThread } → notes pinned on the frames (2 Dec 2026), optional. */
+export function ShootBoard({ shoot, onOpenFrame, pins = null }) {
   const ratio = shootRatio(shoot?.aspect);
   const tall = /^(\d+(?:\.\d+)?) \/ (\d+(?:\.\d+)?)$/.test(ratio) && (() => { const [w, h] = ratio.split(' / ').map(Number); return h > w * 1.1; })();
   const shots = useMemo(() => sortedShots(shoot), [shoot]);
@@ -68,6 +70,11 @@ export function ShootBoard({ shoot, onOpenFrame }) {
               <span className="pointer-events-none absolute left-2.5 top-2 font-particle-title text-2xl font-extrabold leading-none text-white drop-shadow">{s.code}</span>
               {s.duration ? <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md tabular-nums">{secs(s.duration)}</span> : null}
               {s.product && <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">Product</span>}
+              {s.frame?.url && pins && (
+                <FramePins overlay size="sm" togglePosition="bottom-right" comments={pins.comments || []} shotId={s.id} sceneId={s.scene_id} imageUrl={s.frame.url}
+                  canComment={pins.canComment !== false && !!pins.onCreate} people={pins.people || []} activeCommentId={pins.focusId}
+                  onCreate={pins.onCreate} onOpenThread={pins.onOpenThread} />
+              )}
             </div>
             <div className="flex flex-1 flex-col gap-2 p-3.5">
               <div className="flex flex-wrap gap-1">

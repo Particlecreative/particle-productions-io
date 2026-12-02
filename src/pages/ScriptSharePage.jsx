@@ -400,6 +400,22 @@ export default function ScriptSharePage() {
     } catch (e) { console.error(e); }
   }
 
+  // notes pinned on frames (Storyboard, Play, Shoot board) — only on links that allow comments (2 Dec 2026)
+  const [focusPin, setFocusPin] = useState(null);
+  const framePins = useMemo(() => (canComment ? {
+    comments, focusId: focusPin, canComment: true,
+    onCreate: async ({ text, mentions, anchor }) => {
+      if (!commenterName.trim()) { setShowNameModal(true); throw new Error('Add your name first, then pin the note'); }
+      const res = await api(`/api/scripts/share/${token}/comments`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mentions, anchor, scene_id: anchor?.scene_id, author_name: commenterName.trim() }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save the note');
+      await loadComments();
+    },
+    onOpenThread: (c) => { setFocusPin(c.id); setShowComments(true); },
+  } : null), [canComment, comments, focusPin, commenterName, api, token, loadComments]);
+
   async function handleReplyComment(parentId, text) {
     if (!text.trim() || !commenterName.trim()) return;
     const parent = comments.find(c => c.id === parentId);
@@ -588,6 +604,7 @@ export default function ScriptSharePage() {
           title={script.title}
           subtitle={[script.brand_name, script.project_name].filter(Boolean).join(' · ')}
           renderHearActions={(sc) => voButton(sc, true)}
+          pins={framePins}
         />
       )}
 
@@ -858,6 +875,7 @@ export default function ScriptSharePage() {
           {view === 'storyboard' && (
             <StoryboardGrid
               scenes={scenes}
+              pins={framePins}
               emptyText="No scenes"
               onPlay={canPlay ? () => startPlay(0) : undefined}
               onOpenScene={canPlay ? (i) => startPlay(i) : undefined}
@@ -876,7 +894,7 @@ export default function ScriptSharePage() {
           )}
 
           {/* ── SHOOT MODE ── */}
-          {view === 'shoot' && shoot && <ShootBoard shoot={shoot} onOpenFrame={openShot} />}
+          {view === 'shoot' && shoot && <ShootBoard shoot={shoot} onOpenFrame={openShot} pins={framePins} />}
           {view === 'shots' && shoot && <ShotList shoot={shoot} />}
 
           {/* a link that only plays */}
@@ -920,6 +938,8 @@ export default function ScriptSharePage() {
         onChangeName={() => setShowNameModal(true)}
         shareToken={token}
         onRefresh={loadComments}
+        focusCommentId={focusPin}
+        shots={shoot?.shots}
       />
 
       <NameModal isOpen={showNameModal} initialName={commenterName} onSave={saveName} />

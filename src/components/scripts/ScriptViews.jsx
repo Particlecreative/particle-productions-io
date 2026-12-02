@@ -11,9 +11,10 @@ import DOMPurify from 'dompurify';
 import clsx from 'clsx';
 import {
   X, ChevronLeft, ChevronRight, Play, Pause, Maximize2, Minimize2, Volume2, Film, Copy, Check,
-  ExternalLink, Clock, Images, Rows3, LayoutGrid, Grid3x3, Eye,
+  ExternalLink, Clock, Images, Rows3, LayoutGrid, Grid3x3, Eye, MapPinPlus,
 } from 'lucide-react';
 import { reflowHtml, sceneSeconds, durationLabel, fmtRuntime } from '../../lib/sceneText';
+import FramePins from './comments/FramePins';
 
 const PURIFY = {
   ALLOWED_TAGS: ['b', 'i', 'u', 'strong', 'em', 'span', 'br', 'font', 'p'],
@@ -79,14 +80,27 @@ const COLS = {
 const CLAMP = { s: 3, m: 5, l: 9 };
 
 /**
+ * Notes pinned on a frame (2 Dec 2026). `pins` = { comments, focusId, canComment, people, onCreate, onOpenThread } — the
+ * same object Shoot Mode takes; left out → no pins. (ScriptViews' grid and Play both use it.)
+ */
+function framePinProps(pins, scene, img) {
+  return {
+    comments: pins.comments || [], sceneId: scene.id, imageIndex: Math.max(0, (scene.images || []).indexOf(img)), imageUrl: img.url,
+    canComment: pins.canComment !== false && !!pins.onCreate, people: pins.people || [], activeCommentId: pins.focusId,
+    onCreate: pins.onCreate, onOpenThread: pins.onOpenThread,
+  };
+}
+
+/**
  * The storyboard. onPlay() starts Play from scene 1; onOpenScene(i) plays from scene i; onOpenImage(si, ii) opens a
  * frame full screen. renderSee / renderHear replace the text (the share link's edit mode); renderActions sits by the
- * scene title (comments), renderHearActions by "Sound" (play the VO).
+ * scene title (comments), renderHearActions by "Sound" (play the VO). pins → notes pinned on the frames (see above).
  */
 export function StoryboardGrid({
   scenes, onPlay, onOpenScene, onOpenImage, renderSee, renderHear, renderActions, renderHearActions,
-  emptyText = 'No scenes yet', className, toolbarExtra,
+  emptyText = 'No scenes yet', className, toolbarExtra, pins = null,
 }) {
+  const [dropFor, setDropFor] = useState(null);   // the scene whose frame is taking a new pin
   const [size, setSizeState] = useState(() => readPref('cp_storyboard_size', 'm'));
   const setSize = (v) => { setSizeState(v); writePref('cp_storyboard_size', v); };
   const ratio = useFrameRatio(scenes);
@@ -167,12 +181,26 @@ export function StoryboardGrid({
                     <Images size={11} /> {imgs.length}
                   </span>
                 )}
-                {onOpenScene && (
-                  <button type="button" onClick={() => onOpenScene(idx)} title="Play from this scene"
-                    className="absolute bottom-2.5 right-2.5 flex h-8 items-center gap-1.5 rounded-full bg-white/90 px-3 text-[12px] font-semibold text-gray-900 opacity-0 shadow-lg backdrop-blur transition-all duration-200 hover:bg-white group-hover/card:opacity-100 focus:opacity-100">
-                    <Play size={12} className="fill-current" /> {size === 's' ? '' : 'Play'}
-                  </button>
+                {img && pins && (
+                  <FramePins overlay size={size === 's' ? 'sm' : 'md'} togglePosition="none" {...framePinProps(pins, scene, img)}
+                    dropMode={dropFor === (scene.id || idx)} onDropModeChange={(v) => setDropFor(v ? (scene.id || idx) : null)} />
                 )}
+                <div className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5">
+                  {img && pins && pins.canComment !== false && pins.onCreate && (
+                    <button type="button" onClick={() => setDropFor((cur) => (cur === (scene.id || idx) ? null : (scene.id || idx)))}
+                      title={dropFor === (scene.id || idx) ? 'Cancel' : 'Pin a note on this frame'} aria-pressed={dropFor === (scene.id || idx)}
+                      className={clsx('flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold shadow-lg backdrop-blur transition-all duration-200',
+                        dropFor === (scene.id || idx) ? 'bg-indigo-600 text-white opacity-100' : 'bg-white/90 text-gray-900 opacity-100 hover:bg-white sm:opacity-0 sm:group-hover/card:opacity-100 focus:opacity-100')}>
+                      {dropFor === (scene.id || idx) ? <X size={13} /> : <MapPinPlus size={13} />}{size !== 's' && (dropFor === (scene.id || idx) ? 'Cancel' : 'Note')}
+                    </button>
+                  )}
+                  {onOpenScene && (
+                    <button type="button" onClick={() => onOpenScene(idx)} title="Play from this scene"
+                      className="flex h-8 items-center gap-1.5 rounded-full bg-white/90 px-3 text-[12px] font-semibold text-gray-900 opacity-0 shadow-lg backdrop-blur transition-all duration-200 hover:bg-white group-hover/card:opacity-100 focus:opacity-100">
+                      <Play size={12} className="fill-current" /> {size === 's' ? '' : 'Play'}
+                    </button>
+                  )}
+                </div>
                 {accent && <span className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: accent }} />}
               </div>
 
@@ -306,7 +334,7 @@ function Label({ children, tone = 'plain' }) {
  * Play mode. index / onIndex are the parent's state (onIndex accepts a number or an updater).
  * renderHearActions(scene) — e.g. the share link's "Play VO" button.
  */
-export function ScenePresenter({ scenes, index, onIndex, onClose, title, subtitle, renderHearActions }) {
+export function ScenePresenter({ scenes, index, onIndex, onClose, title, subtitle, renderHearActions, pins = null }) {
   const n = scenes.length;
   const scene = scenes[Math.min(index, n - 1)] || {};
   const imgs = useMemo(() => (scene.images || []).filter((i) => i?.url), [scene]);
@@ -400,6 +428,26 @@ export function ScenePresenter({ scenes, index, onIndex, onClose, title, subtitl
   }, []);
 
   const img = imgs[imgIdx] || imgs[0];
+  // where the picture actually sits on the stage (it's letterboxed), so pins stay on the same spot of the picture
+  const imgRef = useRef(null);
+  const [box, setBox] = useState(null);
+  const measure = useCallback(() => {
+    const el = imgRef.current;
+    if (!el || !el.offsetWidth) { setBox((b) => (b ? null : b)); return; }
+    const next = { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+    setBox((b) => (b && b.left === next.left && b.top === next.top && b.width === next.width && b.height === next.height ? b : next));
+  }, []);
+  const hasPins = !!pins;
+  useEffect(() => {
+    if (!hasPins) return undefined;
+    measure();
+    const el = imgRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.parentElement) ro.observe(el.parentElement);
+    return () => ro.disconnect();
+  }, [hasPins, img?.url, measure]);
   const lbItems = useMemo(() => imgs.map((im, i) => ({ url: im.url, prompt: im.prompt || '', label: `Scene ${index + 1}${scene.location ? ` · ${scene.location}` : ''}${imgs.length > 1 ? ` · frame ${i + 1}` : ''}` })), [imgs, index, scene.location]);
   const hear = hasText(scene.what_we_hear);
 
@@ -451,10 +499,15 @@ export function ScenePresenter({ scenes, index, onIndex, onClose, title, subtitl
         <section className="flex min-h-[42vh] min-w-0 flex-1 flex-col gap-3 lg:min-h-0">
           <div className="group/stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black/50 ring-1 ring-white/[0.07]">
             {img ? (
-              <img key={img.url} src={img.url} alt="" draggable={false} onClick={() => setLb(Math.max(0, imgs.indexOf(img)))}
-                className="max-h-full max-w-full cursor-zoom-in object-contain animate-fade-in" />
+              <img key={img.url} ref={imgRef} src={img.url} alt="" draggable={false} onClick={() => setLb(Math.max(0, imgs.indexOf(img)))}
+                onLoad={measure} className="max-h-full max-w-full cursor-zoom-in object-contain animate-fade-in" />
             ) : (
               <div className="flex flex-col items-center gap-2 text-white/25"><Film size={40} strokeWidth={1.25} /><span className="text-sm">No frame for this scene</span></div>
+            )}
+            {img && pins && box && (
+              <div className="pointer-events-none absolute" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}>
+                <FramePins overlay togglePosition="bottom-right" {...framePinProps(pins, scene, img)} canComment={!playing && pins.canComment !== false && !!pins.onCreate} />
+              </div>
             )}
             {img && (
               <button type="button" onClick={() => setLb(Math.max(0, imgs.indexOf(img)))} title="Full screen"

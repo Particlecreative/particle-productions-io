@@ -114,7 +114,7 @@ export default function FramePins({
   const flipY = draftAt && draftAt.y > 0.6;
 
   return (
-    <div ref={boxRef} className={clsx(overlay ? 'absolute inset-0' : 'relative', 'group/frame', className)}>
+    <div ref={boxRef} className={clsx(overlay ? 'absolute inset-0 pointer-events-none [&>*]:pointer-events-auto' : 'relative', 'group/frame', className)}>
       {children}
 
       {/* click layer (only while dropping) */}
@@ -144,7 +144,7 @@ export default function FramePins({
             style={{ left: `${(c.anchor.x ?? 0) * 100}%`, top: `${(c.anchor.y ?? 0) * 100}%` }}
             aria-label={`Note ${n} by ${c.author_name || 'someone'}: ${c.text || ''}`}
             className={clsx(
-              'group/pin absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center font-semibold text-white',
+              'group/pin absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full flex items-center justify-center font-semibold text-white min-h-0',   // min-h-0: phones' 40px button rule made pins ovals
               'ring-2 ring-white shadow-md transition-transform duration-150 hover:scale-110 focus:outline-none focus-visible:ring-indigo-300',
               dot,
               resolved ? 'bg-gray-400' : 'bg-indigo-600',

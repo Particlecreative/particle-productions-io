@@ -34,11 +34,14 @@ import EnginePicker from '../swipe/EnginePicker';
 import ShootMode from './ShootMode';
 import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } from './ScriptTools';
 import ShareDialog from './share/ShareDialog';
+import { loadPeople } from './comments/commentApi';
 import { downloadScriptPdf } from './share/printPack';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 function jwt() { return localStorage.getItem('cp_auth_token'); }
+// the empty state's icon (was an undefined <Scroll> — the page crashed when a script couldn't load)
+const ScrollIcon = ({ size, className }) => <svg width={size} height={size} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 0 1-2 2z"/><path d="M19 3H8a2 2 0 0 0-2 2v12"/><path d="M3 7a2 2 0 0 1 2-2"/></svg>;
 
 // the picture engines (Higgsfield's live catalog) — shared with Shoot Mode
 import { scriptEngineApi, ENGINE_KEY } from '../../lib/scriptEngines';
@@ -779,6 +782,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     setComments(await res.json());
   };
 
+  // Notes pinned on frames (Storyboard, Play, Shoot Mode) — they need the comments loaded even with the panel closed
+  useEffect(() => {
+    if (scriptId && ['storyboard', 'shoot'].includes(activeView)) loadComments().catch(() => {});
+  }, [scriptId, activeView]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Opened from the Scripts comments inbox ("Open" on a thread): reveal the panel.
   useEffect(() => {
     if (openCommentsSignal > 0) { setShowComments(true); loadComments(); }
@@ -1137,6 +1145,29 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     setPendingComment(null);
     loadComments();
   };
+
+  // notes pinned on frames — Storyboard cards, Play and Shoot Mode share one set (2 Dec 2026)
+  const [pinPeople, setPinPeople] = useState([]);
+  useEffect(() => {
+    if (readOnly || !['storyboard', 'shoot'].includes(activeView)) return undefined;
+    let alive = true;
+    loadPeople().then(list => { if (alive) setPinPeople(list); });
+    return () => { alive = false; };
+  }, [activeView, readOnly]);
+  const framePins = useMemo(() => ({
+    comments, focusId: focusCommentId, people: pinPeople, canComment: !readOnly,
+    onCreate: async ({ text, mentions, anchor }) => {
+      const token = jwt();
+      const res = await fetch(`${API}/api/scripts/${scriptId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ text, mentions, anchor, scene_id: anchor?.scene_id, author_name: user?.name || commenterName.trim() || 'Anonymous' }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save the note');
+      loadComments();
+    },
+    onOpenThread: (c) => { setShowComments(true); loadComments(); setFocusCommentId(c.id); },
+  }), [comments, focusCommentId, pinPeople, readOnly, scriptId, user?.name, commenterName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleReplyComment = async (parentId, text) => {
     if (!text.trim()) return;
@@ -1883,12 +1914,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
   if (!scriptId || !script) return (
     <div className="flex-1 flex flex-col items-center justify-center text-center p-12">
-      <Scroll size={40} className="text-gray-200 mb-4" />
+      <ScrollIcon size={40} className="text-gray-200 mb-4" />
       <p className="text-gray-400 text-sm">Select a script or create a new one</p>
     </div>
   );
-
-  const Scroll2 = ({ size, className }) => <svg width={size} height={size} className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 0 1-2 2z"/><path d="M19 3H8a2 2 0 0 0-2 2v12"/><path d="M3 7a2 2 0 0 1 2-2"/></svg>;
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -2411,9 +2440,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         {/* Storyboard View — big frames, clean text, Play from any scene (ScriptViews.jsx) */}
         {activeView === 'shoot' && (
           <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user}
-            pins={{ comments, focusId: focusCommentId,
-              onCreate: ({ text, mentions, anchor }) => handleSubmitComment({ text, mentions, anchor, scene_id: anchor?.scene_id }),
-              onOpenThread: (c) => { setShowComments(true); loadComments(); setFocusCommentId(c.id); } }}
+            pins={framePins}
             photos={() => {
             // the cast and product photos picked in the image wizard (this browser), so frames keep the real faces and product
             let cast = []; let product = [];
@@ -2427,6 +2454,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           <StoryboardGrid
             className="p-4 md:p-6"
             scenes={scenes}
+            pins={framePins}
             onPlay={() => { setPresentIdx(0); setPresentMode(true); }}
             onOpenScene={(i) => { setPresentIdx(i); setPresentMode(true); }}
             onOpenImage={(si, ii) => setLightbox(itemIndex(imageItems, si, ii))}
@@ -2453,6 +2481,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       {presentMode && scenes.length > 0 && (
         <ScenePresenter
           scenes={scenes}
+          pins={framePins}
           index={Math.min(presentIdx, scenes.length - 1)}
           onIndex={setPresentIdx}
           onClose={() => { setPresentMode(false); setPresentIdx(0); }}
