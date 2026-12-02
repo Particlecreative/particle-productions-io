@@ -519,9 +519,87 @@ const GROWTH_CATEGORY = {
   ],
 };
 
+// ─── Brand partners (2 Dec 2026) ─────────────────────────────────────────────────
+// Other brands ordering work from the Particle studio (Clearstep, Levitas, Blurr, Biomella). Every change to their
+// pages updates this section and adds a dated line here.
+const BRAND_WHATS_NEW = [
+  { date: '2 Dec 2026', items: [
+    '👋 Welcome to Particle Studio’s CP — one place to ask the studio for work and follow it: Home, Requests, New ticket and the Ads Library.',
+    '📊 Home: where every ticket for your brands is — Pending, Working, In review, Fixes, Stuck, Late, Delivered. Pick a brand at the top; click a number to see those tickets.',
+    '👥 You and your teammates share everything: every ticket for your brands shows, whoever asked — “Mine” shows only yours.',
+    '💬 Open any ticket to read its updates, links and files and to write to the studio — it posts on Monday as you.',
+    '🔔 The bell tells you when a ticket for your brands is ready for review, back in fixes, stuck or delivered, and when someone writes on it.',
+    '📄 New ticket reads Google Docs: paste the link and the brief takes what the doc says. If CP can’t open it, set it to “Anyone with the link can view” and send it again.',
+    '🎬 Ads Library: your brands’ finished ads, ready to launch (by brand, video or static) — and Particle’s AfterLife library in the second tab.',
+  ] },
+];
+
+const BRAND_CATEGORY = {
+  id: 'brand-partners',
+  icon: '🤝',
+  label: 'Brand partners',
+  color: 'from-amber-400 to-orange-500',
+  brandOnly: true,
+  sections: [
+    {
+      id: 'brand-whats-new', icon: '✨', label: 'What’s new / updated',
+      summary: `Latest: ${BRAND_WHATS_NEW[0].date} — what changed, newest first.`,
+      keywords: ['new', 'updated', 'changes', 'brand', 'partner'],
+      content: BRAND_WHATS_NEW.map(w => ({ type: 'guide', title: w.date, steps: w.items })),
+    },
+    {
+      id: 'brand-start', icon: '🚀', label: 'Start here',
+      summary: 'What you have in CP and the first thing to do.',
+      keywords: ['start', 'welcome', 'monday', 'menu', 'brand'],
+      content: [
+        { type: 'guide', title: 'Your menu', steps: [
+          'Home — where every ticket for your brands is right now, and the latest movement.',
+          'Requests — every ticket for your brands, whoever asked: by brand, open or delivered, who asked, video or design.',
+          'New ticket — ask the studio for video or design work in plain words (and paste a Google Doc if you have one).',
+          'Ads Library — your finished ads, ready to launch, and Particle’s AfterLife library.',
+        ]},
+        { type: 'guide', title: 'First thing: connect your Monday', steps: [
+          'The first time you sign in, CP asks you to connect your Monday — the account you have in Particle’s Monday.',
+          'After that, your tickets and comments show on Monday as you, and “Requested by” is you.',
+          'Not on Particle’s Monday yet? Ask the studio to add you — until then CP writes your name in the ticket.',
+        ]},
+        { type: 'tips', items: [
+          'You see your brands’ tickets only — never another brand’s.',
+          'The studio schedules and moves the work; you follow it and talk to them on the ticket.',
+        ]},
+      ],
+    },
+    {
+      id: 'brand-tickets', icon: '🎫', label: 'Tickets: ask, follow, talk',
+      summary: 'New ticket, the statuses, and writing to the studio.',
+      keywords: ['ticket', 'request', 'status', 'comment', 'update', 'google doc', 'review'],
+      content: [
+        { type: 'guide', title: 'Ask for something', steps: [
+          'New ticket → say what you need: the brand, the product, the format and sizes, the deadline, references.',
+          'Paste links: Google Docs, Sheets and Slides are read into the brief (set them to “Anyone with the link can view”). Dropbox and Frame.io links stay in the ticket.',
+          'Check the form it fills, then send — the ticket lands on the studio’s Monday boards.',
+        ]},
+        { type: 'guide', title: 'What the statuses mean', steps: [
+          'Pending — waiting for the studio to pick it up.',
+          'Working — an editor or designer is on it.',
+          'In review — a version is ready for you to look at (the Frame.io / Figma link is on the ticket).',
+          'Fixes — your notes are being made.',
+          'Stuck — something is missing; open it to see what.',
+          'Delivered — done; the files are on the ticket and in the Ads Library.',
+        ]},
+        { type: 'tips', items: [
+          'Write your notes on the ticket (open it → the box under the updates) — the editor gets them on Monday right away.',
+          'The bell tells you when a ticket moves to review, fixes, stuck or done, and when someone writes on it.',
+        ]},
+      ],
+    },
+  ],
+};
+
 const CATEGORIES = [
   GROWTH_CATEGORY,
   CREATIVE_CATEGORY,
+  BRAND_CATEGORY,
   {
     id: 'getting-started',
     label: 'Getting Started',
@@ -1228,6 +1306,7 @@ export default function Manual() {
   const isAccounting = role === 'accounting';
   const isGrowth = role === 'growth';
   const isCreativeTeam = role === 'creative';
+  const isBrandPartner = role === 'brand';
 
   const visibleCategories = useMemo(() => {
     return CATEGORIES
@@ -1235,6 +1314,8 @@ export default function Manual() {
         // Growth team: their own section only; admins see it too (to know what the team reads)
         if (isGrowth) return !!cat.growthOnly;
         if (isCreativeTeam) return !!cat.creativeOnly;   // the Creative team: their own section (25 Nov 2026)
+        if (isBrandPartner) return !!cat.brandOnly;      // brand partners: their own section (2 Dec 2026)
+        if (cat.brandOnly && !isAdmin) return false;
         if (cat.creativeOnly && !isAdmin) return false;
         if (cat.growthOnly && !isAdmin) return false;
         if (cat.adminOnly && !isAdmin) return false;
@@ -1246,7 +1327,7 @@ export default function Manual() {
         sections: cat.sections.filter(sec => !sec.particleOnly || isParticle),
       }))
       .filter(cat => cat.sections.length > 0);
-  }, [isAdmin, isParticle, isAccounting, isGrowth]);
+  }, [isAdmin, isParticle, isAccounting, isGrowth, isCreativeTeam, isBrandPartner]);
 
   const filteredCategories = useMemo(() => {
     if (!query.trim()) return visibleCategories;

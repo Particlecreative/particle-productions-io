@@ -7,6 +7,8 @@
  *   • "Uploaded to Meta" is set → the editor / designer ("waiting to spend")
  *   • a new update or reply → the task's people and requester; @mentions → the person tagged; a reply → the update's author
  *   • AfterLife: a creative starts spending on Meta → its maker (a quiet one — AfterLife's data is daily)
+ *   • brand partners (2 Dec 2026): ready for review / done / back in fixes / stuck and new updates on any ticket of
+ *     their brands → everyone on that brand team (role Brand), same dedupe keys so nobody hears it twice
  * Cursors + seen ids per source, so nothing is notified twice and the first run starts "from now". Reads only.
  */
 const monday = require('../monday');
@@ -14,6 +16,7 @@ const { getCreativeConfig } = require('../creative/config');
 const { boardStatuses } = require('../studio/data');
 const store = require('./store');
 const people = require('./people');
+const { brandOf } = require('../studio/brand');
 
 const API = '2025-10';
 const MIN = 60 * 1000;
@@ -23,22 +26,38 @@ const personIds = (raw) => (parse(raw)?.personsAndTeams || parse(raw)?.persons_a
 const first = (name) => String(name || 'Someone').split(' ')[0];
 const itemTitle = (name) => short(String(name || '').split('|').map(s => s.trim()).filter(Boolean).slice(-2).join(' · ') || name, 70);
 
-/** The people and requester of some items (one query). → { itemId: { name, board, people[], requesters[] } } */
-async function itemsPeople(itemIds, personCols, requesterCols) {
+/**
+ * The people, requester and brand of some items (one query). brandCols: [{ status, text }] per board (the Brands column
+ * and the Design board's old Brand text). → { itemId: { name, board, people[], requesters[], brand } }
+ */
+async function itemsPeople(itemIds, personCols, requesterCols, brandCols = []) {
   if (!itemIds.length) return {};
-  const cols = [...new Set([...personCols, ...requesterCols].filter(Boolean))];
-  const d = await monday.mondayQuery('query ($ids: [ID!], $cols: [String!]) { items(ids: $ids, limit: 100) { id name board { id } column_values(ids: $cols) { id value } } }', { ids: itemIds.slice(0, 100), cols });
+  const bcols = brandCols.flatMap(b => [b.status, b.text]).filter(Boolean);
+  const cols = [...new Set([...personCols, ...requesterCols, ...bcols].filter(Boolean))];
+  const d = await monday.mondayQuery('query ($ids: [ID!], $cols: [String!]) { items(ids: $ids, limit: 100) { id name board { id } column_values(ids: $cols) { id value text } } }', { ids: itemIds.slice(0, 100), cols });
   const out = {};
   for (const it of d?.items || []) {
     const cv = Object.fromEntries((it.column_values || []).map(c => [c.id, c.value]));
+    const tx = Object.fromEntries((it.column_values || []).map(c => [c.id, c.text]));
+    const column = brandCols.map(b => tx[b.status]).find(Boolean) || '';
+    const text = brandCols.map(b => tx[b.text]).find(Boolean) || '';
     out[String(it.id)] = {
       name: it.name, board: String(it.board?.id || ''),
       people: [...new Set(personCols.flatMap(c => personIds(cv[c])))],
       requesters: [...new Set(requesterCols.flatMap(c => personIds(cv[c])))],
+      brand: bcols.length ? brandOf({ column, text, name: it.name }).label : null,
     };
   }
   return out;
 }
+
+/** CP users on the brand team of a ticket's brand (role Brand), minus some. */
+async function brandTeam(brand, exceptCp = []) {
+  if (!brand) return [];
+  const list = await require('../userBrands').brandUsers().catch(() => []);
+  return list.filter(u => u.brands.includes(brand) && !exceptCp.includes(u.id)).map(u => u.id);
+}
+const brandColsOf = (cfg) => Object.values(cfg.boards).map(b => ({ status: b.columns.brand_status, text: b.columns.brand }));
 
 /** Monday ids → names (for "Lior moved…"). */
 async function namesOf(ids) {
@@ -75,7 +94,7 @@ async function watchBoard(cfg, bk) {
   }
   let n = 0;
   if (fresh.length) {
-    const items = await itemsPeople([...new Set(fresh.map(e => e.pulse_id))], [c.person], [c.requested_by]);
+    const items = await itemsPeople([...new Set(fresh.map(e => e.pulse_id))], [c.person], [c.requested_by], [{ status: c.brand_status, text: c.brand }]);
     const allIds = Object.values(items).flatMap(i => [...i.people, ...i.requesters]).concat(fresh.map(e => e.user_id));
     for (const e of fresh) if (e.column_id === c.person) allIds.push(...personIds(e.value_raw));
     const [map, names] = await Promise.all([people.cpUsersFor(allIds), namesOf(fresh.map(e => e.user_id))]);
@@ -95,6 +114,9 @@ async function watchBoard(cfg, bk) {
         if (['review', 'delivered', 'fixes', 'stuck'].includes(cat)) {
           const words = { review: 'is ready for review', delivered: 'is done', fixes: 'went back to fixes', stuck: 'is stuck' }[cat];
           n += await store.notify({ ...base, userIds: cp(it.requesters, [e.user_id, ...it.people]), type: 'requests', message: `Your ticket “${itemTitle(it.name)}” ${words} (${to})`, meta: m, dedupe: `rq:${e.id}` });
+          // the brand team (2 Dec 2026) — the same dedupe key, so a requester on the team hears it once
+          const team = await brandTeam(it.brand, cp([e.user_id]));
+          if (team.length) n += await store.notify({ ...base, userIds: team, type: 'requests', message: `${it.brand}: “${itemTitle(it.name)}” ${words} (${to})`, meta: { ...m, brand: it.brand }, dedupe: `rq:${e.id}` });
         }
       } else if (e.column_id === c.person) {
         const before = personIds(e.prev_raw), after = personIds(e.value_raw);
@@ -142,7 +164,7 @@ async function watchComments(cfg) {
   if (fresh.length) {
     const personCols = Object.values(cfg.boards).map(b => b.columns.person);
     const reqCols = Object.values(cfg.boards).map(b => b.columns.requested_by);
-    const items = await itemsPeople([...new Set(fresh.map(u => u.item_id).filter(Boolean))], personCols, reqCols);
+    const items = await itemsPeople([...new Set(fresh.map(u => u.item_id).filter(Boolean))], personCols, reqCols, brandColsOf(cfg));
     // a reply also tells the author of the update it answers
     const parents = {};
     const pids = [...new Set(fresh.filter(u => u.kind === 'reply').map(u => String(u.parent_id)))];
@@ -166,6 +188,9 @@ async function watchComments(cfg) {
       n += await store.notify({ ...base, userIds: cp(tagged), type: 'mention', message: `${who} tagged you on “${itemTitle(it.name)}”: ${say}`, meta, dedupe: `mn:${u.kind}:${u.id}` });
       const crowd = [...it.people, ...it.requesters, ...(u.kind === 'reply' ? [parents[String(u.parent_id)]] : [])];
       n += await store.notify({ ...base, userIds: cp(crowd, [author, ...tagged]), type: 'comment', message: `${who} ${u.kind === 'reply' ? 'replied' : 'wrote'} on “${itemTitle(it.name)}”: ${say}`, meta, dedupe: `cm:${u.kind}:${u.id}` });
+      // the brand team (2 Dec 2026) — not the author themself
+      const team = await brandTeam(it.brand, cp([author]));
+      if (team.length) n += await store.notify({ ...base, userIds: team, type: 'comment', message: `${who} ${u.kind === 'reply' ? 'replied' : 'wrote'} on ${it.brand}’s “${itemTitle(it.name)}”: ${say}`, meta: { ...meta, brand: it.brand }, dedupe: `cm:${u.kind}:${u.id}` });
     }
   }
   await store.saveCursor(name, last, seen);

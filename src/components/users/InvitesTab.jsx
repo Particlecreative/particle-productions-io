@@ -8,7 +8,7 @@ import { inviteApi } from '../../lib/inviteService';
 import { useLive } from '../../lib/useLive';
 import { StudioBrandPicker, cpBrandsFor } from '../growth/BrandScope';
 
-const ROLES = [['Creative', 'Creative — editors & designers'], ['Growth', 'Growth'], ['Viewer', 'Viewer'], ['Studio', 'Studio'], ['Editor', 'Editor']];
+const ROLES = [['Creative', 'Creative — editors & designers'], ['Growth', 'Growth'], ['Brand', 'Brand partner — another brand ordering from the studio'], ['Viewer', 'Viewer'], ['Studio', 'Studio'], ['Editor', 'Editor']];
 const STATUS = {
   sent: ['Link ready', 'bg-gray-100 text-gray-600'],
   opened: ['Opened the link', 'bg-blue-50 text-blue-700'],
@@ -27,7 +27,9 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 const list3 = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
-const message = (i) => (i.role === 'Growth'
+const message = (i) => (i.role === 'Brand'
+  ? `Hi ${first(i.name) || 'there'}! Here’s your personal link to Particle Studio’s CP — ask the studio for work, create tickets and follow every request${i.studio_brands?.length ? ` for ${list3(i.studio_brands)}` : ''}: where it is, its updates, links and comments, and your finished ads. Open it, choose a password, then connect your Monday (a minute):\n${i.url}`
+  : i.role === 'Growth'
   ? `Hi ${first(i.name) || 'there'}! Here’s your personal link to join Particle CP — ask the studio for work, create tickets and follow every request you made (status, updates, links and comments)${i.studio_brands?.length ? ` for ${list3(i.studio_brands)}` : ''}. Open it, choose a password, then connect your Monday (a minute):\n${i.url}`
   : `Hi ${first(i.name) || 'there'}! Here’s your personal link to join Particle CP — the studio’s home for your tasks, deliveries, the brand kit${i.hr_off ? '' : ' and your hours'}. Open it, choose a password, then connect your Monday${i.hr_off ? ' (a minute)' : ' and BambooHR (a minute each)'}:\n${i.url}`);
 
@@ -58,7 +60,8 @@ export default function InvitesTab() {
   const parsed = useMemo(() => [...new Set(emails.split(/[\s,;]+/).map(e => e.trim().toLowerCase()).filter(Boolean))], [emails]);
   const create = async () => {
     setBusy(true); setErr(null);
-    const extra = { ...(role === 'Growth' && brands.length ? { studio_brands: brands, brand_ids: cpBrandsFor(brands) } : {}), ...(hr ? {} : { hr_off: true }) };
+    // a brand partner sees the studio through Particle's CP brand only; their brands decide which tickets (2 Dec 2026)
+    const extra = { ...(role === 'Growth' && brands.length ? { studio_brands: brands, brand_ids: cpBrandsFor(brands) } : {}), ...(role === 'Brand' ? { studio_brands: brands, brand_ids: ['particle'] } : {}), ...(hr && role !== 'Brand' ? {} : { hr_off: true }) };
     try { const r = await inviteApi.create(parsed, role, extra); setMade(r); setEmails(''); load(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const copy = (text, key) => navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(c => (c === key ? null : c)), 1500); }).catch(() => {});
@@ -83,17 +86,17 @@ export default function InvitesTab() {
                 {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </label>
-            {role === 'Growth' && (
-              <div className="text-[11.5px] font-semibold text-gray-500">Their brands <span className="font-normal text-gray-400">(optional — their pages start on these)</span>
+            {(role === 'Growth' || role === 'Brand') && (
+              <div className="text-[11.5px] font-semibold text-gray-500">Their brands <span className="font-normal text-gray-400">{role === 'Brand' ? '(they only see these brands’ tickets)' : '(optional — their pages start on these)'}</span>
                 <div className="mt-1"><StudioBrandPicker compact value={brands} onChange={setBrands} /></div>
-                {brands.length > 0 && <div className="mt-1 font-normal text-[11px] text-gray-400">CP access: {cpBrandsFor(brands).map(b => b[0].toUpperCase() + b.slice(1)).join(', ')}</div>}
+                {brands.length > 0 && role === 'Growth' && <div className="mt-1 font-normal text-[11px] text-gray-400">CP access: {cpBrandsFor(brands).map(b => b[0].toUpperCase() + b.slice(1)).join(', ')}</div>}
               </div>
             )}
-            <label className="flex items-start gap-2 text-[11.5px] font-semibold text-gray-500">
+            {role !== 'Brand' && <label className="flex items-start gap-2 text-[11.5px] font-semibold text-gray-500">
               <input type="checkbox" checked={hr} onChange={(e) => setHr(e.target.checked)} className="mt-0.5" />
               <span>Uses BambooHR <span className="block font-normal text-gray-400">My HR and clock in / out. Untick for people outside the company.</span></span>
-            </label>
-            <button type="button" onClick={create} disabled={busy || !parsed.length} className="flex items-center justify-center gap-2 text-[13px] font-bold px-4 py-2.5 rounded-xl text-white disabled:opacity-40" style={{ background: 'var(--brand-primary)' }}>
+            </label>}
+            <button type="button" onClick={create} disabled={busy || !parsed.length || (role === 'Brand' && !brands.length)} className="flex items-center justify-center gap-2 text-[13px] font-bold px-4 py-2.5 rounded-xl text-white disabled:opacity-40" style={{ background: 'var(--brand-primary)' }}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />} Create {parsed.length > 1 ? `${parsed.length} links` : 'the link'}
             </button>
           </div>

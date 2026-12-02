@@ -130,7 +130,7 @@ router.get('/brand/page/:n', async (req, res) => {
 router.use(verifyJWT);
 router.use((req, res, next) => {
   // Growth reaches only what middleware/auth.js lists for it (dashboard, campaigns, the ticket creator)
-  if ((RANK[req.user?.role] ?? -1) < RANK.Editor && req.user?.role !== 'Growth' && req.user?.role !== 'Creative') return res.status(403).json({ error: 'Editor access required' });
+  if ((RANK[req.user?.role] ?? -1) < RANK.Editor && !['Growth', 'Creative', 'Brand'].includes(req.user?.role)) return res.status(403).json({ error: 'Editor access required' });
   const brandId = String(req.query.brand_id || req.body?.brand_id || DEFAULT_BRAND);
   const u = req.user || {};
   if (!(u.super_admin || u.brand_id === brandId || (u.brand_ids || []).includes(brandId))) return res.status(403).json({ error: 'No access to this brand' });
@@ -170,6 +170,25 @@ router.get('/my-requests', async (req, res) => {
   } catch (err) { errorJson(res, err); }
 });
 
+// Brand partners (2 Dec 2026): every ticket of their brands — Home, Requests and the Ads Library (lib/studio/brandTickets.js).
+// Admins / editors can preview it with ?brands=Blurr,Biomella.
+const brandPreviewer = (req) => (RANK[req.user?.role] ?? -1) >= RANK.Editor || !!req.user?.super_admin;
+async function brandData(req) {
+  if (req.user?.role !== 'Brand' && !brandPreviewer(req)) throw Object.assign(new Error('For brand partners'), { status: 403 });
+  const pick = req.user?.role !== 'Brand' && req.query.brands ? String(req.query.brands).split(',').slice(0, 6) : null;
+  return require('../lib/studio/brandTickets').getBrandTickets({ user: req.user, brands: pick, brandId: req.brandId, force: req.query.force === '1' });
+}
+router.get('/brand-requests', async (req, res) => {
+  try { res.json({ ...(await brandData(req)), today: W.localDate(Date.now()) }); } catch (err) { errorJson(res, err); }
+});
+// their finished work — the Ads Library's "My ads" (delivered tickets of their brands, the last year)
+router.get('/brand-library', async (req, res) => {
+  try {
+    const d = await brandData(req);
+    res.json({ brands: d.brands, items: d.items.filter(it => !it.open), people: d.people, warnings: d.warnings, generated_at: d.generated_at });
+  } catch (err) { errorJson(res, err); }
+});
+
 // The Creative team's own tasks (25 Nov 2026): every ticket they're the editor / designer on — Board, My tasks, Home
 router.get('/my-tasks', async (req, res) => {
   try {
@@ -189,7 +208,14 @@ router.get('/thumbs', async (req, res) => {
     let meId = null;
     const mayAll = req.user?.role !== 'Creative';
     if (!mayAll) meId = (await require('../lib/studio/myRequests').mondayIdOf(req.user).catch(() => null))?.id || null;
-    res.json({ thumbs: await require('../lib/studio/thumbs').urlsFor(ids, { brandId: req.brandId, meId, mayAll }) });
+    // brand partners: only their brands' tickets' pictures (2 Dec 2026)
+    let want = ids;
+    if (req.user?.role === 'Brand') {
+      const mine = new Set((await require('../lib/studio/brandTickets').getBrandTickets({ user: req.user, brandId: req.brandId })).items.map(it => String(it.id)));
+      want = ids.filter(id => mine.has(id));
+      if (!want.length) return res.json({ thumbs: {} });
+    }
+    res.json({ thumbs: await require('../lib/studio/thumbs').urlsFor(want, { brandId: req.brandId, meId, mayAll }) });
   } catch (err) { errorJson(res, err); }
 });
 
@@ -314,9 +340,18 @@ router.put('/items/:itemId/checklist', async (req, res) => {
  */
 async function creativeOwn(req, res, itemId) {
   const role = req.user?.role;
+  if (role === 'Brand') return brandOwn(req, res, itemId);
   if (role !== 'Creative' && role !== 'Growth') return true;
   const ok = await require('../lib/studio/myTasks').isMine({ brandId: req.brandId, user: req.user, itemId }).catch(() => false);
   if (!ok) res.status(403).json({ error: role === 'Growth' ? 'You can comment on the tickets you asked for — open this one in Monday' : 'That ticket isn’t yours — only its editor / designer or requester can change it here', code: 'not_yours' });
+  return ok;
+}
+
+/** Brand partners see and talk on their brands' tickets only (2 Dec 2026). Answers false (and has replied 403) otherwise. */
+async function brandOwn(req, res, itemId) {
+  if (req.user?.role !== 'Brand') return true;
+  const ok = await require('../lib/studio/brandTickets').isBrandTicket(req.user, itemId).catch(() => false);
+  if (!ok) res.status(403).json({ error: 'That ticket isn’t one of your brands’', code: 'not_your_brand' });
   return ok;
 }
 
@@ -462,6 +497,7 @@ const UPD = require('../lib/studio/updates');
 const updateFiles = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 5 } });
 router.get('/items/:itemId/updates', async (req, res) => {
   try {
+    if (!(await brandOwn(req, res, req.params.itemId))) return;
     const config = await getCreativeConfig(req.brandId);
     res.json(await UPD.listUpdates(config, req.params.itemId, { page: req.query.page }));
   } catch (err) { errorJson(res, err); }
@@ -518,6 +554,7 @@ router.patch('/items/:itemId/link', async (req, res) => {
 // The task's history (status moves, people, timeline and deadline changes) from Monday's activity log
 router.get('/items/:itemId/activity', async (req, res) => {
   try {
+    if (!(await brandOwn(req, res, req.params.itemId))) return;
     const config = await getCreativeConfig(req.brandId);
     res.json(await UPD.activity(config, req.params.itemId));
   } catch (err) { errorJson(res, err); }
@@ -544,13 +581,25 @@ async function ticketPeople(brandId, user) {
 async function formFor(req) {
   const config = await getCreativeConfig(req.brandId);
   const people = await ticketPeople(req.brandId, req.user);
-  return { config, people, form: await tickets.ticketForm(config, people) };
+  const form = await tickets.ticketForm(config, people);
+  // brand partners (2 Dec 2026): their brands only, and only their team as "requested by"
+  if (req.user?.role === 'Brand') {
+    const brands = await require('../lib/userBrands').of(req.user.id);
+    const team = await require('../lib/studio/brandTickets').teamOf(brands).catch(() => []);
+    const mine = new Set(team.map(t => t.monday_id).filter(Boolean));
+    form.people = { ...form.people, requesters: (form.people?.requesters || []).filter(r => mine.has(String(r.id))) };
+    for (const b of Object.values(form.boards || {})) {
+      for (const f of b.fields || []) if (f.key === 'brand') f.options = brands;
+    }
+    form.brand_partner = { brands };
+  }
+  return { config, people: form.people || people, form };
 }
 
 router.get('/ticket-form', async (req, res) => {
   try {
     const { form } = await formFor(req);
-    res.json({ ...form, recent: await tickets.recentTickets(12), empty: tickets.emptyFields() });
+    res.json({ ...form, recent: req.user?.role === 'Brand' ? [] : await tickets.recentTickets(12), empty: tickets.emptyFields() });
   } catch (err) { errorJson(res, err); }
 });
 
@@ -641,7 +690,17 @@ router.post('/ticket/submit', async (req, res) => {
   try {
     if (req.body?.confirm !== true) return res.status(400).json({ error: 'Confirm the ticket first' });
     const { config, people, form } = await formFor(req);
-    const out = await tickets.submitTicket({ config, form, board: req.body.board, fields: req.body.fields, people, user: req.user, conversation: req.body.conversation, files: req.body.files, brandId: req.brandId });
+    let fields = req.body.fields;
+    if (form.brand_partner) {   // a brand partner's ticket is for one of their brands (2 Dec 2026)
+      const brands = form.brand_partner.brands;
+      const b = String(fields?.brand || '').trim();
+      if (!brands.includes(b)) {
+        if (brands.length === 1) fields = { ...fields, brand: brands[0] };
+        else return res.status(400).json({ error: `Pick the brand — ${brands.join(', ')}` });
+      }
+    }
+    const out = await tickets.submitTicket({ config, form, board: req.body.board, fields, people, user: req.user, conversation: req.body.conversation, files: req.body.files, brandId: req.brandId });
+    if (form.brand_partner) monday.clearCache(`studio:${req.brandId}:brandtickets:`);   // it shows on their Home right away
     res.json({ ok: true, ...out });
   } catch (err) { errorJson(res, err); }
 });

@@ -17,7 +17,7 @@ const db = require('../db');
 const { seal, unseal } = require('./studio/secrets');
 
 const TTL_DAYS = 14;
-const ROLES = new Set(['Creative', 'Growth', 'Viewer', 'Studio', 'Editor']);   // never Admin by link
+const ROLES = new Set(['Creative', 'Growth', 'Brand', 'Viewer', 'Studio', 'Editor']);   // never Admin by link (Brand: brand partners, 2 Dec 2026)
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 let ready = null;
@@ -87,12 +87,8 @@ async function create({ emails, role = 'Creative', brandIds = ['particle'], stud
        ORDER BY created_at DESC LIMIT 1`, [email]);
     let invite = pending[0];
     let token = invite ? unseal(invite.token_sealed) : null;
-    if (invite && invite.role !== role) {           // a different role → a fresh link
-      await db.query('UPDATE user_invites SET revoked_at = NOW() WHERE id = $1', [invite.id]);
-      invite = null; token = null;
-    }
-    if (invite && token) {                           // the same link — with the access chosen now
-      ({ rows: [invite] } = await db.query('UPDATE user_invites SET brand_ids = $2, studio_brands = $3, hr_off = $4 WHERE id = $1 RETURNING *', [invite.id, bids, sbs.length ? sbs : null, hrOff ? true : null]));
+    if (invite && token) {                           // the same link — with the role and access chosen now (2 Dec 2026: links already sent keep working)
+      ({ rows: [invite] } = await db.query('UPDATE user_invites SET brand_ids = $2, studio_brands = $3, hr_off = $4, role = $5 WHERE id = $1 RETURNING *', [invite.id, bids, sbs.length ? sbs : null, hrOff ? true : null, role]));
     }
     if (!invite || !token) ({ invite, token } = await newInvite({ email, role, brandIds: bids, studioBrands: sbs, hrOff, by }));
     out.push({ id: invite.id, email, role: invite.role, status: statusOf(invite), url: linkFor(appUrl, token), expires_at: invite.expires_at, studio_brands: invite.studio_brands || [], hr_off: invite.hr_off === true });

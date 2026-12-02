@@ -68,6 +68,9 @@ const CreativeStudioPage = lazyPage(() => import('./pages/growth/CreativeStudio'
 const NewTicketPage = lazyPage(() => import('./pages/growth/NewTicketPage'));
 const CampaignTrackerPage = lazyPage(() => import('./pages/growth/CampaignTrackerPage'));
 const AdsLibraryPage = lazyPage(() => import('./pages/growth/AdsLibraryPage'));
+const PartnerHome = lazyPage(() => import('./pages/partner/PartnerHome'));
+const PartnerRequests = lazyPage(() => import('./pages/partner/PartnerRequests'));
+const PartnerAds = lazyPage(() => import('./pages/partner/PartnerAds'));
 const TvProductionsPage = lazyPage(() => import('./pages/growth/TvProductionsPage'));
 const TvLibraryPage = lazyPage(() => import('./pages/growth/TvLibraryPage'));
 const OnAirPage = lazyPage(() => import('./pages/onair/OnAirPage'));
@@ -115,12 +118,16 @@ const GROWTH_PATHS = ['/creative-studio', '/medium', '/new-ticket', '/campaigns'
 const CREATIVE_PATHS = ['/home', '/my-studio', '/my-reel', '/medium', '/new-ticket', '/productions-view', '/tv-library', '/ads-library', '/on-air', '/my-afterlife', '/team-weekly', '/brand-kit', '/passwords', '/my-hr', '/welcome', '/manual'];
 const CREATIVE_RE = [/^\/creative-reports\/[0-9a-f-]{36}\/present$/];   // the team deck, presented
 
+// Brand partners (2 Dec 2026): other brands ordering work from the studio — their Home, Requests, Ads Library, New ticket
+const BRAND_PATHS = ['/partner', '/new-ticket', '/welcome', '/manual'];
+
 function ProtectedRoute({ children, adminOnly = false, blockForAccounting = false, blockForStudio = false }) {
-  const { user, loading, isAdmin, isAccounting, isStudio, isGrowth, isCreative } = useAuth();
+  const { user, loading, isAdmin, isAccounting, isStudio, isGrowth, isCreative, isBrand } = useAuth();
   const location = useLocation();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
   if (isGrowth && !GROWTH_PATHS.some(p => location.pathname === p || location.pathname.startsWith(`${p}/`))) return <Navigate to="/creative-studio" replace />;
+  if (isBrand && !BRAND_PATHS.some(p => location.pathname === p || location.pathname.startsWith(`${p}/`))) return <Navigate to="/partner" replace />;
   if (isCreative && !CREATIVE_PATHS.some(p => location.pathname === p || location.pathname.startsWith(`${p}/`)) && !CREATIVE_RE.some(re => re.test(location.pathname))) return <Navigate to="/home" replace />;
   if (adminOnly && !isAdmin) return <Navigate to="/" replace />;
   if (blockForAccounting && isAccounting) return <Navigate to="/financial" replace />;
@@ -202,6 +209,10 @@ function AppRoutes() {
         <Route path="/new-ticket" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<NewTicketPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/campaigns" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<CampaignTrackerPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/ads-library" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<AdsLibraryPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
+        {/* Brand partners (2 Dec 2026) — admins / editors can open these too, to see what a brand sees */}
+        <Route path="/partner" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<PartnerHome />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/partner/requests" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<PartnerRequests />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/partner/ads" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<PartnerAds />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/tv-productions" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<TvProductionsPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/tv-library" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<TvLibraryPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/on-air" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<OnAirPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />

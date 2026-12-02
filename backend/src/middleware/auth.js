@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 
-const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Growth: 1, Creative: 1, Editor: 2, Admin: 3 };
+const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Growth: 1, Creative: 1, Brand: 1, Editor: 2, Admin: 3 };
 
 /**
  * Growth team (Tomer, 17 Nov 2026): one Growth Studio — productions as timelines (no money), the TV + Ads Library,
@@ -115,6 +115,34 @@ const CREATIVE_ALLOW = [
 const creativeMay = (method, path) => CREATIVE_ALLOW.some(([m, p]) => m.test(method) && p.test(path));
 
 /**
+ * Brand partners (Tomer, 2 Dec 2026): people from other brands — Efi & Roei for Clearstep, Levitas, Blurr and Biomella —
+ * who order work from the Particle studio. The smallest CP: their brands' tickets (Home + Requests), New ticket, the
+ * Ads Library (their finished ads + Particle's AfterLife), Monday, notifications, Manual. Never money, never HR, never
+ * Particle's other work. routes/studio.js checks every ticket they open or comment on is one of their brands'.
+ */
+const BRAND_ALLOW = [
+  [/^GET$/, /^\/api\/auth\/me$/],
+  [/^(GET|POST|PATCH|DELETE)$/, /^\/api\/notifications(\/[^/]+(\/read)?|\/read-all)?$/],
+  [/^(GET|PUT)$/, /^\/api\/notifications\/settings$/],
+  [/^GET$/, /^\/api\/brands$/],
+  [/^GET$/, /^\/api\/settings\/[a-z0-9_]+$/i],                      // logo / colours / fonts only (settings.js)
+  [/^(GET|PUT)$/, /^\/api\/settings\/view-order\/(sidebar|sidebar_hidden|brand-[a-z0-9-]+)$/],
+  [/^GET$/, /^\/api\/me\/onboarding$/],
+  [/^(GET|POST|DELETE)$/, /^\/api\/me\/monday(\/(token|connect))?$/],
+  [/^POST$/, /^\/api\/me\/activity$/],
+  // their brands' tickets, a ticket's conversation and history, its pictures; New ticket
+  [/^GET$/, /^\/api\/studio\/(brand-requests|brand-library|thumbs|ticket-form)$/],
+  [/^GET$/, /^\/api\/studio\/items\/\d+\/(updates|activity)$/],
+  [/^POST$/, /^\/api\/studio\/items\/\d+\/updates$/],
+  [/^POST$/, /^\/api\/studio\/items\/\d+\/updates\/\d+\/like$/],
+  [/^PUT$/, /^\/api\/studio\/items\/\d+\/updates\/\d+$/],
+  [/^POST$/, /^\/api\/studio\/ticket\/(draft|plan|files|submit)$/],
+  // Ads Library → the Particle tab (AfterLife's Fresh to test)
+  [/^GET$/, /^\/api\/growth\/afterlife-pass$/],
+];
+const brandMay = (method, path) => BRAND_ALLOW.some(([m, p]) => m.test(method) && p.test(path));
+
+/**
  * Middleware: verifies JWT from Authorization: Bearer <token>
  * Attaches decoded payload to req.user.
  */
@@ -137,6 +165,10 @@ function verifyJWT(req, res, next) {
   if (req.user?.role === 'Creative') {
     const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
     if (!creativeMay(req.method, path)) return res.status(403).json({ error: 'Not part of the Creative team’s CP', code: 'creative_only' });
+  }
+  if (req.user?.role === 'Brand') {
+    const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
+    if (!brandMay(req.method, path)) return res.status(403).json({ error: 'Not part of your brand’s CP', code: 'brand_only' });
   }
   next();
 }
@@ -176,7 +208,8 @@ function requireSuperAdmin(req, res, next) {
 
 const isGrowth = (req) => req.user?.role === 'Growth';
 const isCreative = (req) => req.user?.role === 'Creative';
+const isBrand = (req) => req.user?.role === 'Brand';
 // The curated roles: their own small CP, no money
-const isCurated = (req) => isGrowth(req) || isCreative(req);
+const isCurated = (req) => isGrowth(req) || isCreative(req) || isBrand(req);
 
-module.exports = { verifyJWT, requireEditor, requireAdmin, requireSuperAdmin, growthMay, creativeMay, isGrowth, isCreative, isCurated, RANK, GROWTH_ALLOW, CREATIVE_ALLOW };
+module.exports = { verifyJWT, requireEditor, requireAdmin, requireSuperAdmin, growthMay, creativeMay, brandMay, isGrowth, isCreative, isBrand, isCurated, RANK, GROWTH_ALLOW, CREATIVE_ALLOW, BRAND_ALLOW };

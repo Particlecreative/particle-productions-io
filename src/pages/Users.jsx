@@ -12,11 +12,12 @@ import { StudioBrandPicker } from '../components/growth/BrandScope';
 const IS_DEV = import.meta.env.DEV;
 
 // Growth (17 Nov 2026): the growth team — the Growth Studio only (productions without money, libraries, Medium, tickets)
-const ROLES = ['Viewer', 'Growth', 'Creative', 'Studio', 'Editor', 'Admin', 'Accounting'];   // Creative = video editors & designers' own CP (25 Nov 2026)
+const ROLES = ['Viewer', 'Growth', 'Creative', 'Brand', 'Studio', 'Editor', 'Admin', 'Accounting'];   // Creative = video editors & designers' own CP (25 Nov 2026); Brand = brand partners (2 Dec 2026)
 
 const ROLE_STYLES = {
   Growth:     'bg-teal-50 border-teal-200 text-teal-700',
   Creative:   'bg-violet-50 border-violet-200 text-violet-700',
+  Brand:      'bg-amber-50 border-amber-200 text-amber-800',
   Admin:      'bg-blue-50 border-blue-200 text-blue-700',
   Editor:     'bg-green-50 border-green-200 text-green-700',
   Studio:     'bg-pink-50 border-pink-200 text-pink-700',
@@ -409,8 +410,8 @@ function UsersTab() {
                         {ROLES.map(r => <option key={r}>{r}</option>)}
                       </select>
                     </div>
-                    {u.role === 'Growth' && (
-                      <div className="mt-1.5 max-w-[260px]" title="Their brands — the Growth pages start on these">
+                    {(u.role === 'Growth' || u.role === 'Brand') && (
+                      <div className="mt-1.5 max-w-[260px]" title={u.role === 'Brand' ? 'Their brands — they only see these brands’ tickets' : 'Their brands — the Growth pages start on these'}>
                         <StudioBrandPicker compact value={u.studio_brands || []} onChange={(next) => handleStudioBrands(u.id, next)} />
                         <label className="mt-1 flex items-center gap-1.5 text-[10.5px] text-gray-500" title="My HR and clock in / out">
                           <input type="checkbox" checked={!u.hr_off} onChange={(e) => handleHrOff(u.id, !e.target.checked)} /> Uses BambooHR

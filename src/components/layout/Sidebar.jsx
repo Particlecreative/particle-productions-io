@@ -5,7 +5,7 @@ import {
   History, FileText, FileSignature, Clapperboard, Users2, GripVertical,
   GanttChartSquare, Check, Star, Sun, Moon, Grid3x3, X as XIcon, Scroll, CheckSquare, Presentation, Radar, Library, Landmark, SpellCheck, Sparkles,
   EyeOff, Plus, Rocket, Activity, Megaphone, Smartphone, Tv, Radio, Home, KanbanSquare, Gauge,
- KeyRound, Timer, Hourglass, Film, Palette, GalleryHorizontalEnd } from 'lucide-react';
+ KeyRound, Timer, Hourglass, Film, Palette, GalleryHorizontalEnd, Inbox } from 'lucide-react';
 import {
   DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors,
 } from '@dnd-kit/core';
@@ -31,6 +31,11 @@ const DEFAULT_NAV_ITEMS = [
   { to: '/ads-library',     icon: Smartphone,       label: 'Ads Library',     sub: 'powered by AfterLife', growth: true, growthOnly: true },
   { to: '/tv-productions',  icon: Clapperboard,     label: 'TV Productions',                              growth: true, growthOnly: true },
   { to: '/tv-library',      icon: Tv,               label: 'TV Library',                                  growth: true, growthOnly: true },
+  // Brand partners (2 Dec 2026): other brands ordering work from the studio — only they see these (brandOnly)
+  { to: '/partner',          icon: Home,         label: 'Home',          sub: 'where everything is', exact: true, brandOnly: true },
+  { to: '/partner/requests', icon: Inbox,        label: 'Requests',      sub: 'every ticket',        brandOnly: true },
+  { to: '/new-ticket',       icon: Plus,         label: 'New ticket',                                brandOnly: true },
+  { to: '/partner/ads',      icon: Smartphone,   label: 'Ads Library',   sub: 'ready to launch',     brandOnly: true },
   // Creative team — editors & designers (25 Nov 2026): their own CP — only they see these (creativeOnly)
   { to: '/home',             icon: Home,         label: 'Home',          sub: 'my day',              creative: true, creativeOnly: true },
   { to: '/my-studio',        icon: KanbanSquare, label: 'My Studio',     sub: 'board · tasks',       creative: true, creativeOnly: true },
@@ -195,6 +200,7 @@ export default function Sidebar({ open, onToggle }) {
 
   const isStudio = user?.role === 'Studio';
   const isGrowth = user?.role === 'Growth';
+  const isBrand = user?.role === 'Brand';
   const isCreative = user?.role === 'Creative';
   // Pages this person is allowed to see (role, brand, group access)…
   const allowedItems = navItems
@@ -202,6 +208,8 @@ export default function Sidebar({ open, onToggle }) {
     .filter(i => (isGrowth ? (i.growth && !i.creativeOnly) || i.to === '/manual' || i.everyone : !i.growthOnly))
     // Creative team: their own entries (+ Manual); nobody else sees those
     .filter(i => (isCreative ? i.creativeOnly || i.to === '/manual' || i.everyone : !i.creativeOnly))
+    // Brand partners: their own entries (+ Manual) — nothing of Particle's
+    .filter(i => (isBrand ? i.brandOnly || i.to === '/manual' : !i.brandOnly))
     .filter(i => !isAccounting || !i.accountingHide)
     .filter(i => !isStudio || !i.studioHide)
     .filter(i => !i.particleOnly || brand.id === 'particle')
@@ -270,10 +278,12 @@ export default function Sidebar({ open, onToggle }) {
           </button>
         </div>
 
-        {/* Brand Switcher */}
-        <div className={clsx('px-2 py-3 border-b border-white/10', !open && 'px-1')}>
-          <BrandSwitcher compact={!open} />
-        </div>
+        {/* Brand Switcher — not for brand partners (they only see their own brands' tickets) */}
+        {!isBrand && (
+          <div className={clsx('px-2 py-3 border-b border-white/10', !open && 'px-1')}>
+            <BrandSwitcher compact={!open} />
+          </div>
+        )}
 
         {/* Nav */}
         <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
@@ -425,7 +435,20 @@ export default function Sidebar({ open, onToggle }) {
       </div>
 
       {/* Mobile Bottom Nav — the Growth team (17 Nov 2026) and the Creative team (25 Nov 2026) get their own pages */}
-      {isCreative ? (
+      {isBrand ? (
+        <div className="mobile-nav">
+          {[['/partner', Home, 'Home'], ['/partner/requests', Inbox, 'Requests'], ['/new-ticket', Plus, 'Ticket'], ['/partner/ads', Smartphone, 'Ads']].map(([to, Icon, label]) => (
+            <NavLink key={to} to={to} end={to === '/partner'} className={({ isActive }) => clsx('sidebar-link flex-col', isActive && 'active')}>
+              <Icon size={18} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+          <button onClick={() => setShowMoreMenu(true)} className="sidebar-link flex-col">
+            <Grid3x3 size={18} />
+            <span>More</span>
+          </button>
+        </div>
+      ) : isCreative ? (
         <div className="mobile-nav">
           {[['/home', Home, 'Home'], ['/my-studio', KanbanSquare, 'Board'], ['/new-ticket', Plus, 'Ticket'], ['/on-air', Radio, 'On Air']].map(([to, Icon, label]) => (
             <NavLink key={to} to={to} className={({ isActive }) => clsx('sidebar-link flex-col', isActive && 'active')}>
@@ -496,7 +519,10 @@ export default function Sidebar({ open, onToggle }) {
               </button>
             </div>
             <div className="grid grid-cols-3 gap-3">
-              {(isCreative ? [
+              {(isBrand ? [
+                { to: '/welcome',          icon: CheckSquare,  label: 'My Monday' },
+                { to: '/manual',           icon: BookOpen,     label: 'Manual' },
+              ] : isCreative ? [
                 { to: '/medium',           icon: Sparkles,     label: 'Briefs' },
                 { to: '/productions-view', icon: Clapperboard, label: 'Productions' },
                 { to: '/tv-library',       icon: Tv,           label: 'TV Library' },
@@ -585,7 +611,7 @@ function SortableNavItem({ to, icon: Icon, label, sub, badge, badgeColor, onHide
       </button>
       <NavLink
         to={to}
-        end={to === '/' || to === '/financial'}
+        end={to === '/' || to === '/financial' || to === '/partner'}
         className={({ isActive }) => clsx('sidebar-link flex-1', isActive && 'active')}
       >
         <div className="relative flex-shrink-0">
@@ -622,7 +648,7 @@ function SidebarLink({ to, icon: Icon, label, collapsed, badge, badgeColor }) {
   return (
     <NavLink
       to={to}
-      end={to === '/' || to === '/financial'}
+      end={to === '/' || to === '/financial' || to === '/partner'}
       className={({ isActive }) => clsx('sidebar-link', isActive && 'active')}
     >
       <div className="relative flex-shrink-0">

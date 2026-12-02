@@ -47,6 +47,27 @@ export const studioApi = {
   dashboard: async ({ from, to, force = false, lite = false }) => (LIVE ? call(`/dashboard?from=${from}&to=${to}${force ? '&force=1' : ''}${lite ? '&lite=1' : ''}`) : (await fx()).studioFixture({ from, to })),
   /** Every Video + Design ticket that has a Campaign (Campaign Tracker) */
   campaigns: async ({ force = false } = {}) => (LIVE ? call(`/campaigns${force ? '?force=1' : ''}`) : (await fx()).fixtureCampaigns()),
+  /**
+   * Brand partners (2 Dec 2026): every ticket of their brands (any requester) + their team. brands: an admin's preview
+   * pick. Local preview: the sample tickets of those brands, the first requesters playing the team.
+   */
+  brandRequests: async ({ force = false, brands = null } = {}) => (LIVE
+    ? call(`/brand-requests?${new URLSearchParams({ ...(force ? { force: '1' } : {}), ...(brands?.length ? { brands: brands.join(',') } : {}) })}`)
+    : (async () => {
+      const d = (await fx()).fixtureCampaigns();
+      let mine = brands;
+      if (!mine?.length) { try { mine = JSON.parse(sessionStorage.getItem('cp_user') || '{}').studio_brands || []; } catch { mine = []; } }
+      const items = d.items.filter(it => mine.includes(it.brand?.label));
+      const askers = [...new Set(items.flatMap(it => it.requested_by))].slice(0, 2);
+      const team = askers.map((id, i) => ({ cp_id: `dev-${i}`, name: d.requesters?.[id]?.name || d.people?.[id]?.name || `Teammate ${i + 1}`, monday_id: id }));
+      const people = { ...(d.people || {}) };
+      for (const [id, r] of Object.entries(d.requesters || {})) people[id] = people[id] || { id, name: r.name, photo: null };
+      return { brands: mine, team, me: team[0] || null, items: items.map(it => ({ ...it, team: it.requested_by.some(x => askers.includes(x)) })), people, boards: d.boards, warnings: [], generated_at: d.generated_at, today: d.today };
+    })()),
+  /** Brand partners: their finished work (delivered tickets of their brands) — the Ads Library's "My ads" */
+  brandLibrary: async ({ brands = null } = {}) => (LIVE
+    ? call(`/brand-library${brands?.length ? `?brands=${encodeURIComponent(brands.join(','))}` : ''}`)
+    : (async () => { const d = await studioApi.brandRequests({ brands }); return { ...d, items: d.items.filter(it => !it.open) }; })()),
   /** Creative Studio → My requests: the tickets the signed-in person asked for */
   myRequests: async ({ force = false } = {}) => (LIVE ? call(`/my-requests${force ? '?force=1' : ''}`) : (async () => {
     const d = (await fx()).fixtureCampaigns();

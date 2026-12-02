@@ -7,6 +7,7 @@ export function routeOf(n, role = '') {
   const m = link.match(/^task:(\d+)$/);
   if (m) {
     if (role === 'Creative') return { to: `/my-studio?task=${m[1]}` };
+    if (role === 'Brand') return { to: `/partner?ticket=${m[1]}` };   // brand partners (2 Dec 2026)
     if (['Admin', 'Editor', 'Studio'].includes(role)) return { to: `/studio?task=${m[1]}` };
     return n?.meta?.monday_url ? { href: n.meta.monday_url } : null;
   }

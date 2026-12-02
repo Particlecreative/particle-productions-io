@@ -34,7 +34,8 @@ export const GrowthScopeProvider = Ctx.Provider;
 /** "Your brands · All brands" — shown only to people with brands set. */
 export function BrandScopeBar() {
   const { mine, all, setAll } = useGrowthScope();
-  if (!mine.length) return null;
+  const { isBrand } = useAuth();
+  if (!mine.length || isBrand) return null;   // brand partners only ever see their brands — nothing to switch
   return (
     <div className="flex items-center rounded-xl border border-gray-200 bg-white p-0.5" role="group" aria-label="Which brands to show">
       <button type="button" onClick={() => setAll(false)} aria-pressed={!all} title={`Only ${mine.join(', ')}`}

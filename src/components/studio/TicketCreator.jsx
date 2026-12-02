@@ -675,6 +675,10 @@ export default function TicketCreator({ api = studioApi, share = null }) {
                     {s.ok ? 'Read' : 'Couldn’t read'} · {s.type === 'link' ? (s.title || shortUrl(s.url)).slice(0, 40) : s.name}
                   </span>
                 ))}
+                {/* what to do about a link CP couldn't open (2 Dec 2026: a Google Doc on another company's Google) */}
+                {m.sources.filter(s => !s.ok && s.type === 'link' && s.note && /google doc|anyone with the link/i.test(s.note)).slice(0, 2).map((s, j) => (
+                  <span key={`n${j}`} className="basis-full text-[11px] leading-snug text-amber-800">⚠ {s.note}</span>
+                ))}
               </div>
             )}
           </div>

@@ -54,4 +54,14 @@ async function setHrOff(userId, off) {
   return !!off;
 }
 
-module.exports = { ensure, clean, of, set, hrOff, setHrOff, LABELS: BRANDS.map(b => b.name) };
+/** Everyone with role Brand and their brands → [{ id, brands }] (for notifications; cached 5 minutes). */
+let teamCache = { at: 0, list: [] };
+async function brandUsers() {
+  if (Date.now() - teamCache.at < 5 * 60 * 1000) return teamCache.list;
+  const { rows } = await db.query(`SELECT id, to_jsonb(u)->'studio_brands' AS b FROM users u
+    WHERE role = 'Brand' AND COALESCE(active, true) AND deleted_at IS NULL`);
+  teamCache = { at: Date.now(), list: rows.map(r => ({ id: String(r.id), brands: clean(r.b || []) })).filter(u => u.brands.length) };
+  return teamCache.list;
+}
+
+module.exports = { ensure, clean, of, set, hrOff, setHrOff, brandUsers, LABELS: BRANDS.map(b => b.name) };

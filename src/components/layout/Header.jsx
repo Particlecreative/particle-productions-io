@@ -11,8 +11,8 @@ import NotificationsPanel from '../notifications/NotificationsPanel';
 import clsx from 'clsx';
 
 export default function Header({ onMenuToggle }) {
-  const { user, logout, isGrowth: growthRole, isCreative } = useAuth();
-  const isGrowth = growthRole || isCreative;   // curated roles: no global search
+  const { user, logout, isGrowth: growthRole, isCreative, isBrand } = useAuth();
+  const isGrowth = growthRole || isCreative || isBrand;   // curated roles: no global search
   const { brand } = useBrand();
   const { unreadCount } = useNotifications();
   const { currency, toggleCurrency } = useCurrency();
@@ -83,7 +83,7 @@ export default function Header({ onMenuToggle }) {
         </button>}
 
         {/* Currency Toggle — not for the creative team: their CP never shows money (29 Nov 2026) */}
-        {!isCreative && <div className="currency-toggle" title="Switch currency (USD / ILS)">
+        {!isCreative && !isBrand && <div className="currency-toggle" title="Switch currency (USD / ILS)">
           <button
             className={clsx(currency === 'USD' && 'active')}
             onClick={() => currency !== 'USD' && toggleCurrency()}
@@ -101,7 +101,7 @@ export default function Header({ onMenuToggle }) {
 
         {/* My HR — clocked in? (renders nothing until the person connects BambooHR) */}
         {/* On a phone the creative team clocks in from here — it's what they open the CP for on the go (29 Nov 2026) */}
-        {!user?.hr_off && <ClockPill className={isCreative ? 'flex' : 'hidden sm:flex'} showConnect />}   {/* no BambooHR for them (2 Dec 2026) */}
+        {!user?.hr_off && !isBrand && <ClockPill className={isCreative ? 'flex' : 'hidden sm:flex'} showConnect />}   {/* no BambooHR for them (2 Dec 2026) */}
 
         {/* Notifications */}
         <div className="relative">

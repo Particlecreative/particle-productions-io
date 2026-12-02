@@ -174,16 +174,53 @@ async function safeFetch(url, { maxBytes = 6 * 1024 * 1024 } = {}) {
   throw new Error('Too many redirects');
 }
 
+/**
+ * A Google Doc / Sheet / Slides shared "Anyone with the link" — Google's own text export, no account needed
+ * (2 Dec 2026: brand partners' docs live on their own company's Google, which CP's account can't open). → text or null
+ */
+const PUBLIC_EXPORT = {
+  document: (id) => `https://docs.google.com/document/d/${id}/export?format=txt`,
+  spreadsheets: (id) => `https://docs.google.com/spreadsheets/d/${id}/export?format=csv`,
+  presentation: (id) => `https://docs.google.com/presentation/d/${id}/export/txt`,
+};
+async function publicGoogleText(kind, id) {
+  const make = PUBLIC_EXPORT[kind];
+  if (!make) return null;
+  try {
+    const res = await fetch(make(id), { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !/text\/(plain|csv)/.test(type)) return null;   // a private doc answers with Google's sign-in page (HTML)
+    const text = (await res.text()).replace(/^\uFEFF/, '');
+    return text.trim().length > 10 ? text : null;
+  } catch { return null; }
+}
+
+/** The Google account CP reads with — so "share it with …" can name it. Cached a day. */
+let googleWho = { at: 0, email: null };
+async function googleAccount(drive) {
+  if (Date.now() - googleWho.at < 86400000) return googleWho.email;
+  try { googleWho = { at: Date.now(), email: (await drive.about.get({ fields: 'user(emailAddress)' })).data?.user?.emailAddress || null }; } catch { googleWho = { at: Date.now(), email: null }; }
+  return googleWho.email;
+}
+const cantOpen = (who) => `CP can’t open this Google doc — set it to “Anyone with the link can view”${who ? ` (or share it with ${who})` : ''} and send the link again`;
+
 async function readGoogle(url) {
-  const { drive } = await require('../../routes/scripts').getGoogleDrive();
   const doc = url.match(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]{20,})/);
   const file = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/);
   if (!doc && !file) return { ok: false, title: 'Google', note: 'This kind of Google link isn’t supported (Docs, Sheets, Slides and Drive files are)' };
   const id = doc ? doc[2] : file[1];
+  let drive = null;
+  try { ({ drive } = await require('../../routes/scripts').getGoogleDrive()); } catch { drive = null; }
   let meta;
   try {
+    if (!drive) throw new Error('no Google account');
     meta = (await drive.files.get({ fileId: id, fields: 'name,mimeType,size', supportsAllDrives: true })).data;
-  } catch { throw new Error('The connected Google account can’t open it'); }
+  } catch {
+    // not shared with CP's Google account — a doc open to anyone with the link still reads
+    const text = doc ? await publicGoogleText(doc[1], id) : null;
+    if (text) return { ok: true, kind: 'text', title: { document: 'Google Doc', spreadsheets: 'Google Sheet', presentation: 'Google Slides' }[doc[1]], text };
+    throw new Error(cantOpen(drive ? await googleAccount(drive) : null));
+  }
   const exportAs = { 'application/vnd.google-apps.document': 'text/plain', 'application/vnd.google-apps.spreadsheet': 'text/csv', 'application/vnd.google-apps.presentation': 'text/plain' }[meta.mimeType];
   if (exportAs) {
     const r = await drive.files.export({ fileId: id, mimeType: exportAs }, { responseType: 'arraybuffer' });
@@ -249,11 +286,14 @@ async function fetchLink(url) {
   return readWeb(url);
 }
 
-/** A link's content, cached 30 minutes. */
-function readLink(url) {
-  return monday.cached(`studio:link:${url}`, 30 * 60 * 1000, async () => {
+/** A link's content, cached 30 minutes — a link that couldn't be read is tried again next time (once it's shared). */
+async function readLink(url) {
+  const key = `studio:link:${url}`;
+  const r = await monday.cached(key, 30 * 60 * 1000, async () => {
     try { return { url, ...(await fetchLink(url)) }; } catch (e) { return { url, ok: false, note: e.message || 'Couldn’t read it' }; }
   });
+  if (!r?.ok) monday.clearCache(key);
+  return r;
 }
 
 // ── Claude content ────────────────────────────────────────────────────────
@@ -306,4 +346,4 @@ async function filesForMonday(ids) {
   return (await filesByIds(ids)).map(f => ({ name: f.name, mime: f.mime, buffer: f.bytes }));
 }
 
-module.exports = { saveUpload, gather, filesForMonday, urlsIn, htmlText, isPrivateIp, kindOf, fetchLink, claudeImage, safeFetch };
+module.exports = { saveUpload, gather, filesForMonday, urlsIn, htmlText, isPrivateIp, kindOf, fetchLink, claudeImage, safeFetch, publicGoogleText, cantOpen };

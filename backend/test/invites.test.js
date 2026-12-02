@@ -38,7 +38,7 @@ function fakeDb() {
       return ok([u]);
     }
     if (/INSERT INTO user_brand_access/.test(s)) return ok([], 1);
-    if (/UPDATE user_invites SET brand_ids = \$2, studio_brands = \$3, hr_off = \$4 WHERE id = \$1 RETURNING \*/.test(s)) { const i = st.invites.find(x => x.id === p[0]); Object.assign(i, { brand_ids: p[1], studio_brands: p[2], hr_off: p[3] }); return ok([i], 1); }
+    if (/UPDATE user_invites SET brand_ids = \$2, studio_brands = \$3, hr_off = \$4, role = \$5 WHERE id = \$1 RETURNING \*/.test(s)) { const i = st.invites.find(x => x.id === p[0]); Object.assign(i, { brand_ids: p[1], studio_brands: p[2], hr_off: p[3], role: p[4] }); return ok([i], 1); }
     if (/UPDATE users SET studio_brands/.test(s)) { const u = st.users.find(x => x.id === p[0]); if (u) Object.assign(u, { studio_brands: p[1], hr_off: p[2] ?? null }); return ok([], 1); }
     if (/SELECT to_jsonb\(u\)->'hr_off' AS h FROM users u/.test(s)) return ok(st.users.filter(u => String(u.id) === p[0]).map(u => ({ h: u.hr_off ?? null })));
     if (/UPDATE user_invites SET user_id/.test(s)) { st.invites.find(x => x.id === p[0]).user_id = p[1]; return ok([], 1); }
@@ -201,4 +201,14 @@ test('Growth managers without BambooHR: Monday is the only step, and "all set" c
   assert.equal((await I.onboarding(user)).done, true);
   assert.ok(st.notes.some(n => /all set/.test(n.message)), 'the inviter hears "all set" after Monday');
   assert.ok(!st.notes.some(n => /BambooHR/.test(n.message)), 'nobody is told about BambooHR');
+}));
+
+test('Brand partners: switching a pending invite to the Brand role keeps the same link (2 Dec 2026)', withDb(async (st, I) => {
+  const [a] = await I.create({ emails: ['efi@example.com'], role: 'Growth', studioBrands: ['Blurr', 'Biomella'], hrOff: true, by: TOMER, appUrl: 'https://cp.example' });
+  const [b] = await I.create({ emails: ['efi@example.com'], role: 'Brand', studioBrands: ['Blurr', 'Biomella'], hrOff: true, by: TOMER, appUrl: 'https://cp.example' });
+  assert.equal(b.url, a.url);
+  assert.equal(b.role, 'Brand');
+  assert.equal(st.invites.filter(i => !i.revoked_at).length, 1);
+  const r = await I.accept(tokenOf(a.url), { name: 'Efi Example', password: 'Brand-Partner-26' });
+  assert.equal(r.user.role, 'Brand');
 }));
