@@ -90,6 +90,7 @@ app.use('/api/cc-purchases',   require('./routes/ccPurchases'));
 app.use('/api/weekly-reports', require('./routes/weeklyReports'));
 app.use('/api/scripts',        require('./routes/scripts'));
 app.use('/api/scripts-home',   require('./routes/scriptsHome'));   // Scripts day to day: cards, on set, hand-off, results (1 Dec 2026)
+app.use('/api/script-comments', require('./routes/scriptsComments')); // mentions, assign, suggestions, triage inbox (share-link edits need no sign-in)
 app.use('/api/admin',          require('./routes/admin'));
 app.use('/api/casting-auto',   require('./routes/castingAutomation'));
 app.use('/api/drive',          require('./routes/drive'));

@@ -7,6 +7,7 @@ const mammoth = require('mammoth');
 const { verifyJWT } = require('../middleware/auth');
 const higgsfield = require('../lib/higgsfield');
 const ScriptText = require('../lib/scriptText');
+const ScriptComments = require('../lib/scriptComments');
 
 const DRIVE_FOLDER_ID = process.env.DRIVE_FOLDER_ID;
 const { execFile } = require('child_process');
@@ -583,11 +584,13 @@ router.get('/share/:token/comments', async (req, res) => {
     );
     if (!s[0]) return res.status(404).json({ error: 'Not found' });
     if (!['comment', 'edit'].includes(s[0].share_mode)) return res.status(403).json({ error: 'Comments not enabled on this link' });
+    await ScriptComments.ensure().catch(() => {});
     const { rows } = await db.query(
       `SELECT * FROM script_comments WHERE script_id = $1 ORDER BY created_at ASC`,
       [s[0].id]
     );
-    res.json(rows);
+    // Guests don't see the studio's internal workflow (who it's assigned to, who was tagged, user ids)
+    res.json(rows.map(({ assignee_id, assignee_name, assigned_by_name, assigned_at, due_date, mentions, author_user_id, suggestion_decided_by_id, ...c }) => c));
   } catch (err) {
     console.error('GET /scripts/share/:token/comments error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -595,39 +598,29 @@ router.get('/share/:token/comments', async (req, res) => {
 });
 
 // ── PUBLIC: post comment via share token (comment/edit mode) ──────────────────
+// 2 Dec 2026: guests can also suggest a wording change ({ suggestion }) and pin on a frame ({ anchor }); { client_key }
+// (a random key kept in their browser) lets them edit / delete their own comment later (/api/script-comments/share/…).
 router.post('/share/:token/comments', async (req, res) => {
   try {
-    const { scene_id, cell, selected_text, text, author_name, parent_comment_id } = req.body;
-    if (!text?.trim()) return res.status(400).json({ error: 'text is required' });
     const { rows: s } = await db.query(
-      `SELECT s.id, s.title, s.scenes, s.production_id, p.project_name, s.share_mode
+      `SELECT s.id, s.title, s.scenes, s.status, s.production_id, s.created_by, p.project_name, s.share_mode
        FROM scripts s LEFT JOIN productions p ON s.production_id = p.id
        WHERE s.share_token = $1`,
       [req.params.token]
     );
     if (!s[0]) return res.status(404).json({ error: 'Not found' });
     if (!['comment', 'edit'].includes(s[0].share_mode)) return res.status(403).json({ error: 'Comments not allowed on this link' });
-    const authorName = author_name?.trim() || 'Anonymous';
-    const { rows } = await db.query(
-      `INSERT INTO script_comments (id, script_id, scene_id, cell, selected_text, text, author_name, parent_comment_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [crypto.randomUUID(), s[0].id, scene_id || null, cell || null, selected_text || null, text.trim(), authorName, parent_comment_id || null]
-    );
+    const { comment } = await ScriptComments.createComment({ script: s[0], body: req.body || {}, user: null, via: 'share' });
     // Slack notification
-    const sceneRow = scene_id ? (s[0].scenes || []).find(sc => sc.id === scene_id) : null;
-    const location = sceneRow?.location || '';
-    const cellLabel = { what_we_see: 'What We See', what_we_hear: 'What We Hear', location: 'Location' }[cell] || cell || '';
     sendSlackNotification(slackScriptPayload({
-      emoji: '💬', headline: `New comment by ${authorName} (via share link)`,
+      emoji: comment.suggestion ? '✏️' : '💬',
+      headline: `${comment.suggestion ? 'Suggested edit' : 'New comment'} by ${comment.author_name} (via share link)`,
       script: s[0],
-      fields: [
-        location ? `*Scene:* ${location}` : null,
-        cellLabel ? `*In:* ${cellLabel}` : null,
-        `*Comment:* "${text.substring(0, 120)}${text.length > 120 ? '...' : ''}"`,
-      ].filter(Boolean),
+      fields: ScriptComments.slackLines({ comment, scenes: s[0].scenes }),
     }));
-    res.json(rows[0]);
+    res.json(comment);
   } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     console.error('POST /scripts/share/:token/comments error:', err);
     res.status(500).json({ error: 'Server error' });
   }
@@ -1103,6 +1096,7 @@ router.get('/comments/inbox', async (req, res) => {
 // GET /api/scripts/:id/comments
 router.get('/:id/comments', async (req, res) => {
   try {
+    await ScriptComments.ensure().catch(() => {});
     const { rows } = await db.query(
       'SELECT * FROM script_comments WHERE script_id = $1 ORDER BY created_at ASC',
       [req.params.id]
@@ -2546,40 +2540,28 @@ router.post('/:id/approve', async (req, res) => {
   }
 });
 
-// POST /api/scripts/:id/comments — add comment (author_name accepted from body for public/anonymous users)
+// POST /api/scripts/:id/comments — add comment (author_name accepted from body for public/anonymous users).
+// 2 Dec 2026: also { mentions: [user ids], assignee_id, due_date, suggestion: { scene_id, field, from, to },
+// anchor: { kind: 'frame', … } } — lib/scriptComments.js (tags notify in CP's bell; "@Full Name" in the text counts too).
 router.post('/:id/comments', async (req, res) => {
   try {
-    const { scene_id, cell, selected_text, text, author_name, parent_comment_id } = req.body;
-    if (!text) return res.status(400).json({ error: 'text is required' });
-    const authorName = req.user?.name || req.user?.email || author_name || 'Anonymous';
-    const { rows } = await db.query(
-      'INSERT INTO script_comments (id, script_id, scene_id, cell, selected_text, text, author_name, parent_comment_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
-      [crypto.randomUUID(), req.params.id, scene_id || null, cell || null, selected_text || null, text, authorName, parent_comment_id || null]
-    );
-    // Fetch script + production for Slack
     const { rows: s } = await db.query(
-      `SELECT s.id, s.title, s.status, s.production_id, s.scenes, p.project_name FROM scripts s LEFT JOIN productions p ON s.production_id = p.id WHERE s.id = $1`,
+      `SELECT s.id, s.title, s.status, s.production_id, s.scenes, s.created_by, p.project_name FROM scripts s LEFT JOIN productions p ON s.production_id = p.id WHERE s.id = $1`,
       [req.params.id]
-    ).catch(() => ({ rows: [] }));
-    if (s[0]) {
-      // Try to find the scene location from the scenes JSONB
-      const sceneRow = scene_id ? (s[0].scenes || []).find(sc => sc.id === scene_id) : null;
-      const location = sceneRow?.location || '';
-      const cellLabel = { what_we_see: 'What We See', what_we_hear: 'What We Hear', location: 'Location', scene: 'Scene' }[cell] || cell || '';
-      const snippetNote = selected_text ? `\n> _"${selected_text.substring(0, 80)}${selected_text.length > 80 ? '...' : ''}"_` : '';
-      sendSlackNotification(slackScriptPayload({
-        emoji: '💬', headline: `New comment by ${authorName}`,
-        script: s[0],
-        fields: [
-          location ? `*Scene:* ${location}` : null,
-          cellLabel ? `*In:* ${cellLabel}` : null,
-          `*Comment:* "${text.substring(0, 120)}${text.length > 120 ? '...' : ''}"`,
-        ].filter(Boolean),
-        footer: snippetNote,
-      }));
-    }
-    res.json(rows[0]);
+    );
+    if (!s[0]) return res.status(404).json({ error: 'Not found' });
+    const { comment, mentionNames, assignee } = await ScriptComments.createComment({ script: s[0], body: req.body || {}, user: req.user, via: 'cp' });
+    const sel = comment.selected_text || '';
+    sendSlackNotification(slackScriptPayload({
+      emoji: comment.suggestion ? '✏️' : '💬',
+      headline: `${comment.suggestion ? 'Suggested edit' : 'New comment'} by ${comment.author_name}`,
+      script: s[0],
+      fields: ScriptComments.slackLines({ comment, scenes: s[0].scenes, mentionNames, assignee }),
+      footer: sel && !comment.suggestion ? `\n> _"${sel.substring(0, 80)}${sel.length > 80 ? '...' : ''}"_` : '',
+    }));
+    res.json(comment);
   } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     console.error('POST /scripts/:id/comments error:', err);
     res.status(500).json({ error: 'Server error' });
   }
