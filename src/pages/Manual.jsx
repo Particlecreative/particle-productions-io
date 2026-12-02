@@ -64,6 +64,11 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '2 Dec 2026', items: [
+    '📄 Document layout: in the Script view, View → Layout → Document shows the script as a page you write top to bottom — scene heading, the picture, the sound under it, a small frame. Same editing, AI on selected words and shortcuts as the table; CP remembers your choice.',
+    '📍 Notes on frames everywhere: hover a Storyboard card and click “Note”, or use “Add note” on the picture in Play, then click the spot — the pin opens its thread in Comments. Clients on a comment link can pin notes too (Storyboard, Play and the Shoot board).',
+    '🖼 Pictures in PDFs come in: importing a PDF storyboard now brings its pictures as the scenes’ frames, each on the scene from its page (logos and small icons are skipped).',
+    '🔔 Tags reach Slack: when someone @mentions you or assigns you a comment, or a client approves or asks for changes, you also get a Slack message from the CP bot (turn it off under Notifications → Slack messages).',
+    '🙋 Clients can @mention: on a share link that allows comments, a client can type @ to tag the people already working on that script — its creator and whoever commented or was tagged — and they’re notified.',
     '🎬 Shoot Mode in Scripts: Claude breaks the script into the shots you’ll film — size, angle, camera move, lens, action, VO and timing — and draws a storyboard frame for each (Sketch or Photo-real). New scripts get it by themselves; on older scripts open Shoot Mode and press “Turn on Shoot Mode”.',
     '📋 Shot list for the shoot day: Shoot Mode → Shot list puts the shots in shooting order, grouped by set-up, with cast, props, wardrobe and a time estimate. PDF and CSV buttons for the crew.',
     '✨ Select words in a scene for AI: Shorter, Punchier, 3 options, Fix or Hebrew — click a suggestion to replace them. Tools → Fit to length tightens the VO to your target; Tools → Check the script flags spelling, brand names and risky claims.',
@@ -660,7 +665,7 @@ const CATEGORIES = [
           { type: 'guide', title: 'Creating Scripts', steps: [
             'Scripts → New Script opens one box: describe the spot, paste a script, drop a file (PDF, DOCX, TXT, .fountain, .fdx) or paste a Google Docs / Slides or Monday ticket link. A chip shows what it understood — switch between “import” and “write from this brief” if needed.',
             'From a brief: confirm product, length, angle and call to action, pick one of three options, then edit the scenes. “New version of a script” rewrites an existing one in a direction you give.',
-            'The preview lets you rename, pick the production (it guesses from the name), merge / split / reorder scenes and move text between What we see and What we hear. Word pictures become the scenes’ frames; the original file is kept (Original file in the editor).',
+            'The preview lets you rename, pick the production (it guesses from the name), merge / split / reorder scenes and move text between What we see and What we hear. Pictures in a Word file or a PDF become the scenes’ frames; the original file is kept (Original file in the editor).',
             'After Create, Shoot Mode starts drawing the storyboard by itself. “Blank script” still starts empty.',
           ]},
           { type: 'guide', title: 'Scene Editor', steps: [
@@ -669,7 +674,7 @@ const CATEGORIES = [
           ]},
           { type: 'guide', title: 'Views', steps: [
             'Script — the editing table. VO — the voiceover with timecodes. Storyboard — one frame per scene. Shoot Mode — the shots you’ll film.',
-            'View menu (Script view): row size (Compact / Normal / Roomy), which columns show, keyboard hints. Listen plays the voiceover; Present shows the storyboard full screen.',
+            'View menu (Script view): Layout — Table or Document (a page you write top to bottom), row size (Compact / Normal / Roomy), which columns show, keyboard hints. Listen plays the voiceover; Present shows the storyboard full screen.',
             'Keyboard: ⌘↵ adds a scene below the one you’re in; ⌘⇧↑ / ⌘⇧↓ moves it.',
           ]},
           { type: 'guide', title: 'Shoot Mode', steps: [
@@ -694,7 +699,9 @@ const CATEGORIES = [
           ]},
           { type: 'guide', title: 'Comments & Versions', steps: [
             'Select text to attach comments. Type @ to tag a person (they get a CP notification); assign a comment with an optional due date; “Suggest edit” proposes new wording that the writer accepts or rejects.',
-            'Comments inbox (the speech-bubble button by Scripts): Needs my reply · Assigned to me · All open · Resolved, grouped by script, with reply and resolve inline. Shoot Mode frames take pinned comments.',
+            'Comments inbox (the speech-bubble button by Scripts): Needs my reply · Assigned to me · All open · Resolved, grouped by script, with reply and resolve inline.',
+            'Notes on a frame: “Note” on a Storyboard card, “Add note” in Play or on a Shoot Mode frame, then click the spot. The number pin opens its thread. Tags and assignments also come as a Slack message.',
+            'On a share link that allows comments, clients can pin notes on frames and @mention the people already on the script.',
             'Version History tracks all changes — name a version, Compare any version with now word by word, Restore.',
           ]},
           { type: 'guide', title: 'AI Generation', steps: [
