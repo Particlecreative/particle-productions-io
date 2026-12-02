@@ -918,6 +918,8 @@ export default function ScriptSharePage() {
         onReply={handleReplyComment}
         onClose={() => { setShowComments(false); setPendingComment(null); }}
         onChangeName={() => setShowNameModal(true)}
+        shareToken={token}
+        onRefresh={loadComments}
       />
 
       <NameModal isOpen={showNameModal} initialName={commenterName} onSave={saveName} />

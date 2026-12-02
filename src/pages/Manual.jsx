@@ -72,6 +72,7 @@ const CREATIVE_WHATS_NEW = [
     '💬 Comments: type @ to tag someone (they get a notification), assign a comment to a person with a due date, or “Suggest edit” to propose new wording — the writer sees before/after and accepts or rejects it. The comments inbox has Needs my reply, Assigned to me, All open and Resolved. Pin a comment on a Shoot Mode frame.',
     '🗂 Scripts home: cards with the first frame, status (Draft → Review → Approved → In production), owner, comments, length and Shoot Mode progress, with filters by status, product, production and owner.',
     '📱 On set: Shoot Mode → On set opens the shot list on a phone — tick shots as they’re filmed, see the next shot and time left; ticks also show on the storyboard.',
+    '🔗 Share, rebuilt: each link has a role (view, comment, suggest, edit), an expiry, an optional password and the views it shows (script, storyboard, Shoot Mode board and shot list, Play). The dialog shows who opened each link. Clients can Approve or Request changes on the link — approval stamps a version and tells you. Export PDF makes a branded pack: cover, script, storyboard and shot list.',
     '🤝 Approved → Hand off links the production, adds the crew note and links, posts to Monday when you click, and lists the frames to download; then the script moves to In production. Results links the script to its Meta creatives and TV codes and shows spend, ROAS and CPA.',
   ] },
   { date: '1 Dec 2026', items: [
@@ -687,7 +688,9 @@ const CATEGORIES = [
             'Draft → Review → Approved → In production (Archived for old scripts). The Scripts home shows every script as a card with its status, first frame and progress; filter by status, product, production or owner.',
             'Approved scripts get Hand off: link the production, add the crew note and links, post to the Monday ticket (only when you click), download the frames — then In production. Results shows the linked Meta creatives’ and TV codes’ spend, ROAS and CPA.',
             'On set (Shoot Mode → On set, or /scripts/<id>/set): the shot list on a phone, ticks saved even with a bad signal.',
-            'Share with View/Comment/Edit permissions. Links work without login.',
+            'Share: make links with a role (View, Comment, Suggest edits, Edit), an expiry, an optional password and which views they show; see who opened them; turn a link off any time. Links work without login.',
+            'On a Comment / Suggest / Edit link the client can Approve (stamps an approved version, sets Approved, notifies you) or Request changes (needs a note, sets Review). The share page shows “Approved by … on …”, and the dialog keeps the approval history.',
+            '⋯ → Export PDF prints a branded pack — cover, script, storyboard and, with Shoot Mode, the shot board and shot list — use “Save as PDF”. Share links have the same pack under Download.',
           ]},
           { type: 'guide', title: 'Comments & Versions', steps: [
             'Select text to attach comments. Type @ to tag a person (they get a CP notification); assign a comment with an optional due date; “Suggest edit” proposes new wording that the writer accepts or rejects.',

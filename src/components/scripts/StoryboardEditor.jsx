@@ -33,6 +33,8 @@ import { tidySceneHtml } from '../../lib/sceneText';
 import EnginePicker from '../swipe/EnginePicker';
 import ShootMode from './ShootMode';
 import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } from './ScriptTools';
+import ShareDialog from './share/ShareDialog';
+import { downloadScriptPdf } from './share/printPack';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -2150,32 +2152,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                     <Download size={12} className="text-indigo-500" />
                     {downloadingFullVO ? 'Generating VO...' : 'Download Full VO (MP3)'}
                   </button>
-                  <button onClick={async () => {
-                    setShowMoreMenu(false);
-                    try {
-                      // Ensure a share link exists (view mode is fine for PDF)
-                      let token = script.share_token;
-                      if (!token) {
-                        const res = await fetch(`${API}/api/scripts/${scriptId}/share`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
-                          body: JSON.stringify({ share_mode: script.share_mode || 'view' }),
-                        });
-                        const data = await res.json();
-                        token = data.share_token;
-                        if (token) setScript(prev => ({ ...prev, share_token: token, share_mode: data.share_mode }));
-                      }
-                      if (token) {
-                        window.open(`${window.location.origin}/script/${token}?print=1`, '_blank');
-                      } else {
-                        // Fallback to browser print
-                        window.print();
-                      }
-                    } catch { window.print(); }
-                  }}
+                  <button onClick={() => { setShowMoreMenu(false); downloadScriptPdf(scriptId, { scenes }).catch(e => toast.error(e.message || 'The PDF failed')); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">
                     <Download size={12} className="text-green-500" />
-                    Export PDF
+                    Export PDF (script, storyboard, shot list)
                   </button>
                   <button onClick={() => { setShowMoreMenu(false); handleOpenImageSetup(); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">
@@ -2634,74 +2614,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         </div>
       )}
 
-      {/* Share Modal */}
-      {showShare && (
-        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowShare(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="font-black text-gray-800">Share Script</h3>
-              <button onClick={() => setShowShare(false)}><X size={18} className="text-gray-400" /></button>
-            </div>
-            <div className="space-y-3 mb-6">
-              {[
-  { id: 'none',    label: 'Off',              desc: 'Link disabled' },
-  { id: 'view',    label: 'View Only',        desc: 'Anyone with link can view but not comment' },
-  { id: 'comment', label: 'View + Comment',   desc: 'Anyone with link can view and leave comments' },
-  { id: 'edit',    label: 'View + Edit',      desc: 'Anyone with link can edit content' },
-].map(opt => (
-                <label key={opt.id} className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${shareMode === opt.id ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                  <input type="radio" checked={shareMode === opt.id} onChange={() => handleShare(opt.id)} className="accent-indigo-600" />
-                  <div>
-                    <p className="text-sm font-semibold text-gray-800">{opt.label}</p>
-                    <p className="text-xs text-gray-500">{opt.desc}</p>
-                  </div>
-                </label>
-              ))}
-            </div>
-            {shareToken && shareMode !== 'none' && (
-              <div className="border border-gray-200 rounded-xl p-3 bg-gray-50">
-                <p className="text-xs text-gray-500 mb-2">Share link</p>
-                <div className="flex gap-2">
-                  <input value={shareUrl} readOnly className="flex-1 text-xs bg-white border rounded-lg px-2 py-1.5 outline-none text-gray-700" />
-                  <button onClick={() => { navigator.clipboard.writeText(shareUrl); }} className="px-3 py-1.5 bg-indigo-600 text-white text-xs rounded-lg font-semibold hover:bg-indigo-700">Copy</button>
-                </div>
-              </div>
-            )}
-            {sharingLoading && <div className="mt-3 flex justify-center"><Loader2 size={16} className="animate-spin text-gray-400" /></div>}
-
-            {/* ── Copy image prompts ── */}
-            <div className="mt-5 pt-5 border-t border-gray-100">
-              <div className="flex items-center gap-2 mb-1">
-                <ImageIcon size={14} className="text-indigo-500" />
-                <p className="text-sm font-semibold text-gray-800">Image prompts</p>
-                {imagePromptBlocks.length > 0 && (
-                  <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 rounded-full px-1.5 py-0.5">{imagePromptBlocks.length}</span>
-                )}
-              </div>
-              <p className="text-xs text-gray-500 mb-2.5">Grab every scene's image prompt in one click — paste straight into Midjourney, Gemini, etc.</p>
-              <button
-                onClick={copyImagePrompts}
-                disabled={imagePromptBlocks.length === 0}
-                className={clsx(
-                  'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-[0.99]',
-                  imagePromptBlocks.length === 0
-                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                    : promptsCopied
-                      ? 'bg-green-600 text-white'
-                      : 'bg-indigo-600 text-white hover:bg-indigo-700',
-                )}
-              >
-                {promptsCopied
-                  ? <><Check size={15} /> Copied {imagePromptBlocks.length} prompt{imagePromptBlocks.length > 1 ? 's' : ''}</>
-                  : <><Copy size={15} /> Copy image prompts{imagePromptBlocks.length ? ` (${imagePromptBlocks.length})` : ''}</>}
-              </button>
-              {imagePromptBlocks.length === 0 && (
-                <p className="text-[11px] text-gray-400 mt-1.5 text-center">No prompts yet — generate images (or add “what we see”) to create them.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Share — links with a role, expiry, password and views; seen by; approvals (share/ShareDialog.jsx) */}
+      <ShareDialog open={showShare} onClose={() => setShowShare(false)} scriptId={scriptId} script={script} scenes={scenes} onChanged={() => loadScript()} />
 
       {/* Image Lightbox */}
       {lightbox != null && imageItems.length > 0 && (
