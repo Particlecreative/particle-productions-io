@@ -80,7 +80,9 @@ export default function Scripts() {
     try { return JSON.parse(localStorage.getItem('cp_scripts_sidebar') ?? 'true'); } catch { return true; }
   });
   const [showInbox, setShowInbox] = useState(false);
-  const [openCommentsSignal, setOpenCommentsSignal] = useState(0); // bump → editor opens its comments panel
+  // notification links: /scripts?script_id=…&comments=1&comment=… open the comments on that comment
+  const [openCommentsSignal, setOpenCommentsSignal] = useState(() => (new URLSearchParams(window.location.search).get('comments') ? 1 : 0)); // bump → editor opens its comments panel
+  const [focusCommentId, setFocusCommentId] = useState(() => new URLSearchParams(window.location.search).get('comment'));
   const [panel, setPanel] = useState(null);          // { kind: 'handoff' | 'results', id }
   const [editorEpoch, setEditorEpoch] = useState(0); // bump → the editor reloads (status / production changed outside it)
   const panelDirty = useRef(false);
@@ -183,9 +185,10 @@ export default function Scripts() {
   }
 
   // From the inbox: jump to a script and auto-open its comments panel.
-  function openScriptFromInbox(scriptId) {
+  function openScriptFromInbox(scriptId, commentId = null) {
     setShowInbox(false);
     setSelectedId(scriptId);
+    setFocusCommentId(commentId || null);
     setOpenCommentsSignal(n => n + 1);
     fetchAll({ quiet: true }); // refresh list badges after any resolves done in the inbox
   }
@@ -316,6 +319,7 @@ export default function Scripts() {
                 onUpdated={handleScriptUpdated}
                 productions={productions}
                 openCommentsSignal={openCommentsSignal}
+                focusCommentId={focusCommentId}
               />
             </div>
           </div>

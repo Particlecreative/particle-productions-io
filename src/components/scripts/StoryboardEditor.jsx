@@ -599,7 +599,7 @@ const SortableSceneRow = memo(function SortableSceneRow({ scene, index, visibleC
 });
 
 // ── Main StoryboardEditor ─────────────────────────────────────────────────────
-export default function StoryboardEditor({ scriptId, readOnly = false, onBack, onDeleted, onUpdated, defaultProductionId, defaultBrandId, productions = [], openCommentsSignal = 0 }) {
+export default function StoryboardEditor({ scriptId, readOnly = false, onBack, onDeleted, onUpdated, defaultProductionId, defaultBrandId, productions = [], openCommentsSignal = 0, focusCommentId: focusFromParent = null }) {
   const { user } = useAuth();
   const { brand } = useBrand();
 
@@ -781,6 +781,16 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   useEffect(() => {
     if (openCommentsSignal > 0) { setShowComments(true); loadComments(); }
   }, [openCommentsSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a comment to jump to (from the inbox or a notification link)
+  const [focusCommentId, setFocusCommentId] = useState(focusFromParent);
+  useEffect(() => { if (focusFromParent) { setFocusCommentId(focusFromParent); setShowComments(true); } }, [focusFromParent]);
+  const goToComment = (c) => {
+    if (!c) return;
+    setFocusCommentId(c.id);
+    if (c.anchor?.shot_id) { setActiveView('shoot'); return; }
+    const row = c.scene_id && document.querySelector(`tr[data-scene-id="${c.scene_id}"]`);
+    if (row) { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.add('ring-2', 'ring-indigo-300'); setTimeout(() => row.classList.remove('ring-2', 'ring-indigo-300'), 1800); }
+  };
 
   const loadVersions = async () => {
     const res = await fetch(`${API}/api/scripts/${scriptId}/versions`, { headers: { Authorization: `Bearer ${jwt()}` } });
@@ -1925,6 +1935,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
             )}
           </div>
           <div className="flex items-center gap-1.5 ml-auto">
+            {/* The file it was imported from (kept on Drive) */}
+            {script.source_file?.url && /^https:\/\/(drive|docs)\.google\.com\//.test(script.source_file.url) && (
+              <a href={script.source_file.url} target="_blank" rel="noopener noreferrer" title={script.source_file.name || 'The original file'}
+                className="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200"><ExternalLink size={11} /> Original file</a>
+            )}
             {/* Status */}
             <select
               value={script.status || 'draft'}
@@ -2415,7 +2430,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
         {/* Storyboard View — big frames, clean text, Play from any scene (ScriptViews.jsx) */}
         {activeView === 'shoot' && (
-          <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user} photos={() => {
+          <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user}
+            pins={{ comments, focusId: focusCommentId,
+              onCreate: ({ text, mentions, anchor }) => handleSubmitComment({ text, mentions, anchor, scene_id: anchor?.scene_id }),
+              onOpenThread: (c) => { setShowComments(true); loadComments(); setFocusCommentId(c.id); } }}
+            photos={() => {
             // the cast and product photos picked in the image wizard (this browser), so frames keep the real faces and product
             let cast = []; let product = [];
             try { cast = JSON.parse(localStorage.getItem(`script_char_photos_${scriptId}`) || '[]'); } catch { /* none */ }
@@ -2566,6 +2585,16 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         onReply={handleReplyComment}
         onClose={() => { setShowComments(false); setPendingComment(null); }}
         onChangeName={() => setShowNameModal(true)}
+        scriptId={scriptId}
+        currentUser={user ? { id: user.id, name: user.name } : undefined}
+        onRefresh={loadComments}
+        onSuggestionApplied={readOnly ? undefined : (newScenes) => {
+          // an accepted suggestion is already saved on the server — drop any pending autosave so it can't write the old text back
+          clearTimeout(saveTimer.current);
+          setScript(prev => ({ ...prev, scenes: newScenes }));
+        }}
+        focusCommentId={focusCommentId}
+        onFocusComment={goToComment}
       />
       <NameModal
         isOpen={showNameModal}

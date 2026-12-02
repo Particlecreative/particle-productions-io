@@ -4,6 +4,7 @@ import {
   LayoutGrid, ListOrdered, AlertTriangle, X, Check, Film, Users, Package, Smartphone, CheckCircle2,
 } from 'lucide-react';
 import EnginePicker from '../swipe/EnginePicker';
+import FramePins from './comments/FramePins';
 import { scriptEngineApi, scriptsCall, readChoice, writeChoice } from '../../lib/scriptEngines';
 import { toast } from '../../lib/toast';
 
@@ -47,7 +48,7 @@ function Chip({ children, tone = 'gray' }) {
 }
 
 /** One storyboard panel. */
-function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMove, first, last, shotDone }) {
+function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMove, first, last, shotDone, pins }) {
   const f = shot.frame || {};
   const drawing = f.drawing || (working && !f.url && !f.error);
   return (
@@ -61,7 +62,9 @@ function Panel({ shot, aspect, working, readOnly, onRedraw, onEdit, onLock, onMo
         <MoveArrow move={shot.move} />
         <span className="absolute top-2 left-2 rounded-lg bg-black/70 text-white text-xs font-bold px-2 py-0.5 tracking-wide">{shot.code}</span>
         <span className="absolute top-2 right-2 rounded-lg bg-black/55 text-white text-[11px] font-medium px-1.5 py-0.5">{secs(shot.duration)}</span>
-        {f.locked && <span className="absolute bottom-2 right-2 rounded-full bg-white/90 p-1" title="Locked — kept when the script is broken down again"><Lock size={11} className="text-gray-700" /></span>}
+        {f.locked && <span className="absolute top-9 right-2 rounded-full bg-white/90 p-1" title="Locked — kept when the script is broken down again"><Lock size={11} className="text-gray-700" /></span>}
+        {f.url && pins && <FramePins overlay size="sm" togglePosition="bottom-right" comments={pins.comments || []} shotId={shot.id} sceneId={shot.scene_id} imageUrl={f.url}
+          canComment={!readOnly} activeCommentId={pins.focusId} onCreate={pins.onCreate} onOpenThread={pins.onOpenThread} />}
         {shotDone && <span className="absolute top-9 left-2 rounded-lg bg-emerald-600 text-white text-[10px] font-semibold px-1.5 py-0.5 flex items-center gap-1" title="Ticked on set"><CheckCircle2 size={10} /> Shot</span>}
         {!readOnly && (
           <div className="absolute bottom-2 left-2 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
@@ -167,7 +170,7 @@ function csvList(script, shoot) {
  * script: the script ({ id, title, scenes }) · readOnly · photos(): { cast_photos, product_photos } from the editor's
  * wizard (optional) · user (for the admin-only engine refresh).
  */
-export default function ShootMode({ script, readOnly = false, photos, user }) {
+export default function ShootMode({ script, readOnly = false, photos, user, pins }) {
   const scriptId = script?.id;
   const scenes = useMemo(() => script?.scenes || [], [script?.scenes]);
   const [shoot, setShoot] = useState(null);
@@ -317,7 +320,7 @@ export default function ShootMode({ script, readOnly = false, photos, user }) {
           <section key={sc.id}>
             <div className="flex items-baseline gap-2 mb-2"><h3 className="text-sm font-semibold text-gray-900">Scene {sceneNo.get(sc.id)}</h3>{plain(sc.location) && <span className="text-xs uppercase tracking-wide text-gray-500">{plain(sc.location)}</span>}<span className="text-xs text-gray-400">{list.length} shot{list.length === 1 ? '' : 's'} · {secs(len)}</span></div>
             <div className={`grid gap-4 ${aspect === '9:16' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
-              {list.map((s, i) => <Panel key={s.id} shot={s} aspect={aspect} working={working} readOnly={readOnly} first={i === 0} last={i === list.length - 1} shotDone={!!shoot.set_ticks?.[s.id]?.done}
+              {list.map((s, i) => <Panel key={s.id} shot={s} aspect={aspect} working={working} readOnly={readOnly} first={i === 0} last={i === list.length - 1} shotDone={!!shoot.set_ticks?.[s.id]?.done} pins={pins}
                 onRedraw={() => setRedraw({ shot: s, prompt: s.frame_prompt })} onEdit={() => setEditing(s)} onLock={() => toggleLock(s)} onMove={(d) => moveShot(s, d)} />)}
             </div>
           </section>
