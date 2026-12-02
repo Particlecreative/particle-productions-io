@@ -63,6 +63,12 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '2 Dec 2026', items: [
+    '🎬 Shoot Mode in Scripts: Claude breaks the script into the shots you’ll film — size, angle, camera move, lens, action, VO and timing — and draws a storyboard frame for each (Sketch or Photo-real). New scripts get it by themselves; on older scripts open Shoot Mode and press “Turn on Shoot Mode”.',
+    '📋 Shot list for the shoot day: Shoot Mode → Shot list puts the shots in shooting order, grouped by set-up, with cast, props, wardrobe and a time estimate. PDF and CSV buttons for the crew.',
+    '✨ Select words in a scene for AI: Shorter, Punchier, 3 options, Fix or Hebrew — click a suggestion to replace them. Tools → Fit to length tightens the VO to your target; Tools → Check the script flags spelling, brand names and risky claims.',
+    '🧭 A calmer script toolbar: Script · VO · Storyboard · Shoot Mode, one View menu (row size, columns), one Tools menu, “Listen” for the voiceover and “Present” for full screen. Version history → Compare shows what changed, word by word.',
+  ] },
   { date: '1 Dec 2026', items: [
     '🧑‍✈️ On tickets requested by Aviad, Anton or Tom, Captain Caption only leaves notes: he still checks them in Review, Quality Check and For Approval and comments on the video or design, but he doesn’t move the status — you and the requester move it (to Fixes Round, For Approval or Approved). Everyone else’s tickets work as before: he moves them on himself.',
     '💬 Correct him by replying: if one of his notes is wrong, reply to his comment on Frame.io or Figma and say why (“this is right, it’s in the brief”). He drops that note from then on — it won’t come back on the next round, and he learns from it. A reply that only says “fixed / done / תוקן” just means you fixed it.',
@@ -642,7 +648,7 @@ const CATEGORIES = [
     sections: [
       {
         id: 'scripts', icon: '📜', label: 'Scripts & Storyboards',
-        summary: 'Scene-based script editor with three views, AI generation, import, sharing, and comments.',
+        summary: 'Scene-based script editor with Script, VO, Storyboard and Shoot Mode views, AI writing tools, import, sharing and comments.',
         keywords: ['script', 'storyboard', 'scene', 'what we see', 'hear', 'draft', 'review', 'approve', 'share', 'import'],
         content: [
           { type: 'guide', title: 'Creating Scripts', steps: [
@@ -654,14 +660,28 @@ const CATEGORIES = [
             'Rich text editing (bold, italic, colors). Drag scenes to reorder. Toggle column visibility.',
           ]},
           { type: 'guide', title: 'Views', steps: [
-            'Table — default editing view. VO — audio/voiceover focus with timecodes. Visual — storyboard gallery.',
+            'Script — the editing table. VO — the voiceover with timecodes. Storyboard — one frame per scene. Shoot Mode — the shots you’ll film.',
+            'View menu (Script view): row size (Compact / Normal / Roomy), which columns show, keyboard hints. Listen plays the voiceover; Present shows the storyboard full screen.',
+            'Keyboard: ⌘↵ adds a scene below the one you’re in; ⌘⇧↑ / ⌘⇧↓ moves it.',
+          ]},
+          { type: 'guide', title: 'Shoot Mode', steps: [
+            'Claude breaks every scene into camera shots (1A, 1B, 2A…) with size, angle, move, lens, action, the VO over it, on-screen text and seconds, and plans set-ups in shooting order.',
+            'Each shot gets a storyboard frame on Higgsfield — Sketch (pencil storyboard) or Photo-real, 16:9 or 9:16 — with the same people throughout and the real product only in shots that show it. Camera moves are drawn as arrows on the panel.',
+            'New scripts turn it on by themselves. Older scripts: open Shoot Mode → pick the style and engine → “Turn on Shoot Mode”.',
+            'On a panel: Redraw (with your own words), Edit the shot, Lock the frame (kept when you re-break), move earlier / later. “Re-break” when the script changes.',
+            'Shot list: shooting order by set-up with cast, props, wardrobe and minutes. PDF prints the storyboard and the shot list; CSV opens in a spreadsheet.',
+          ]},
+          { type: 'guide', title: 'AI writing tools', steps: [
+            'Select words in a scene: the toolbar shows Shorter, Punchier, 3 options, Fix and עב (Hebrew). Pick a suggestion to replace the words.',
+            'Tools → Fit to length: tightens the VO to a target (15–90s) and shows each change before you apply it.',
+            'Tools → Check the script: spelling, brand names (Gravité, Clearstep…), risky claims and unclear direction, with one-click fixes.',
           ]},
           { type: 'guide', title: 'Status & Sharing', steps: [
             'Draft → Review → Approved → Archived. Approval exports to Google Drive.',
             'Share with View/Comment/Edit permissions. Links work without login.',
           ]},
           { type: 'guide', title: 'Comments & Versions', steps: [
-            'Select text to attach comments. Version History tracks all changes.',
+            'Select text to attach comments. Version History tracks all changes — name a version, Compare any version with now word by word, Restore.',
           ]},
           { type: 'guide', title: 'AI Generation', steps: [
             'Provide product name, tone, duration, scene count, and description.',
