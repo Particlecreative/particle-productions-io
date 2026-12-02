@@ -68,6 +68,11 @@ const CREATIVE_WHATS_NEW = [
     '📋 Shot list for the shoot day: Shoot Mode → Shot list puts the shots in shooting order, grouped by set-up, with cast, props, wardrobe and a time estimate. PDF and CSV buttons for the crew.',
     '✨ Select words in a scene for AI: Shorter, Punchier, 3 options, Fix or Hebrew — click a suggestion to replace them. Tools → Fit to length tightens the VO to your target; Tools → Check the script flags spelling, brand names and risky claims.',
     '🧭 A calmer script toolbar: Script · VO · Storyboard · Shoot Mode, one View menu (row size, columns), one Tools menu, “Listen” for the voiceover and “Present” for full screen. Version history → Compare shows what changed, word by word.',
+    '📥 New script, one box: describe it, paste it, drop a file (PDF, Word, TXT, Fountain, Final Draft) or paste a Google Doc / Monday ticket link. No name first — it comes from the file or the brief, the production is guessed, and you fix the scenes in a preview before creating. From a brief, Claude writes three options to pick from; “New version of a script” rewrites one you already have.',
+    '💬 Comments: type @ to tag someone (they get a notification), assign a comment to a person with a due date, or “Suggest edit” to propose new wording — the writer sees before/after and accepts or rejects it. The comments inbox has Needs my reply, Assigned to me, All open and Resolved. Pin a comment on a Shoot Mode frame.',
+    '🗂 Scripts home: cards with the first frame, status (Draft → Review → Approved → In production), owner, comments, length and Shoot Mode progress, with filters by status, product, production and owner.',
+    '📱 On set: Shoot Mode → On set opens the shot list on a phone — tick shots as they’re filmed, see the next shot and time left; ticks also show on the storyboard.',
+    '🤝 Approved → Hand off links the production, adds the crew note and links, posts to Monday when you click, and lists the frames to download; then the script moves to In production. Results links the script to its Meta creatives and TV codes and shows spend, ROAS and CPA.',
   ] },
   { date: '1 Dec 2026', items: [
     '🧑‍✈️ On tickets requested by Aviad, Anton or Tom, Captain Caption only leaves notes: he still checks them in Review, Quality Check and For Approval and comments on the video or design, but he doesn’t move the status — you and the requester move it (to Fixes Round, For Approval or Approved). Everyone else’s tickets work as before: he moves them on himself.',
@@ -652,8 +657,10 @@ const CATEGORIES = [
         keywords: ['script', 'storyboard', 'scene', 'what we see', 'hear', 'draft', 'review', 'approve', 'share', 'import'],
         content: [
           { type: 'guide', title: 'Creating Scripts', steps: [
-            'Go to Scripts in the sidebar. Click "New Script". Link to a production or create standalone.',
-            'Choose: Blank, AI Generate (from brief), or Import (Google Docs, Slides, DOCX, PDF, TXT — or paste the script text).',
+            'Scripts → New Script opens one box: describe the spot, paste a script, drop a file (PDF, DOCX, TXT, .fountain, .fdx) or paste a Google Docs / Slides or Monday ticket link. A chip shows what it understood — switch between “import” and “write from this brief” if needed.',
+            'From a brief: confirm product, length, angle and call to action, pick one of three options, then edit the scenes. “New version of a script” rewrites an existing one in a direction you give.',
+            'The preview lets you rename, pick the production (it guesses from the name), merge / split / reorder scenes and move text between What we see and What we hear. Word pictures become the scenes’ frames; the original file is kept (Original file in the editor).',
+            'After Create, Shoot Mode starts drawing the storyboard by itself. “Blank script” still starts empty.',
           ]},
           { type: 'guide', title: 'Scene Editor', steps: [
             'Columns: Location, What We See, What We Hear, Visuals, Duration.',
@@ -677,11 +684,15 @@ const CATEGORIES = [
             'Tools → Check the script: spelling, brand names (Gravité, Clearstep…), risky claims and unclear direction, with one-click fixes.',
           ]},
           { type: 'guide', title: 'Status & Sharing', steps: [
-            'Draft → Review → Approved → Archived. Approval exports to Google Drive.',
+            'Draft → Review → Approved → In production (Archived for old scripts). The Scripts home shows every script as a card with its status, first frame and progress; filter by status, product, production or owner.',
+            'Approved scripts get Hand off: link the production, add the crew note and links, post to the Monday ticket (only when you click), download the frames — then In production. Results shows the linked Meta creatives’ and TV codes’ spend, ROAS and CPA.',
+            'On set (Shoot Mode → On set, or /scripts/<id>/set): the shot list on a phone, ticks saved even with a bad signal.',
             'Share with View/Comment/Edit permissions. Links work without login.',
           ]},
           { type: 'guide', title: 'Comments & Versions', steps: [
-            'Select text to attach comments. Version History tracks all changes — name a version, Compare any version with now word by word, Restore.',
+            'Select text to attach comments. Type @ to tag a person (they get a CP notification); assign a comment with an optional due date; “Suggest edit” proposes new wording that the writer accepts or rejects.',
+            'Comments inbox (the speech-bubble button by Scripts): Needs my reply · Assigned to me · All open · Resolved, grouped by script, with reply and resolve inline. Shoot Mode frames take pinned comments.',
+            'Version History tracks all changes — name a version, Compare any version with now word by word, Restore.',
           ]},
           { type: 'guide', title: 'AI Generation', steps: [
             'Provide product name, tone, duration, scene count, and description.',
