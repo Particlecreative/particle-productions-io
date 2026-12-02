@@ -448,25 +448,34 @@ function slackScriptPayload({ emoji, headline, script, fields = [], footer = '' 
 }
 
 // ── PUBLIC: share endpoint (no auth) ─────────────────────────────────────────
+// Every share endpoint runs the same token check (lib/scriptShare): links made in the Share dialog (role, expiry,
+// password, views) and the original single link on the scripts row (its share_mode is its role, as before).
+const Share = require('../lib/scriptShare');
+async function shareAccess(req, res) {
+  const r = await Share.resolveShare(req.params.token, { key: Share.keyFrom(req) });
+  if (!r.ok) { Share.sendFail(res, r); return null; }
+  return r;
+}
+
 router.get('/share/:token', async (req, res) => {
   try {
+    const access = await shareAccess(req, res);
+    if (!access) return;
     const { rows } = await db.query(
       `SELECT s.*, p.project_name, p.stage, b.name AS brand_name
        FROM scripts s
        LEFT JOIN productions p ON s.production_id = p.id
        LEFT JOIN brands b ON s.brand_id = b.id
-       WHERE s.share_token = $1`,
-      [req.params.token]
+       WHERE s.id = $1`,
+      [access.script_id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Script not found or link expired' });
-    // Check expiry (if set)
-    if (rows[0].share_expires_at && new Date(rows[0].share_expires_at) < new Date()) {
-      return res.status(410).json({ error: 'This share link has expired. Ask the script owner for a new link.' });
-    }
+    const out = Share.publicScript(rows[0], access);
+    Object.assign(out, await Share.shareExtras(access.script_id, rows[0]).catch(() => ({ version: null, approval: null })));
     // Fetch brand settings for theming
     const { rows: settingsRows } = await db.query('SELECT brand_colors FROM settings WHERE brand_id = $1', [rows[0].brand_id]).catch(() => ({ rows: [] }));
-    rows[0].brand_colors = settingsRows[0]?.brand_colors || null;
-    res.json(rows[0]);
+    out.brand_colors = settingsRows[0]?.brand_colors || null;
+    res.json(out);
   } catch (err) {
     console.error('GET /scripts/share/:token error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -518,14 +527,11 @@ function buildZip(files) {
 // fetches Drive-hosted images (no browser CORS) and streams a store-zip.
 router.get('/share/:token/download.zip', async (req, res) => {
   try {
-    const { rows } = await db.query(
-      'SELECT title, scenes, share_mode, share_expires_at FROM scripts WHERE share_token = $1',
-      [req.params.token]
-    );
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    const { rows } = await db.query('SELECT title, scenes FROM scripts WHERE id = $1', [access.script_id]);
     const script = rows[0];
     if (!script) return res.status(404).json({ error: 'Not found' });
-    if (script.share_mode === 'none' || !script.share_mode) return res.status(403).json({ error: 'Sharing disabled' });
-    if (script.share_expires_at && new Date(script.share_expires_at) < new Date()) return res.status(410).json({ error: 'Link expired' });
 
     const scenes = Array.isArray(script.scenes) ? script.scenes : [];
     const slug = (s) => (s || '').replace(/<[^>]+>/g, ' ').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'shot';
@@ -577,15 +583,12 @@ router.get('/share/:token/download.zip', async (req, res) => {
 // ── PUBLIC: get comments via share token (comment/edit mode) ─────────────────
 router.get('/share/:token/comments', async (req, res) => {
   try {
-    const { rows: s } = await db.query(
-      `SELECT id, share_mode FROM scripts WHERE share_token = $1`,
-      [req.params.token]
-    );
-    if (!s[0]) return res.status(404).json({ error: 'Not found' });
-    if (!['comment', 'edit'].includes(s[0].share_mode)) return res.status(403).json({ error: 'Comments not enabled on this link' });
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'comment')) return res.status(403).json({ error: 'Comments not enabled on this link' });
     const { rows } = await db.query(
       `SELECT * FROM script_comments WHERE script_id = $1 ORDER BY created_at ASC`,
-      [s[0].id]
+      [access.script_id]
     );
     res.json(rows);
   } catch (err) {
@@ -599,14 +602,16 @@ router.post('/share/:token/comments', async (req, res) => {
   try {
     const { scene_id, cell, selected_text, text, author_name, parent_comment_id } = req.body;
     if (!text?.trim()) return res.status(400).json({ error: 'text is required' });
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'comment')) return res.status(403).json({ error: 'Comments not allowed on this link' });
     const { rows: s } = await db.query(
-      `SELECT s.id, s.title, s.scenes, s.production_id, p.project_name, s.share_mode
+      `SELECT s.id, s.title, s.scenes, s.status, s.production_id, p.project_name
        FROM scripts s LEFT JOIN productions p ON s.production_id = p.id
-       WHERE s.share_token = $1`,
-      [req.params.token]
+       WHERE s.id = $1`,
+      [access.script_id]
     );
     if (!s[0]) return res.status(404).json({ error: 'Not found' });
-    if (!['comment', 'edit'].includes(s[0].share_mode)) return res.status(403).json({ error: 'Comments not allowed on this link' });
     const authorName = author_name?.trim() || 'Anonymous';
     const { rows } = await db.query(
       `INSERT INTO script_comments (id, script_id, scene_id, cell, selected_text, text, author_name, parent_comment_id)
@@ -637,14 +642,12 @@ router.post('/share/:token/comments', async (req, res) => {
 router.patch('/share/:token/comments/:cId', async (req, res) => {
   try {
     const { status, resolved_by_name } = req.body;
-    const { rows: s } = await db.query(
-      `SELECT id, share_mode FROM scripts WHERE share_token = $1`, [req.params.token]
-    );
-    if (!s[0]) return res.status(404).json({ error: 'Not found' });
-    if (!['comment', 'edit'].includes(s[0].share_mode)) return res.status(403).json({ error: 'Not allowed' });
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'comment')) return res.status(403).json({ error: 'Not allowed' });
     const { rows } = await db.query(
       `UPDATE script_comments SET status = $1, resolved_at = CASE WHEN $1 != 'open' THEN NOW() ELSE NULL END, resolved_by_name = CASE WHEN $1 != 'open' THEN $2 ELSE NULL END WHERE id = $3 AND script_id = $4 RETURNING *`,
-      [status || 'open', resolved_by_name || 'Anonymous', req.params.cId, s[0].id]
+      [status || 'open', resolved_by_name || 'Anonymous', req.params.cId, access.script_id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Comment not found' });
     res.json(rows[0]);
@@ -657,20 +660,25 @@ router.patch('/share/:token/comments/:cId', async (req, res) => {
 // ── PUBLIC: update script via share token (edit mode) ────────────────────────
 router.put('/share/:token', async (req, res) => {
   try {
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'edit')) return res.status(404).json({ error: 'Script not found or not in edit mode' });
     const { scenes, title, voice_settings } = req.body;
+    if (!Array.isArray(scenes)) return res.status(400).json({ error: 'scenes is required' });
     const sets = ['scenes = $1', 'title = COALESCE($2, title)', 'updated_at = NOW()'];
-    const vals = [JSON.stringify(scenes || []), title];
+    const vals = [JSON.stringify(scenes), title || null];
     if (voice_settings !== undefined) {
       vals.push(JSON.stringify(voice_settings));
       sets.push(`voice_settings = $${vals.length}`);
     }
-    vals.push(req.params.token);
+    vals.push(access.script_id);
     const { rows } = await db.query(
-      `UPDATE scripts SET ${sets.join(', ')} WHERE share_token = $${vals.length} AND share_mode = 'edit' RETURNING *`,
+      `UPDATE scripts SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`,
       vals
     );
     if (!rows[0]) return res.status(404).json({ error: 'Script not found or not in edit mode' });
-    res.json(rows[0]);
+    const out = Share.publicScript(rows[0], access);
+    res.json(out);
   } catch (err) {
     console.error('PUT /scripts/share/:token error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -681,7 +689,9 @@ router.put('/share/:token', async (req, res) => {
 router.post('/share/:token/tts', async (req, res) => {
   try {
     const { scene_id, voice_id, speed, stability } = req.body;
-    const { rows } = await db.query('SELECT id, scenes, share_token, share_mode FROM scripts WHERE share_token = $1', [req.params.token]);
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    const { rows } = await db.query('SELECT id, scenes FROM scripts WHERE id = $1', [access.script_id]);
     if (!rows[0]) return res.status(404).json({ error: 'Script not found' });
     const scene = (rows[0].scenes || []).find(s => s.id === scene_id);
     if (!scene) return res.status(404).json({ error: 'Scene not found' });
@@ -698,7 +708,9 @@ router.post('/share/:token/tts', async (req, res) => {
 router.post('/share/:token/tts-full', async (req, res) => {
   try {
     const { voice_id, speed, stability } = req.body || {};
-    const { rows } = await db.query('SELECT id, scenes, title, share_token FROM scripts WHERE share_token = $1', [req.params.token]);
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    const { rows } = await db.query('SELECT id, scenes, title FROM scripts WHERE id = $1', [access.script_id]);
     if (!rows[0]) return res.status(404).json({ error: 'Script not found' });
     const scenes = rows[0].scenes || [];
     const parts = scenes.map(s => {
@@ -723,8 +735,9 @@ router.post('/share/:token/tts-full', async (req, res) => {
 // ── PUBLIC: list voices for share page (validates share token) ────────────────
 router.get('/share/:token/voices', async (req, res) => {
   try {
-    const { rows } = await db.query('SELECT id FROM scripts WHERE share_token = $1 AND share_mode = \'edit\'', [req.params.token]);
-    if (!rows[0]) return res.status(404).json({ error: 'Script not found or not in edit mode' });
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'edit')) return res.status(404).json({ error: 'Script not found or not in edit mode' });
     const apiKey = process.env.ELEVENLABS_API_KEY;
     if (!apiKey) return res.status(500).json({ error: 'ElevenLabs not configured' });
     const elRes = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': apiKey } });
@@ -1931,12 +1944,18 @@ router.post('/:id/restore/:vId', async (req, res) => {
 // POST /api/scripts/:id/share — generate/update share token + mode
 router.post('/:id/share', async (req, res) => {
   try {
-    const { share_mode } = req.body; // 'none' | 'view' | 'edit'
-    const { rows: cur } = await db.query('SELECT share_token, share_mode FROM scripts WHERE id = $1', [req.params.id]);
+    // The original single link: 'none' | 'view' | 'comment' | 'suggest' | 'edit'. Links with a password, an expiry
+    // or chosen views are made in the Share dialog (/api/script-share).
+    const { share_mode } = req.body;
+    const { rows: cur } = await db.query(
+      'SELECT share_token, share_mode FROM scripts WHERE id = $1 AND ($2::text IS NULL OR brand_id = $2)',
+      [req.params.id, req.user?.brand_id || null]
+    );
     if (!cur[0]) return res.status(404).json({ error: 'Not found' });
 
     let token = cur[0].share_token;
     const mode = share_mode || 'view';
+    if (mode !== 'none' && !Share.ROLES.includes(mode)) return res.status(400).json({ error: 'Unknown share mode' });
 
     if (mode === 'none') {
       await db.query('UPDATE scripts SET share_token = NULL, share_mode = $1 WHERE id = $2', ['none', req.params.id]);
