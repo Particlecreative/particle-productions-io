@@ -55,6 +55,8 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
   const [notes, setNotes] = useState([]);
   const [lengthTarget, setLengthTarget] = useState(null);
   const [creating, setCreating] = useState(false);
+  // how Shoot Mode draws the storyboard after Create (remembered): 'sketch' (drawn) · 'photo' · 'none' (not now)
+  const [frames, setFrames] = useState(() => { try { const v = localStorage.getItem('cp_new_script_frames'); return ['sketch', 'photo', 'none'].includes(v) ? v : 'sketch'; } catch { return 'sketch'; } });
   const [created, setCreated] = useState(null);
   const creatingRef = useRef(false);
   creatingRef.current = creating;
@@ -177,13 +179,14 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
   }
 
   async function create() {
+    try { localStorage.setItem('cp_new_script_frames', frames); } catch { /* private window */ }
     const scenes = fromDraft(draft);
     if (!scenes.length) { setError('Add at least one scene'); return; }
     setCreating(true);
     setError('');
     try {
       const prod = productions.find((p) => p.id === productionId);
-      const s = await createScript({ title: title.trim() || 'Untitled script', production_id: productionId || null, brand_id: defaultBrandId || prod?.brand_id || undefined, scenes });
+      const s = await createScript({ title: title.trim() || 'Untitled script', production_id: productionId || null, brand_id: defaultBrandId || prod?.brand_id || undefined, scenes, shoot_style: frames });
       if (!s?.id) throw new Error('Could not create the script');
       const target = nearestLength(lengthTarget || totalSeconds(draft));
       if (target === 30 || target === 60) { try { localStorage.setItem(`script_target_${s.id}`, String(target)); } catch { /* private mode */ } }
@@ -224,7 +227,9 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
               <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center"><CheckCircle2 size={28} className="text-emerald-600" /></div>
               <h2 className="mt-4 text-lg font-semibold text-gray-900">“{created.title}” is ready</h2>
               <p className="mx-auto mt-1 max-w-sm text-sm text-gray-500">
-                <Clapperboard size={15} className="inline -mt-0.5 mr-1 text-indigo-600" />Shoot Mode is drawing the storyboard — the frames appear in a minute or two.
+                <Clapperboard size={15} className="inline -mt-0.5 mr-1 text-indigo-600" />{frames === 'none' || fromDraft(draft).length < 2
+                  ? 'Draw the storyboard whenever you like: Storyboard → Shots.'
+                  : `Shoot Mode is drawing the storyboard (${frames === 'photo' ? 'photo-real' : 'drawn'}) — the frames appear in a minute or two.`}
               </p>
               <button type="button" onClick={() => onCreated(created)}
                 className="mt-6 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
@@ -262,7 +267,7 @@ export default function NewScriptModal({ defaultProductionId, defaultBrandId, on
           ) : null}
         </div>
         {stage === 'preview' && !created && !working && (
-          <CreateBar error={error} creating={creating} disabled={!draft.length} onCreate={create} />
+          <CreateBar error={error} creating={creating} disabled={!draft.length} onCreate={create} frames={frames} setFrames={setFrames} />
         )}
       </div>
     </div>

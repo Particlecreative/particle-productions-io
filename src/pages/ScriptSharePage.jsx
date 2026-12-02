@@ -16,6 +16,7 @@ import { ShootBoard, ShotList, shotFrameItems } from '../components/scripts/shar
 import { GateScreen, ApprovalBar, DecisionModal, SuggestModal, StatusPill } from '../components/scripts/share/ShareParts';
 import { shareFetch, saveShareKey, unlockShare, logOpen, sendDecision, sendSuggestion, visitId } from '../components/scripts/share/shareApi';
 import { printScriptPack } from '../components/scripts/share/printPack';
+import { withShotFrames } from '../lib/boardFrames';
 import { fmtDate, roleMeta } from '../components/scripts/share/shareMeta';
 
 // Sanitize and render rich text (muted spans, bold, italic, colors)
@@ -83,13 +84,14 @@ function ClickToEdit({ html, onChange, field, className, placeholder, clamp }) {
   );
 }
 
+// Script · VO · Storyboard — the Storyboard tab has Scenes | Shots (Shots = the Shoot Mode board + shot list), 2 Dec 2026
 const TABS = [
-  { key: 'table', view: 'table', label: 'Script', icon: Table2 },
-  { key: 'vo', view: 'table', label: 'VO', icon: Volume2 },
-  { key: 'storyboard', view: 'storyboard', label: 'Storyboard', icon: LayoutGrid },
-  { key: 'shoot', view: 'shoot', label: 'Shoot board', icon: Clapperboard, needsShoot: true },
-  { key: 'shots', view: 'shoot', label: 'Shot list', icon: ListChecks, needsShoot: true },
+  { key: 'table', views: ['table'], label: 'Script', icon: Table2 },
+  { key: 'vo', views: ['table'], label: 'VO', icon: Volume2 },
+  { key: 'storyboard', views: ['storyboard', 'shoot'], label: 'Storyboard', icon: LayoutGrid },
 ];
+/** The tabs a link shows: a tab appears when the link allows one of its views ('shoot' only counts with shots). */
+const tabsFor = (allowed, hasShots) => TABS.filter((t) => t.views.some((v) => allowed.includes(v) && (v !== 'shoot' || hasShots)));
 
 const GATE_CODES = { password_required: 'password', expired: 'expired', revoked: 'revoked', not_found: 'not_found' };
 
@@ -150,7 +152,17 @@ export default function ScriptSharePage() {
   const canSuggest = ['suggest', 'edit'].includes(role);
   const canPlay = allowed.includes('play');
   const shoot = script?.shoot || null;
-  const tabs = useMemo(() => TABS.filter((t) => allowed.includes(t.view) && (!t.needsShoot || shoot?.shots?.length)), [allowed, shoot]);
+  const tabs = useMemo(() => tabsFor(allowed, !!shoot?.shots?.length), [allowed, shoot]);
+  // inside Storyboard: Scenes (if the link shows the storyboard) · Shots → Frames / Shot list (if it shows Shoot Mode)
+  const boardModes = useMemo(() => [
+    ...(allowed.includes('storyboard') ? ['scenes'] : []),
+    ...(allowed.includes('shoot') && shoot?.shots?.length ? ['shots'] : []),
+  ], [allowed, shoot]);
+  const [boardPick, setBoardPick] = useState(null);
+  const [shotsSub, setShotsSub] = useState('board');
+  const boardMode = boardModes.includes(boardPick) ? boardPick : (boardModes[0] || 'scenes');
+  // a scene without its own frame shows its first drawn shot (the server sends scene_frames)
+  const boardScenes = useMemo(() => withShotFrames(scenes, script?.scene_frames), [scenes, script?.scene_frames]);
   const frameRatio = useFrameRatio(scenes);
 
   const flash = (msg) => { setToast(msg); setTimeout(() => setToast((t) => (t === msg ? null : t)), 3200); };
@@ -185,9 +197,10 @@ export default function ScriptSharePage() {
           if (data.voice_settings.stability) setVoiceStability(data.voice_settings.stability);
         }
         const r = data.share?.role || data.share_mode;
-        const okTabs = TABS.filter((t) => (data.share?.views || ['table', 'storyboard', 'shoot', 'play']).includes(t.view) && (!t.needsShoot || data.shoot?.shots?.length)).map((t) => t.key);
+        const okTabs = tabsFor(data.share?.views || ['table', 'storyboard', 'shoot', 'play'], !!data.shoot?.shots?.length).map((t) => t.key);
         let savedView = null;
         try { savedView = localStorage.getItem(`script_view_${data.id}`); } catch { /* private window */ }
+        if (savedView === 'shoot' || savedView === 'shots') { setBoardPick('shots'); if (savedView === 'shots') setShotsSub('list'); savedView = 'storyboard'; }   // the old tabs
         setView(okTabs.includes(savedView) ? savedView : (okTabs[0] || 'none'));
         if (['comment', 'suggest', 'edit'].includes(r)) {
           const cr = await api(`/api/scripts/share/${token}/comments`);
@@ -476,11 +489,11 @@ export default function ScriptSharePage() {
     if (!script) return;
     setDlOpen(false);
     printScriptPack({
-      script, scenes, shoot,
+      script, scenes: boardScenes, shoot,
       sections: { table: allowed.includes('table'), storyboard: allowed.includes('storyboard') || allowed.includes('play'), shoot: allowed.includes('shoot') },
       version: script.version, approval: script.approval, frameRatio,
     });
-  }, [script, scenes, shoot, allowed, frameRatio]);
+  }, [script, boardScenes, shoot, allowed, frameRatio]);
 
   // ?print=1 (the editor's old "Export PDF") → the branded pack
   useEffect(() => {
@@ -500,7 +513,7 @@ export default function ScriptSharePage() {
   if (!script) return <GateScreen kind="not_found" />;
 
   // Every frame of the script — the full-screen viewer steps through all of them (← →)
-  const imageItems = sceneImageItems(scenes);
+  const imageItems = sceneImageItems(boardScenes);
   const openSceneImage = (img) => setLightbox({ items: imageItems, index: Math.max(0, imageItems.findIndex(x => (img?.id && x.id === img.id) || x.url === img?.url)) });
   const shotItems = shotFrameItems(shoot);
   const openShot = (shotId) => setLightbox({ items: shotItems, index: Math.max(0, shotItems.findIndex((x) => x.id === shotId)) });
@@ -606,7 +619,7 @@ export default function ScriptSharePage() {
       {/* Play — the frame dominates, readable notes beside it, filmstrip + animatic (ScriptViews.jsx) */}
       {presentMode && scenes.length > 0 && (
         <ScenePresenter
-          scenes={scenes}
+          scenes={boardScenes}
           index={Math.min(presentIndex, scenes.length - 1)}
           onIndex={setPresentIndex}
           onClose={() => setPresentMode(false)}
@@ -880,10 +893,33 @@ export default function ScriptSharePage() {
             </div>
           )}
 
-          {/* ── STORYBOARD ── */}
-          {view === 'storyboard' && (
+          {/* ── STORYBOARD: Scenes | Shots ── */}
+          {view === 'storyboard' && boardModes.length > 1 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-0.5 rounded-xl bg-gray-100 p-0.5" role="tablist" aria-label="Storyboard">
+                {boardModes.map((k) => (
+                  <button key={k} type="button" role="tab" aria-selected={boardMode === k} onClick={() => setBoardPick(k)}
+                    className={clsx('flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors', boardMode === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800')}>
+                    {k === 'scenes' ? <><LayoutGrid size={13} /> Scenes</> : <><Clapperboard size={13} /> Shots <span className="tabular-nums text-gray-400">{shoot?.shots?.length}</span></>}
+                  </button>
+                ))}
+              </div>
+              <span className="hidden text-xs text-gray-400 sm:inline">{boardMode === 'scenes' ? 'One frame per scene.' : 'Every camera shot, and the shot list for the shoot day.'}</span>
+            </div>
+          )}
+          {view === 'storyboard' && boardMode === 'shots' && shoot && (
+            <div className="mb-3 flex items-center gap-0.5 self-start rounded-xl bg-gray-100 p-0.5 w-max" role="tablist" aria-label="Shots">
+              {[['board', 'Frames', Clapperboard], ['list', 'Shot list', ListChecks]].map(([k, l, Icon]) => (
+                <button key={k} type="button" role="tab" aria-selected={shotsSub === k} onClick={() => setShotsSub(k)}
+                  className={clsx('flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium', shotsSub === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800')}>
+                  <Icon size={12} /> {l}
+                </button>
+              ))}
+            </div>
+          )}
+          {view === 'storyboard' && boardMode === 'scenes' && (
             <StoryboardGrid
-              scenes={scenes}
+              scenes={boardScenes}
               pins={framePins}
               emptyText="No scenes"
               onPlay={canPlay ? () => startPlay(0) : undefined}
@@ -902,9 +938,9 @@ export default function ScriptSharePage() {
             />
           )}
 
-          {/* ── SHOOT MODE ── */}
-          {view === 'shoot' && shoot && <ShootBoard shoot={shoot} onOpenFrame={openShot} pins={framePins} />}
-          {view === 'shots' && shoot && <ShotList shoot={shoot} />}
+          {/* ── SHOTS (Shoot Mode) ── */}
+          {view === 'storyboard' && boardMode === 'shots' && shoot && shotsSub === 'board' && <ShootBoard shoot={shoot} onOpenFrame={openShot} pins={framePins} />}
+          {view === 'storyboard' && boardMode === 'shots' && shoot && shotsSub === 'list' && <ShotList shoot={shoot} />}
 
           {/* a link that only plays */}
           {view === 'none' && (

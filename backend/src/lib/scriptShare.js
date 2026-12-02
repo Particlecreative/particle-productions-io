@@ -245,7 +245,7 @@ function publicShoot(shoot) {
 /** The script row as a share viewer gets it: no other link's token, the effective role, the allowed views. */
 function publicScript(row, r) {
   const out = { ...row };
-  for (const k of ['share_token', 'share_expires_at', 'created_by', 'shoot', 'drive_url', 'source_url']) delete out[k];
+  for (const k of ['share_token', 'share_expires_at', 'created_by', 'shoot', 'shoot_refs', 'drive_url', 'source_url']) delete out[k];
   out.share_mode = r.role;     // the role, under the old name the page used
   out.share = {
     role: r.role, views: r.views, legacy: !!r.legacy,
@@ -253,6 +253,8 @@ function publicScript(row, r) {
     password: !!r.link?.password_hash,
   };
   out.shoot = r.views.includes('shoot') ? publicShoot(row.shoot) : null;
+  // a scene without its own frame shows its first drawn shot (2 Dec 2026: Storyboard and Shoot Mode are one board now)
+  out.scene_frames = r.views.some(v => v === 'storyboard' || v === 'play') ? require('./shoot').sceneFrames(row.shoot) : {};
   out.status_label = STATUS_LABEL[row.status] || row.status || 'Draft';
   return out;
 }

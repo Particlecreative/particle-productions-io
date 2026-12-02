@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clapperboard, Loader2, RefreshCw, Wand2, Lock, LockOpen, ChevronUp, ChevronDown, Pencil, Printer, Download,
-  LayoutGrid, ListOrdered, AlertTriangle, X, Check, Film, Users, Package, Smartphone, CheckCircle2,
+  LayoutGrid, ListOrdered, AlertTriangle, X, Check, Film, Users, Package, Smartphone, CheckCircle2, Images,
 } from 'lucide-react';
 import EnginePicker from '../swipe/EnginePicker';
 import FramePins from './comments/FramePins';
+import ShootRefs from './ShootRefs';
 import { scriptEngineApi, scriptsCall, readChoice, writeChoice } from '../../lib/scriptEngines';
 import { toast } from '../../lib/toast';
 
@@ -170,7 +171,7 @@ function csvList(script, shoot) {
  * script: the script ({ id, title, scenes }) · readOnly · photos(): { cast_photos, product_photos } from the editor's
  * wizard (optional) · user (for the admin-only engine refresh).
  */
-export default function ShootMode({ script, readOnly = false, photos, user, pins }) {
+export default function ShootMode({ script, readOnly = false, photos, user, pins, onShoot, onStarted }) {
   const scriptId = script?.id;
   const scenes = useMemo(() => script?.scenes || [], [script?.scenes]);
   const [shoot, setShoot] = useState(null);
@@ -183,11 +184,15 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
   const [editing, setEditing] = useState(null);
   const [redraw, setRedraw] = useState(null);   // { shot, prompt }
   const [starting, setStarting] = useState(false);
+  const [showRefs, setShowRefs] = useState(false);
   const saveT = useRef(null);
+  const onShootRef = useRef(onShoot);
+  onShootRef.current = onShoot;
+  const setRefs = (refs) => setShoot((cur) => { const next = { ...(cur || {}), refs }; onShootRef.current?.(next); return next; });
 
   const load = useCallback(async () => {
     if (!scriptId) return;
-    try { const s = await scriptsCall(`/${scriptId}/shoot`); setShoot(s); if (s.style) setStyle(s.style); if (s.aspect) setAspect(s.aspect); }
+    try { const s = await scriptsCall(`/${scriptId}/shoot`); setShoot(s); onShootRef.current?.(s); if (s.style) setStyle(s.style); if (s.aspect) setAspect(s.aspect); }
     catch (e) { setShoot({ enabled: false, error: e.message }); }
   }, [scriptId]);
   useEffect(() => { setShoot(null); load(); }, [load]);
@@ -202,7 +207,7 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
   const extra = () => { try { return photos ? photos() : {}; } catch { return {}; } };
   const start = async (pick) => {
     setStarting(true);
-    try { await scriptsCall(`/${scriptId}/shoot/run`, { method: 'POST', body: { draw: true, style, aspect, choice: pick || choice } }); toast.success('Shoot Mode is breaking the script into shots'); await load(); }
+    try { await scriptsCall(`/${scriptId}/shoot/run`, { method: 'POST', body: { draw: true, style, aspect, choice: pick || choice } }); toast.success('Breaking the script into shots — the frames follow'); await load(); onStarted?.(); }
     catch (e) { toast.error(e.message); } finally { setStarting(false); }
   };
   const drawMissing = async (pick, ids = null) => {
@@ -232,21 +237,35 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
     return (
       <div className="p-4 md:p-8">
         <div className="max-w-3xl mx-auto rounded-3xl border border-gray-200/70 bg-white shadow-sm p-8">
-          <div className="flex items-center gap-3 mb-3"><span className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><Clapperboard size={22} /></span><div><h2 className="text-xl font-semibold tracking-tight text-gray-900">Shoot Mode</h2><p className="text-sm text-gray-500">The script, as the shots you'll film.</p></div></div>
+          <div className="flex items-center gap-3 mb-3"><span className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><Clapperboard size={22} /></span><div><h2 className="text-xl font-semibold tracking-tight text-gray-900">Draw the storyboard</h2><p className="text-sm text-gray-500">Shoot Mode — the script as the shots you'll film, a frame for each.</p></div></div>
           <ul className="text-sm text-gray-600 space-y-1.5 my-5">
             <li>• Claude breaks every scene into camera shots — size, angle, movement, lens, action, VO and timing.</li>
-            <li>• Each shot gets a storyboard frame, with the same people throughout and the real product where it's in shot.</li>
+            <li>• Each shot gets a frame, with the same people throughout and the real product where it's in shot. The frames also fill the Scenes view.</li>
             <li>• A shot list in shooting order, grouped by set-up, with cast, props and wardrobe — ready for the shoot day.</li>
           </ul>
           {!scenes.length ? <p className="text-sm text-amber-700 bg-amber-50 rounded-xl px-4 py-3">Add some scenes first — Shoot Mode breaks the scenes into shots.</p> : readOnly ? null : (
             <div className="flex flex-col gap-3">
+              <div>
+                <p className="text-sm font-medium text-gray-800 mb-2">How should the frames look?</p>
+                <div className="grid grid-cols-2 gap-2 max-w-md">
+                  {[['sketch', 'Drawn', 'Pencil storyboard sketches — fast to read, clearly a plan.'], ['photo', 'Photo-real', 'Looks like stills from the finished ad.']].map(([k, l, d]) => (
+                    <button key={k} type="button" onClick={() => setStyle(k)} aria-pressed={style === k}
+                      className={`text-left rounded-2xl border px-3.5 py-2.5 transition-colors ${style === k ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'}`}>
+                      <span className="block text-sm font-semibold">{l}</span><span className={`block text-[11.5px] leading-snug ${style === k ? 'text-white/70' : 'text-gray-500'}`}>{d}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-gray-500">Frames:</span>
-                {[['sketch', 'Sketch'], ['photo', 'Photo-real']].map(([k, l]) => <button key={k} type="button" onClick={() => setStyle(k)} className={`px-3 py-1.5 rounded-full border text-xs font-medium ${style === k ? 'bg-gray-900 text-white border-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'}`}>{l}</button>)}
-                <span className="text-gray-500 ml-3">Shape:</span>
+                <span className="text-gray-500">Shape:</span>
                 {['16:9', '9:16'].map(k => <button key={k} type="button" onClick={() => setAspect(k)} className={`px-3 py-1.5 rounded-full border text-xs font-medium ${aspect === k ? 'bg-gray-900 text-white border-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'}`}>{k}</button>)}
               </div>
-              <EnginePicker api={scriptEngineApi} value={choice} onChange={setChoice} count={est} goLabel="Turn on Shoot Mode" busy={starting} onGo={(pick) => start(pick)}
+              <div>
+                <p className="text-sm font-medium text-gray-800 mb-1">References <span className="font-normal text-gray-400">— optional</span></p>
+                <p className="text-xs text-gray-500 mb-2">Add the product, the people and a look, and every frame follows them. Saved with the script for the whole team.</p>
+                <ShootRefs compact scriptId={scriptId} refs={shoot.refs} onChange={setRefs} />
+              </div>
+              <EnginePicker api={scriptEngineApi} value={choice} onChange={setChoice} count={est} goLabel="Draw the storyboard" busy={starting} onGo={(pick) => start(pick)}
                 admin={user?.role === 'Admin' || user?.role === 'Super Admin'} notify={(m, bad) => (bad ? toast.error(m) : toast.info(m))} sizeNote="Live from Higgsfield. The price is for about one frame per shot." />
               <p className="text-xs text-gray-400">About {est} shots for {scenes.length} scenes — the price is an estimate. New scripts turn this on by themselves.</p>
             </div>
@@ -272,13 +291,17 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
       {/* header */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5">
-          {[['board', LayoutGrid, 'Storyboard'], ['list', ListOrdered, 'Shot list']].map(([k, Icon, l]) => <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${view === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}><Icon size={13} /> {l}</button>)}
+          {[['board', LayoutGrid, 'Frames'], ['list', ListOrdered, 'Shot list']].map(([k, Icon, l]) => <button key={k} type="button" onClick={() => setView(k)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${view === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}><Icon size={13} /> {l}</button>)}
         </div>
         <div className="text-xs text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span><b className="text-gray-800">{shots.length}</b> shots</span><span><b className="text-gray-800">{setups.length}</b> set-ups</span><span><b className="text-gray-800">{secs(total)}</b> on screen</span>{minutes > 0 && <span>~<b className="text-gray-800">{Math.round(minutes / 6) / 10}h</b> to shoot</span>}<span>{drawn}/{shots.length} frames</span>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          {!readOnly && <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5">{[['sketch', 'Sketch'], ['photo', 'Photo']].map(([k, l]) => <button key={k} type="button" onClick={() => setStyleSaved(k)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${style === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{l}</button>)}</div>}
+          {!readOnly && <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5" title="How new frames look — redraw a frame to change an existing one">{[['sketch', 'Drawn'], ['photo', 'Photo-real']].map(([k, l]) => <button key={k} type="button" onClick={() => setStyleSaved(k)} aria-pressed={style === k} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${style === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{l}</button>)}</div>}
+          <button type="button" onClick={() => setShowRefs(v => !v)} aria-expanded={showRefs} title="Product photos, people and a look for the frames"
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${showRefs ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>
+            <Images size={13} /> References{(() => { const n = ['product', 'people', 'look'].reduce((k, x) => k + (shoot.refs?.[x]?.length || 0), 0); return n ? ` · ${n}` : ''; })()}
+          </button>
           {!readOnly && <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-0.5">{['16:9', '9:16'].map(k => <button key={k} type="button" onClick={() => setAspectSaved(k)} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${aspect === k ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{k}</button>)}</div>}
           <a href={`/scripts/${scriptId}/set`} target="_blank" rel="noopener noreferrer" title="The shot list for the shoot day, on a phone — tick shots as they're filmed" className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"><Smartphone size={13} /> On set</a>
           <button type="button" onClick={() => printBoard(script, { ...shoot, aspect }, scenes)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50"><Printer size={13} /> PDF</button>
@@ -286,6 +309,13 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
           {!readOnly && <button type="button" disabled={working} onClick={() => { if (window.confirm('Break the script into shots again? Unlocked frames are redrawn; locked frames are kept when their shot comes back.')) start(); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={13} /> Re-break</button>}
         </div>
       </div>
+
+      {showRefs && (
+        <div className="rounded-2xl bg-gray-50 p-3 ring-1 ring-inset ring-gray-200/70">
+          <ShootRefs compact scriptId={scriptId} refs={shoot.refs} onChange={setRefs} readOnly={readOnly} castNames={(shoot.cast || []).map(c => c.name).filter(Boolean)} product={shoot.product || ''} />
+          <p className="mt-2 text-[11px] text-gray-500">New and redrawn frames use these. To update frames already drawn, redraw them (or Re-break).</p>
+        </div>
+      )}
 
       {/* status */}
       {(working || shoot.step || shoot.stale || status === 'failed') && (
@@ -371,7 +401,7 @@ export default function ShootMode({ script, readOnly = false, photos, user, pins
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setRedraw(null)}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
             <h3 className="text-base font-semibold text-gray-900 mb-1">Redraw shot {redraw.shot.code}</h3>
-            <p className="text-xs text-gray-500 mb-3">Change what the frame shows, or keep it and draw it again. {style === 'photo' ? 'Photo-real' : 'Sketch'} style.</p>
+            <p className="text-xs text-gray-500 mb-3">Change what the frame shows, or keep it and draw it again. {style === 'photo' ? 'Photo-real' : 'Drawn'} style, with the board's references.</p>
             <textarea autoFocus rows={4} value={redraw.prompt} onChange={e => setRedraw(r => ({ ...r, prompt: e.target.value }))} onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') redrawOne(); }} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-200 mb-4" />
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setRedraw(null)} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600">Cancel</button><button type="button" onClick={redrawOne} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center gap-1.5"><Check size={14} /> Redraw</button></div>
           </div>

@@ -37,6 +37,7 @@ import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } 
 import ShareDialog from './share/ShareDialog';
 import { loadPeople } from './comments/commentApi';
 import { downloadScriptPdf } from './share/printPack';
+import { withShotFrames, sceneFramesFromShoot } from '../../lib/boardFrames';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -614,7 +615,14 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(true);
   const [savedAt, setSavedAt] = useState(null);
-  const [activeView, setActiveView] = useState(() => localStorage.getItem(`script_view_${scriptId}`) || 'table');
+  // Script · VO · Storyboard — Storyboard has Scenes | Shots (2 Dec 2026: Storyboard and Shoot Mode are one board now)
+  const [activeView, setActiveView] = useState(() => { const v = localStorage.getItem(`script_view_${scriptId}`) || 'table'; return v === 'shoot' ? 'storyboard' : v; });
+  const [boardMode, setBoardModeState] = useState(() => {
+    try { if (localStorage.getItem(`script_view_${scriptId}`) === 'shoot') return 'shots'; return localStorage.getItem('cp_board_mode') === 'shots' ? 'shots' : 'scenes'; } catch { return 'scenes'; }
+  });
+  const setBoardMode = (m) => { setBoardModeState(m); try { localStorage.setItem('cp_board_mode', m); } catch { /* private window */ } };
+  // the shots' frames lend themselves to scenes without one — the Scenes view keeps its own copy of the board, fresh while it draws
+  const [shootData, setShootData] = useState(null);
   const DEFAULT_COLS = { location: true, what_we_see: true, what_we_hear: true, visuals: true, duration: false };
   const [visibleCols, setVisibleCols] = useState(() => {
     try { return { ...DEFAULT_COLS, ...JSON.parse(localStorage.getItem(`script_cols_${scriptId}`) || '{}') }; }
@@ -801,7 +809,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const goToComment = (c) => {
     if (!c) return;
     setFocusCommentId(c.id);
-    if (c.anchor?.shot_id) { setActiveView('shoot'); return; }
+    if (c.anchor?.shot_id) { setActiveView('storyboard'); setBoardMode('shots'); return; }
     const row = c.scene_id && document.querySelector(`[data-scene-id="${c.scene_id}"]`);
     if (row) { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.add('ring-2', 'ring-indigo-300'); setTimeout(() => row.classList.remove('ring-2', 'ring-indigo-300'), 1800); }
   };
@@ -1153,7 +1161,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   // notes pinned on frames — Storyboard cards, Play and Shoot Mode share one set (2 Dec 2026)
   const [pinPeople, setPinPeople] = useState([]);
   useEffect(() => {
-    if (readOnly || !['storyboard', 'shoot'].includes(activeView)) return undefined;
+    if (readOnly || activeView !== 'storyboard') return undefined;
     let alive = true;
     loadPeople().then(list => { if (alive) setPinPeople(list); });
     return () => { alive = false; };
@@ -1806,7 +1814,18 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const shareUrl = shareToken ? `${window.location.origin}/script/${shareToken}` : '';
 
   // ── Every frame of the script, for the full-screen viewer (← → steps through all of them) ──
-  const imageItems = useMemo(() => sceneImageItems(scenes), [scenes]);
+  const boardScenes = useMemo(() => withShotFrames(scenes, sceneFramesFromShoot(shootData)), [scenes, shootData]);
+  const shootWorking = ['breaking', 'drawing'].includes(shootData?.status) || (shootData?.shots || []).some(s => s.frame?.drawing);
+  useEffect(() => {   // the Scenes view reads the board itself (Shots reports it through onShoot) and refreshes while it draws
+    if (!scriptId || activeView !== 'storyboard' || boardMode !== 'scenes') return undefined;
+    let alive = true;
+    const pull = () => fetch(`${API}/api/scripts/${scriptId}/shoot`, { headers: { Authorization: `Bearer ${jwt()}` } })
+      .then(r => (r.ok ? r.json() : null)).then(d => { if (alive && d) setShootData(d); }).catch(() => {});
+    pull();
+    const t = shootWorking ? setInterval(pull, 4000) : null;
+    return () => { alive = false; if (t) clearInterval(t); };
+  }, [scriptId, activeView, boardMode, shootWorking]);
+  const imageItems = useMemo(() => sceneImageItems(boardScenes), [boardScenes]);
   const imageItemsRef = useRef(imageItems);
   imageItemsRef.current = imageItems;
   const openImage = useCallback((img) => {
@@ -2032,7 +2051,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         <div className="flex items-center gap-1.5 flex-wrap scripts-no-print">
           {/* Views */}
           <div className="flex items-center gap-0.5 bg-gray-100 rounded-xl p-1" role="tablist" aria-label="Script views">
-            {[{ id: 'table', icon: Table2, label: 'Script' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Storyboard' }, { id: 'shoot', icon: Clapperboard, label: 'Shoot Mode' }].map(v => (
+            {[{ id: 'table', icon: Table2, label: 'Script' }, { id: 'vo', icon: Volume2, label: 'VO' }, { id: 'storyboard', icon: Layout, label: 'Storyboard' }].map(v => (
               <button key={v.id} role="tab" aria-selected={activeView === v.id} onClick={() => { setActiveView(v.id); localStorage.setItem(`script_view_${scriptId}`, v.id); }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${activeView === v.id ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-800'}`}>
                 <v.icon size={13} /> {v.label}
@@ -2198,7 +2217,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                     <Download size={12} className="text-indigo-500" />
                     {downloadingFullVO ? 'Generating VO...' : 'Download Full VO (MP3)'}
                   </button>
-                  <button onClick={() => { setShowMoreMenu(false); downloadScriptPdf(scriptId, { scenes }).catch(e => toast.error(e.message || 'The PDF failed')); }}
+                  <button onClick={() => { setShowMoreMenu(false); downloadScriptPdf(scriptId, { scenes: boardScenes }).catch(e => toast.error(e.message || 'The PDF failed')); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 hover:bg-gray-50">
                     <Download size={12} className="text-green-500" />
                     Export PDF (script, storyboard, shot list)
@@ -2463,12 +2482,30 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           </div>
         )}
 
-        {/* Storyboard View — big frames, clean text, Play from any scene (ScriptViews.jsx) */}
-        {activeView === 'shoot' && (
+        {/* Storyboard — Scenes (one frame per scene, Play, clients) | Shots (Shoot Mode: every camera shot + the shot list).
+            One board since 2 Dec 2026: a scene without a frame shows its first shot's frame. */}
+        {activeView === 'storyboard' && (
+          <div className="px-4 md:px-6 pt-4 flex flex-wrap items-center gap-3 scripts-no-print">
+            <div className="flex items-center gap-0.5 rounded-xl bg-gray-100 p-0.5" role="tablist" aria-label="Storyboard">
+              {[['scenes', 'Scenes', 'One frame per scene — how the ad reads (Play, clients)'], ['shots', 'Shots', 'Every camera shot with its frame, the shot list and On set']].map(([k, l, t]) => (
+                <button key={k} type="button" role="tab" aria-selected={boardMode === k} title={t} onClick={() => setBoardMode(k)}
+                  className={clsx('flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors', boardMode === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800')}>
+                  {k === 'scenes' ? <Layout size={13} /> : <Clapperboard size={13} />} {l}
+                  {k === 'shots' && shootData?.shots?.length > 0 && <span className="tabular-nums text-gray-400">{shootData.shots.length}</span>}
+                </button>
+              ))}
+            </div>
+            <span className="hidden text-xs text-gray-400 sm:inline">
+              {boardMode === 'scenes' ? 'One frame per scene — a scene without its own frame shows its first shot.' : 'Every camera shot with its frame · the shot list and On set for the shoot day.'}
+            </span>
+          </div>
+        )}
+
+        {activeView === 'storyboard' && boardMode === 'shots' && (
           <ShootMode script={{ ...script, id: scriptId, scenes }} readOnly={readOnly} user={user}
-            pins={framePins}
+            pins={framePins} onShoot={setShootData}
             photos={() => {
-            // the cast and product photos picked in the image wizard (this browser), so frames keep the real faces and product
+            // the cast and product photos picked in the image wizard (this browser) — used when the board has no saved references
             let cast = []; let product = [];
             try { cast = JSON.parse(localStorage.getItem(`script_char_photos_${scriptId}`) || '[]'); } catch { /* none */ }
             try { product = JSON.parse(localStorage.getItem(`script_product_photos_${scriptId}`) || '[]'); } catch { /* none */ }
@@ -2476,10 +2513,29 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
           }} />
         )}
 
-        {activeView === 'storyboard' && (
+        {activeView === 'storyboard' && boardMode === 'scenes' && shootWorking && (
+          <div className="mx-4 md:mx-6 mt-3 flex items-center gap-3 rounded-2xl bg-indigo-50 px-4 py-2.5 text-sm text-indigo-800">
+            <Loader2 size={15} className="animate-spin flex-none" />
+            <span className="min-w-0 flex-1">{shootData?.step || 'Drawing the storyboard…'} The frames appear on the scenes as they’re drawn.</span>
+            <button type="button" onClick={() => setBoardMode('shots')} className="flex-none text-xs font-semibold hover:underline">See the shots →</button>
+          </div>
+        )}
+        {activeView === 'storyboard' && boardMode === 'scenes' && !readOnly && shootData && !shootData.enabled && !shootWorking && scenes.length > 0
+          && !boardScenes.some(sc => (sc.images || []).some(i => i?.url)) && (
+          <div className="mx-4 md:mx-6 mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200/70 bg-white px-4 py-3 shadow-sm">
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><Clapperboard size={18} /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-gray-900">No frames yet</p>
+              <p className="text-xs text-gray-500">Draw the storyboard: Claude breaks the script into shots and draws a frame for each — drawn or photo-real, with your product, people and look.</p>
+            </div>
+            <button type="button" onClick={() => setBoardMode('shots')} className="flex-none rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700">Draw the storyboard</button>
+          </div>
+        )}
+
+        {activeView === 'storyboard' && boardMode === 'scenes' && (
           <StoryboardGrid
-            className="p-4 md:p-6"
-            scenes={scenes}
+            className="px-4 md:px-6 pt-3 pb-6"
+            scenes={boardScenes}
             pins={framePins}
             onPlay={() => { setPresentIdx(0); setPresentMode(true); }}
             onOpenScene={(i) => { setPresentIdx(i); setPresentMode(true); }}
@@ -2506,7 +2562,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       {/* Play — the frame dominates, readable notes beside it, filmstrip + animatic (ScriptViews.jsx) */}
       {presentMode && scenes.length > 0 && (
         <ScenePresenter
-          scenes={scenes}
+          scenes={boardScenes}
           pins={framePins}
           index={Math.min(presentIdx, scenes.length - 1)}
           onIndex={setPresentIdx}

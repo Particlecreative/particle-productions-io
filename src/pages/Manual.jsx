@@ -64,6 +64,9 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '2 Dec 2026', items: [
+    '🎞 Storyboard and Shoot Mode are one tab now: Script · VO · Storyboard. Inside Storyboard, Scenes shows one frame per scene (for clients and Play) and Shots shows every camera shot, with the shot list and On set. A scene without its own frame shows its first shot’s frame, so drawing the shots fills the Scenes view too. Share links work the same way.',
+    '🧷 References for the frames: in Storyboard → Shots → References (or on the “Draw the storyboard” screen), add product photos, the people (name each photo after the character) and a look picture for mood and colour. They’re saved with the script for the whole team, and every new or redrawn frame follows them.',
+    '✏️ Drawn or photo-real: you still choose how the frames look when you draw the storyboard, and now also when you create a script (Storyboard frames: Drawn · Photo-real · Not now).',
     '📄 Document layout: in the Script view, View → Layout → Document shows the script as a page you write top to bottom — scene heading, the picture, the sound under it, a small frame. Same editing, AI on selected words and shortcuts as the table; CP remembers your choice.',
     '📍 Notes on frames everywhere: hover a Storyboard card and click “Note”, or use “Add note” on the picture in Play, then click the spot — the pin opens its thread in Comments. Clients on a comment link can pin notes too (Storyboard, Play and the Shoot board).',
     '🖼 Pictures in PDFs come in: importing a PDF storyboard now brings its pictures as the scenes’ frames, each on the scene from its page (logos and small icons are skipped).',
@@ -673,14 +676,15 @@ const CATEGORIES = [
             'Rich text editing (bold, italic, colors). Drag scenes to reorder. Toggle column visibility.',
           ]},
           { type: 'guide', title: 'Views', steps: [
-            'Script — the editing table. VO — the voiceover with timecodes. Storyboard — one frame per scene. Shoot Mode — the shots you’ll film.',
+            'Script — the editing table (or a document). VO — the voiceover with timecodes. Storyboard — Scenes (one frame per scene, Play) and Shots (Shoot Mode: the shots you’ll film, the shot list, On set). A scene without its own frame shows its first shot’s frame.',
             'View menu (Script view): Layout — Table or Document (a page you write top to bottom), row size (Compact / Normal / Roomy), which columns show, keyboard hints. Listen plays the voiceover; Present shows the storyboard full screen.',
             'Keyboard: ⌘↵ adds a scene below the one you’re in; ⌘⇧↑ / ⌘⇧↓ moves it.',
           ]},
-          { type: 'guide', title: 'Shoot Mode', steps: [
+          { type: 'guide', title: 'Shoot Mode (Storyboard → Shots)', steps: [
             'Claude breaks every scene into camera shots (1A, 1B, 2A…) with size, angle, move, lens, action, the VO over it, on-screen text and seconds, and plans set-ups in shooting order.',
-            'Each shot gets a storyboard frame on Higgsfield — Sketch (pencil storyboard) or Photo-real, 16:9 or 9:16 — with the same people throughout and the real product only in shots that show it. Camera moves are drawn as arrows on the panel.',
-            'New scripts turn it on by themselves. Older scripts: open Shoot Mode → pick the style and engine → “Turn on Shoot Mode”.',
+            'Each shot gets a frame on Higgsfield — Drawn (pencil storyboard) or Photo-real, 16:9 or 9:16 — with the same people throughout and the real product only in shots that show it. Camera moves are drawn as arrows on the panel. The first frame of each scene also shows in Scenes.',
+            'New scripts draw it by themselves, drawn or photo-real as picked when creating (or “Not now”). Otherwise: Storyboard → “Draw the storyboard” → pick the look, the shape, the references and the engine.',
+            'References: product photos (else the catalog photos of the product), people (name each after the character — unnamed photos go to shots with people) and a look picture (mood, light, colour — never copied). Saved with the script; new and redrawn frames use them.',
             'On a panel: Redraw (with your own words), Edit the shot, Lock the frame (kept when you re-break), move earlier / later. “Re-break” when the script changes.',
             'Shot list: shooting order by set-up with cast, props, wardrobe and minutes. PDF prints the storyboard and the shot list; CSV opens in a spreadsheet.',
           ]},

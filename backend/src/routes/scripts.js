@@ -893,9 +893,11 @@ router.post('/', async (req, res) => {
       fields: [`*Created by:* ${authorName}`],
     }));
     res.json(rows[0]);
-    // Shoot Mode starts on its own for a script that has scenes (Tomer, 1 Dec 2026: "it should happen automatically")
-    if (Array.isArray(scenes) && scenes.length >= 2) {
-      require('../lib/shoot').run(rows[0].id, shootDeps, { by: authorName }).catch(e => console.error('[shoot] auto run:', e.message));
+    // Shoot Mode starts on its own for a script that has scenes (Tomer, 1 Dec 2026: "it should happen automatically"),
+    // drawn or photo-real as asked when the script was made (2 Dec: "keep the question"); 'none' = don't draw yet
+    const shootStyle = ['sketch', 'photo', 'none'].includes(req.body?.shoot_style) ? req.body.shoot_style : 'sketch';
+    if (Array.isArray(scenes) && scenes.length >= 2 && shootStyle !== 'none') {
+      require('../lib/shoot').run(rows[0].id, shootDeps, { by: authorName, style: shootStyle }).catch(e => console.error('[shoot] auto run:', e.message));
     }
   } catch (err) {
     console.error('POST /scripts error:', err);
@@ -1046,8 +1048,54 @@ router.post('/:id/shoot/shots/:shotId/frame', async (req, res) => {
     const look = r.shoot.shots.find(s => s.id !== shot.id && s.frame?.url && !s.frame.url.startsWith('data:'));
     let anchor = null;
     if (look) { try { const x = await fetch(look.frame.url, { signal: AbortSignal.timeout(10000) }); const t = (x.headers.get('content-type') || '').split(';')[0]; if (x.ok && t.startsWith('image/')) anchor = { base64: Buffer.from(await x.arrayBuffer()).toString('base64'), mimeType: t }; } catch { /* no look frame */ } }
-    shoot.drawFrame(req.params.id, shot, r.shoot, shootDeps, { ...o, anchor, override: req.body?.prompt ? String(req.body.prompt).slice(0, 900) : null })
+    shoot.drawFrame(req.params.id, shot, r.shoot, shootDeps, { ...(await shoot.withSavedRefs(req.params.id, o)), anchor, override: req.body?.prompt ? String(req.body.prompt).slice(0, 900) : null })
       .catch(async (e) => { console.error('[shoot] frame:', e.message); await shoot.saveFrame(req.params.id, shot.id, { ...(shot.frame || {}), drawing: false, error: String(e.message).slice(0, 200), at: new Date().toISOString() }); });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ── Shoot Mode references: product photos, people, look (Tomer, 2 Dec 2026) — saved on the script for the whole team ──
+// POST /api/scripts/:id/shoot/refs { kind: 'product'|'people'|'look', base64, mimeType, name? } → the refs
+router.post('/:id/shoot/refs', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const kind = String(req.body?.kind || '');
+    if (!shoot.REF_KINDS[kind]) return res.status(400).json({ error: 'kind must be product, people or look' });
+    const mimeType = String(req.body?.mimeType || 'image/jpeg').toLowerCase();
+    if (!/^image\/(jpeg|png|webp)$/.test(mimeType)) return res.status(400).json({ error: 'Use a JPG, PNG or WebP picture' });
+    const buffer = Buffer.from(String(req.body?.base64 || ''), 'base64');
+    if (buffer.length < 200) return res.status(400).json({ error: 'That picture is empty' });
+    if (buffer.length > 8 * 1024 * 1024) return res.status(400).json({ error: 'That picture is too big (8 MB max)' });
+    const refs = await shoot.readRefs(req.params.id);
+    if (refs[kind].length >= shoot.REF_KINDS[kind]) return res.status(400).json({ error: `Up to ${shoot.REF_KINDS[kind]} ${kind === 'people' ? 'people photos' : `${kind} pictures`} — remove one first` });
+    const ext = mimeType.split('/')[1].replace('jpeg', 'jpg');
+    let url;
+    try {
+      const { drive } = await getGoogleDrive();
+      url = await driveUploadBuffer({ drive, fileName: `ref-${kind}-${Date.now()}.${ext}`, buffer, mimeType, subfolder: 'Scripts/Shoot Mode/References' });
+    } catch {
+      if (buffer.length > 600 * 1024) return res.status(503).json({ error: 'Google Drive isn’t connected, so only small pictures can be kept — connect it in Settings → Integrations' });
+      url = `data:${mimeType};base64,${buffer.toString('base64')}`;
+    }
+    refs[kind].push({ id: crypto.randomUUID(), url, name: String(req.body?.name || '').trim().slice(0, 60) });
+    res.json(await shoot.writeRefs(req.params.id, refs));
+  } catch (err) { console.error('POST /scripts/:id/shoot/refs', err); res.status(500).json({ error: err.message }); }
+});
+// PATCH /api/scripts/:id/shoot/refs/:refId { name } — who a people photo is
+router.patch('/:id/shoot/refs/:refId', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const refs = await shoot.readRefs(req.params.id);
+    for (const k of Object.keys(refs)) for (const r of refs[k]) if (r.id === req.params.refId) r.name = String(req.body?.name || '').trim().slice(0, 60);
+    res.json(await shoot.writeRefs(req.params.id, refs));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+// DELETE /api/scripts/:id/shoot/refs/:refId
+router.delete('/:id/shoot/refs/:refId', async (req, res) => {
+  try {
+    const shoot = require('../lib/shoot');
+    const refs = await shoot.readRefs(req.params.id);
+    for (const k of Object.keys(refs)) refs[k] = refs[k].filter(r => r.id !== req.params.refId);
+    res.json(await shoot.writeRefs(req.params.id, refs));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

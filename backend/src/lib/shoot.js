@@ -23,7 +23,9 @@ const MAX_AUTO_FRAMES = 30;
 
 let ensured = null;
 function ensure() {
-  ensured ||= db.query('ALTER TABLE scripts ADD COLUMN IF NOT EXISTS shoot JSONB').catch((e) => { ensured = null; throw e; });
+  ensured ||= db.query('ALTER TABLE scripts ADD COLUMN IF NOT EXISTS shoot JSONB')
+    .then(() => db.query('ALTER TABLE scripts ADD COLUMN IF NOT EXISTS shoot_refs JSONB'))   // the board's references (2 Dec 2026)
+    .catch((e) => { ensured = null; throw e; });
   return ensured;
 }
 
@@ -159,6 +161,58 @@ function mergeEdits(current = {}, incoming = {}) {
   return out;
 }
 
+// ── references (Tomer, 2 Dec 2026: "keep … the option of adding product images / references / people") ──
+// Saved on the script (scripts.shoot_refs), so everyone on the team draws with the same ones:
+//   product — photos of the product (else the catalog's photos of the product in the breakdown)
+//   people  — photos of the cast; name = the cast member they are (blank → whoever is in frame)
+//   look    — mood / lighting / colour references (never copied as content)
+const REF_KINDS = { product: 3, people: 6, look: 3 };
+const emptyRefs = () => ({ product: [], people: [], look: [] });
+
+/** A clean refs object from whatever is stored. (pure) */
+function cleanRefs(v) {
+  const out = emptyRefs();
+  for (const k of Object.keys(REF_KINDS)) {
+    out[k] = (Array.isArray(v?.[k]) ? v[k] : []).filter(r => r && typeof r.url === 'string' && r.url && r.id)
+      .slice(0, REF_KINDS[k]).map(r => ({ id: String(r.id), url: r.url, name: String(r.name || '').slice(0, 60) }));
+  }
+  return out;
+}
+
+/**
+ * Which references one shot gets. (pure) refs = cleanRefs; → { people, product, look } lists of refs.
+ * People: the photos named after someone in the shot, plus unnamed ones when the shot has cast and nobody is named.
+ */
+function refsForShot(shot, refs) {
+  const r = cleanRefs(refs);
+  const inShot = (shot?.cast || []).map(n => String(n).toLowerCase().trim()).filter(Boolean);
+  const named = r.people.filter(p => p.name && inShot.some(n => n === p.name.toLowerCase().trim() || n.includes(p.name.toLowerCase().trim()) || p.name.toLowerCase().trim().includes(n)));
+  const unnamed = r.people.filter(p => !p.name);
+  const people = named.length ? named.slice(0, 3) : (inShot.length ? unnamed.slice(0, 2) : []);
+  return { people, product: shot?.product ? r.product.slice(0, 2) : [], look: r.look.slice(0, 2) };
+}
+
+async function readRefs(scriptId) {
+  await ensure();
+  const { rows: [r] } = await db.query('SELECT shoot_refs FROM scripts WHERE id = $1', [scriptId]);
+  return cleanRefs(r?.shoot_refs);
+}
+async function writeRefs(scriptId, refs) {
+  await db.query('UPDATE scripts SET shoot_refs = $2::jsonb WHERE id = $1', [scriptId, JSON.stringify(cleanRefs(refs))]);
+  return readRefs(scriptId);
+}
+
+/** The first drawn frame of each scene's shots — the scene's storyboard frame when it has none of its own. (pure) */
+function sceneFrames(shoot) {
+  const out = {};
+  const shots = [...(shoot?.shots || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  for (const s of shots) {
+    if (!s?.scene_id || out[s.scene_id] || !s.frame?.url || s.frame.drawing) continue;
+    out[s.scene_id] = { url: s.frame.url, shot_id: s.id, code: s.code || '' };
+  }
+  return out;
+}
+
 // ── frames ──
 const running = new Set();   // script ids with a frame batch in flight (one batch per script)
 
@@ -167,7 +221,11 @@ async function productRefs(name) {
   try { return (await require('./swipe/products').look([name])).refs.slice(0, 2); } catch { return []; }
 }
 async function fetchImage(url) {
-  if (!url || url.startsWith('data:')) return null;
+  if (!url) return null;
+  if (url.startsWith('data:')) {
+    const m = /^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(url);
+    return m ? { base64: m[2], mimeType: m[1] } : null;
+  }
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
     const type = (r.headers.get('content-type') || '').split(';')[0];
@@ -186,24 +244,40 @@ async function drawFrame(scriptId, shot, shoot, deps, opts = {}) {
   const refs = []; const notes = [];
   const add = (list, text) => { const from = refs.length + 1; for (const r of list) if (r?.base64) refs.push({ base64: r.base64, mimeType: r.mimeType || 'image/jpeg' }); if (refs.length >= from) notes.push(text(from === refs.length ? `Reference image ${from}` : `Reference images ${from}–${refs.length}`)); };
   const names = (shot.cast || []).map(n => String(n).toLowerCase());
-  add((opts.castPhotos || []).filter(p => !p.name || names.includes(String(p.name).toLowerCase())).slice(0, 3), (r) => `${r}: the actor(s) in frame — keep their faces and build.`);
-  if (shot.product) add((opts.productPhotos?.length ? opts.productPhotos : await productRefs(shoot.product)).slice(0, 2), (r) => `${r}: the exact product.`);
+  // the board's saved references come first; the editor's browser-only wizard photos are the fallback
+  const saved = opts.savedRefs ? refsForShot(shot, opts.savedRefs) : { people: [], product: [], look: [] };
+  const img = async (list) => (await Promise.all(list.map(r => (opts.imageCache?.get(r.url) || fetchImage(r.url))))).filter(Boolean);
+  const people = saved.people.length ? await img(saved.people) : (opts.castPhotos || []).filter(p => !p.name || names.includes(String(p.name).toLowerCase())).slice(0, 3);
+  add(people, (r) => `${r}: the actor(s) in frame — keep their faces and build.`);
+  if (shot.product) {
+    const product = saved.product.length ? await img(saved.product) : (opts.productPhotos?.length ? opts.productPhotos : await productRefs(shoot.product));
+    add(product.slice(0, 2), (r) => `${r}: the exact product.`);
+  }
   if (opts.anchor) add([opts.anchor], (r) => `${r}: another panel of this same storyboard — match its drawing style and the people's look, not its framing.`);
+  if (saved.look.length) add(await img(saved.look), (r) => `${r}: the look to match — lighting, colour, mood and grade only; don't copy what's in it.`);
   const prompt = framePrompt(shot, { style, cast: shoot.cast || [], override: opts.override, refsNote: notes.join(' ') });
   const engines = require('./swipe/engines');
   let pick;
   try { pick = await engines.resolveChoice(opts.choice ? require('./swipe/config').cleanChoice(opts.choice) : DEFAULT_CHOICE); } catch { pick = { ...DEFAULT_CHOICE, engine: null }; }
-  const img = await hf.generateImage(prompt, refs, {
+  const out = await hf.generateImage(prompt, refs, {
     model: pick.model, params: pick.params, aspect: (opts.aspect || shoot.aspect) === '9:16' ? '9:16' : '16:9',
     refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs, context: `Shoot Mode — ${shot.code}`, timeoutMs: 4 * 60 * 1000,
   });
-  const ext = (img.mimeType || '').includes('png') ? 'png' : 'jpg';
+  const ext = (out.mimeType || '').includes('png') ? 'png' : 'jpg';
   let url;
-  try { url = await deps.upload(img.buffer, img.mimeType || 'image/jpeg', `shot-${shot.code}-${Date.now()}.${ext}`); }
-  catch { url = `data:${img.mimeType || 'image/jpeg'};base64,${img.buffer.toString('base64')}`; }
+  try { url = await deps.upload(out.buffer, out.mimeType || 'image/jpeg', `shot-${shot.code}-${Date.now()}.${ext}`); }
+  catch { url = `data:${out.mimeType || 'image/jpeg'};base64,${out.buffer.toString('base64')}`; }
   const frame = { url, prompt, style, engine: pick.engine?.name || pick.model, at: new Date().toISOString() };
   await saveFrame(scriptId, shot.id, frame);
   return frame;
+}
+
+/** opts + the script's saved references, with each picture fetched once for the whole batch. */
+async function withSavedRefs(scriptId, opts = {}) {
+  const savedRefs = await readRefs(scriptId).catch(() => emptyRefs());
+  const imageCache = new Map();
+  for (const r of [...savedRefs.product, ...savedRefs.people, ...savedRefs.look]) imageCache.set(r.url, fetchImage(r.url));
+  return { ...opts, savedRefs, imageCache };
 }
 
 /** Frames for these shots (default: the ones without a frame): the first sets the look, then three at a time. */
@@ -219,8 +293,9 @@ async function drawFrames(scriptId, deps, opts = {}) {
     if (!(await require('./higgsfield').isConnected())) { await patch(scriptId, { status: 'ready', step: 'Higgsfield isn’t connected — an admin connects it in Settings → Integrations, then press Draw frames.' }); return { drawn: 0 }; }
     let done = 0; let failed = 0;
     await patch(scriptId, { status: 'drawing', step: `Drawing ${todo.length} frame${todo.length === 1 ? '' : 's'}…`, progress: { done: 0, total: todo.length } });
+    const loaded = await withSavedRefs(scriptId, opts);
     const one = async (shot, anchor) => {
-      try { await drawFrame(scriptId, shot, shoot, deps, { ...opts, anchor }); } catch (e) { failed++; await saveFrame(scriptId, shot.id, { ...(shot.frame || {}), error: String(e.message).slice(0, 200), at: new Date().toISOString() }); }
+      try { await drawFrame(scriptId, shot, shoot, deps, { ...loaded, anchor }); } catch (e) { failed++; await saveFrame(scriptId, shot.id, { ...(shot.frame || {}), error: String(e.message).slice(0, 200), at: new Date().toISOString() }); }
       done++;
       await patch(scriptId, { progress: { done, total: todo.length }, step: `Drawing frames — ${done} of ${todo.length}` });
     };
@@ -268,9 +343,14 @@ async function view(scriptId) {
   const r = await read(scriptId);
   if (!r) return null;
   const s = r.shoot || null;
-  if (!s) return { enabled: false };
+  const refs = await readRefs(scriptId).catch(() => emptyRefs());
+  if (!s) return { enabled: false, refs };
   const stalled = ['breaking', 'drawing'].includes(s.status) && !running.has(scriptId) && s.updated_at && Date.now() - Date.parse(s.updated_at) > 6 * 60 * 1000;
-  return { ...s, set_ticks: r.set_ticks || {}, status: stalled ? 'ready' : s.status, step: stalled ? 'Interrupted (the server restarted) — press Draw frames to finish' : s.step, stale: !!s.script_hash && s.script_hash !== scriptHash(r.scenes || []) };
+  return { ...s, refs, set_ticks: r.set_ticks || {}, status: stalled ? 'ready' : s.status, step: stalled ? 'Interrupted (the server restarted) — press Draw frames to finish' : s.step, stale: !!s.script_hash && s.script_hash !== scriptHash(r.scenes || []) };
 }
 
-module.exports = { SIZES, ANGLES, MOVES, STYLES, BREAKDOWN_SCHEMA, ensure, scriptHash, voSeconds, tidy, framePrompt, mergeEdits, breakdown, drawFrame, drawFrames, run, view, read, patch, saveFrame };
+module.exports = {
+  SIZES, ANGLES, MOVES, STYLES, BREAKDOWN_SCHEMA, REF_KINDS, ensure, scriptHash, voSeconds, tidy, framePrompt, mergeEdits, breakdown,
+  drawFrame, drawFrames, withSavedRefs, run, view, read, patch, saveFrame,
+  cleanRefs, refsForShot, readRefs, writeRefs, sceneFrames,
+};

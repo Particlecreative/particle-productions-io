@@ -86,6 +86,7 @@ const CLAMP = { s: 3, m: 5, l: 9 };
 function framePinProps(pins, scene, img) {
   return {
     comments: pins.comments || [], sceneId: scene.id, imageIndex: Math.max(0, (scene.images || []).indexOf(img)), imageUrl: img.url,
+    shotId: img.from_shot || null,   // a frame lent by a shot: its notes belong to that shot (they show in Shots too)
     canComment: pins.canComment !== false && !!pins.onCreate, people: pins.people || [], activeCommentId: pins.focusId,
     onCreate: pins.onCreate, onOpenThread: pins.onOpenThread,
   };
@@ -179,6 +180,11 @@ export function StoryboardGrid({
                 {imgs.length > 1 && (
                   <span className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
                     <Images size={11} /> {imgs.length}
+                  </span>
+                )}
+                {img?.from_shot_code && (
+                  <span title="The first shot's frame (Shots)" className="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full bg-black/45 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-md">
+                    Shot {img.from_shot_code}
                   </span>
                 )}
                 {img && pins && (

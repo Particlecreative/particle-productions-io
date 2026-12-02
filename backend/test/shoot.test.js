@@ -56,3 +56,37 @@ test('the script hash moves when the words move, not when nothing changed; VO se
   assert.equal(S.voSeconds({ what_we_hear: 'one two three four five six seven eight nine ten' }), 4);
   assert.equal(S.voSeconds({ what_we_hear: '' }), 2);
 });
+
+// ── references + scene frames (2 Dec 2026) ──
+test('saved references: cleaned, capped, and picked per shot', () => {
+  const S = require('../src/lib/shoot');
+  const refs = S.cleanRefs({
+    product: [{ id: 'p1', url: 'https://x/p1' }, { id: 'p2', url: 'https://x/p2' }, { id: 'p3', url: 'https://x/p3' }, { id: 'p4', url: 'https://x/p4' }],
+    people: [{ id: 'a', url: 'https://x/a', name: 'Dan' }, { id: 'b', url: 'https://x/b', name: 'Maya' }, { id: 'c', url: 'https://x/c', name: '' }, { id: 'bad' }],
+    look: [{ id: 'l1', url: 'https://x/l1' }],
+    junk: [1],
+  });
+  assert.equal(refs.product.length, 3, 'product capped at 3');
+  assert.equal(refs.people.length, 3, 'a ref without a url is dropped');
+  assert.deepEqual(Object.keys(refs).sort(), ['look', 'people', 'product']);
+  const dan = S.refsForShot({ cast: ['DAN'], product: false }, refs);
+  assert.deepEqual(dan.people.map(p => p.id), ['a'], 'the named person in the shot');
+  assert.equal(dan.product.length, 0, 'no product refs when the product is out of frame');
+  assert.equal(dan.look.length, 1, 'the look goes to every shot');
+  const stranger = S.refsForShot({ cast: ['The waiter'], product: true }, refs);
+  assert.deepEqual(stranger.people.map(p => p.id), ['c'], 'nobody named → the unnamed photos');
+  assert.equal(stranger.product.length, 2);
+  assert.deepEqual(S.refsForShot({ cast: [] }, refs).people, [], 'an empty shot gets no people');
+});
+
+test('a scene without a frame borrows its first drawn shot', () => {
+  const S = require('../src/lib/shoot');
+  const frames = S.sceneFrames({ shots: [
+    { id: 'x2', scene_id: 's1', order: 1, code: '1B', frame: { url: 'u-1b' } },
+    { id: 'x1', scene_id: 's1', order: 0, code: '1A', frame: { drawing: true } },
+    { id: 'y1', scene_id: 's2', order: 2, code: '2A', frame: { url: 'u-2a' } },
+    { id: 'z1', scene_id: 's3', order: 3, code: '3A' },
+  ] });
+  assert.deepEqual(frames, { s1: { url: 'u-1b', shot_id: 'x2', code: '1B' }, s2: { url: 'u-2a', shot_id: 'y1', code: '2A' } });
+  assert.deepEqual(S.sceneFrames(null), {});
+});

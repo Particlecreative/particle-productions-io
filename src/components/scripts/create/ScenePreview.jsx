@@ -147,11 +147,24 @@ export default function ScenePreview({ title, setTitle, titleHint, productions, 
   );
 }
 
-/** The "Create script" bar — the modal keeps it below the scrolling scenes, always in reach. */
-export function CreateBar({ error, creating, disabled, onCreate }) {
+/** The "Create script" bar — the modal keeps it below the scrolling scenes, always in reach. frames / setFrames: how the
+ *  storyboard Shoot Mode draws on its own is drawn ('sketch'), 'photo'-real, or not yet ('none') (2 Dec 2026). */
+export function CreateBar({ error, creating, disabled, onCreate, frames, setFrames }) {
   return (
     <div className="border-t border-gray-200 bg-white px-4 sm:px-6 py-3">
       {error && <p className="mb-2 rounded-xl bg-red-50 px-3.5 py-2 text-sm text-red-600">{error}</p>}
+      {setFrames && (
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-gray-600">Storyboard frames:</span>
+          <div className="flex items-center gap-0.5 rounded-xl bg-gray-100 p-0.5" role="radiogroup" aria-label="Storyboard frames">
+            {[['sketch', 'Drawn'], ['photo', 'Photo-real'], ['none', 'Not now']].map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={frames === k} onClick={() => setFrames(k)} disabled={creating}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${frames === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}>{l}</button>
+            ))}
+          </div>
+          <span className="hidden text-[11px] text-gray-400 sm:inline">{frames === 'none' ? 'Draw them later from Storyboard → Shots.' : 'Drawn by itself after you create.'}</span>
+        </div>
+      )}
       <button type="button" onClick={onCreate} disabled={creating || disabled}
         className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">
         {creating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {creating ? 'Creating…' : 'Create script'}
