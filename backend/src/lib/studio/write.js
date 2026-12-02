@@ -266,4 +266,4 @@ async function addUpdate(itemId, body, { token = null } = {}) {
 
 const updateSchedule = updateTask; // older name
 
-module.exports = { updateHtml, richOf, updateTask, updateSchedule, createItem, addUpdate, getUpdates, postUpdate, archiveTask, boardsFor, boardOf, asPerson, setLink, checkLink };
+module.exports = { updateHtml, richOf, updateTask, updateSchedule, createItem, addUpdate, getUpdates, postUpdate, archiveTask, boardsFor, boardOf, asPerson, refused, setLink, checkLink };

@@ -80,3 +80,22 @@ test('New ticket: when Monday refuses the person’s own account ("User unauthor
   // a real problem (a bad value) is not hidden
   await assert.rejects(asPerson('t', async () => { throw new Error('ColumnValueException: invalid date'); }), /invalid date/);
 });
+
+test('New ticket: a column Monday refuses is left out (and named) — the ticket is still filled with the rest', async () => {
+  const monday = require('../src/lib/monday');
+  const { fillColumns, FIELDS } = require('../src/lib/studio/tickets');
+  const real = monday.mondayQuery;
+  const sent = [];
+  const brandCol = FIELDS.video.find(f => f.key === 'brand').col;
+  try {
+    monday.mondayQuery = async (q, vars) => {
+      const vals = JSON.parse(vars.vals);
+      sent.push(Object.keys(vals)[0]);
+      if (vals[brandCol]) throw Object.assign(new Error('User unauthorized to perform action'), { name: 'MondayError' });
+      return { change_multiple_column_values: { id: vars.item } };
+    };
+    const r = await fillColumns('1', '99', { text_a: 'x', [brandCol]: { index: 5 }, date_b: { date: '2026-12-09' } }, 'video');
+    assert.deepEqual(sent, ['text_a', brandCol, 'date_b'], 'every column is tried, one at a time');
+    assert.deepEqual(r.skipped, ['Brand']);
+  } finally { monday.mondayQuery = real; }
+});

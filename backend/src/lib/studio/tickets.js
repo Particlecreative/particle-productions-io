@@ -499,7 +499,20 @@ async function submitTicket({ config, form, board, fields, people, user, convers
   // refuses their account (no rights on the board — 2 Dec 2026: Efi, a brand partner, got "User unauthorized to perform
   // action"), CP's account creates it, with their name in the brief, like comments and status changes already do.
   const mine = await require('../mondayUser').tokenFor(user?.id).catch(() => null);
-  const done = await require('./write').asPerson(mine?.token || null, (token) => createItem({ boardId: config.boards[board].board_id, groupId: FORM_GROUP, name, columnValues: values, createLabels: newLabel, token }));
+  const W = require('./write');
+  const boardId = config.boards[board].board_id;
+  let done;
+  let skipped = [];
+  try {
+    done = await W.asPerson(mine?.token || null, (token) => createItem({ boardId, groupId: FORM_GROUP, name, columnValues: values, createLabels: newLabel, token }));
+  } catch (e) {
+    // Monday refused CP's account too — one of the values is in a column only some people may edit (2 Dec 2026, Efi's
+    // Biomella tickets). Create the ticket bare, then fill it column by column, leaving out only what Monday refuses.
+    if (!W.refused(e)) throw e;
+    const bare = await createItem({ boardId, groupId: FORM_GROUP, name, columnValues: {}, token: null });
+    ({ skipped } = await fillColumns(boardId, bare?.id, values, board, newLabel));
+    done = { result: bare, as_user: false, refused: e.message };
+  }
   const item = done.result;
   const personToken = done.as_user ? mine?.token || null : null;
   if (!item?.id) throw new Error('Monday did not return the new item');
@@ -515,7 +528,25 @@ async function submitTicket({ config, form, board, fields, people, user, convers
     );
   } catch { /* history is best-effort */ }
   return { id: String(item.id), url: item.url || null, name, attached, in_column: inColumn, failed, dropbox: folders.dropbox ?? null, frame: folders.frame,
-    as_user: done.as_user, ...(done.refused ? { refused: done.refused } : {}) };
+    as_user: done.as_user, ...(done.refused ? { refused: done.refused } : {}), ...(skipped.length ? { skipped } : {}) };
+}
+
+/** Fill a new item's columns one by one; a column Monday refuses is left out (and named). → { skipped: [labels] } */
+async function fillColumns(boardId, itemId, values, board, createLabels = false) {
+  const skipped = [];
+  if (!itemId) return { skipped };
+  for (const [col, val] of Object.entries(values)) {
+    try {
+      await monday.mondayQuery(
+        'mutation ($board: ID!, $item: ID!, $vals: JSON!, $create: Boolean) { change_multiple_column_values(board_id: $board, item_id: $item, column_values: $vals, create_labels_if_missing: $create) { id } }',
+        { board: String(boardId), item: String(itemId), vals: JSON.stringify({ [col]: val }), create: !!createLabels }, { retries: 0 });
+    } catch (e) {
+      const label = (FIELDS[board] || []).find(f => f.col === col || f.also === col)?.label || col;
+      console.warn(`[studio] ticket ${itemId}: Monday refused the ${label} column (${col}): ${e.message}`);
+      skipped.push(label);
+    }
+  }
+  return { skipped };
 }
 
 /**
@@ -577,4 +608,4 @@ async function recentTickets(limit = 20) {
   } catch { return []; }
 }
 
-module.exports = { ticketForm, draftTicket, planTickets, cleanPlan, batchNote, MAX_BATCH, submitTicket, recentTickets, itemName, sanitize, briefText, styleExamples, cleanExample, FIELDS, emptyFields, brandNamed, columnOptions, attachFiles, STUDIO_BRANDS };
+module.exports = { fillColumns, ticketForm, draftTicket, planTickets, cleanPlan, batchNote, MAX_BATCH, submitTicket, recentTickets, itemName, sanitize, briefText, styleExamples, cleanExample, FIELDS, emptyFields, brandNamed, columnOptions, attachFiles, STUDIO_BRANDS };

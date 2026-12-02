@@ -603,6 +603,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
       <div className="font-bold text-[#030b2e] mt-2">Created on {BOARD_LABEL[cur.board]}</div>
       <div className="text-sm text-gray-600 mt-0.5">{cur.created.name}</div>
       {cur.created.refused && <div className="mx-auto mt-2 max-w-[380px] text-xs text-amber-700">Created by CP’s Monday account, with your name on the brief — your own Monday account isn’t allowed to add tickets to this board.</div>}
+      {cur.created.skipped?.length > 0 && <div className="mx-auto mt-1 max-w-[380px] text-xs text-amber-700">Monday didn’t let CP fill {cur.created.skipped.join(', ')} — it’s in the brief; the studio can set it on Monday.</div>}
       {cur.created.url && <a href={cur.created.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-4 text-sm font-semibold px-4 py-2 rounded-xl text-white" style={{ background: '#0808f8' }}>Open in Monday <ExternalLink size={13} /></a>}
     </div>
   );
