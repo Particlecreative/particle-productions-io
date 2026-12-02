@@ -387,6 +387,31 @@ async function people() {
   return peopleCache.list;
 }
 
+/**
+ * Who a guest on a share link can @mention (2 Dec 2026): only the studio people already on this script — whoever made
+ * it, wrote or was tagged in a comment, or has one assigned — never the whole company. (pure) → [user id]
+ */
+function involvedIds({ script = null, comments = [] } = {}) {
+  const ids = new Set();
+  const add = (v) => { if (v != null && isUuid(String(v))) ids.add(String(v)); };
+  add(script?.created_by);
+  for (const c of comments || []) {
+    add(c.author_user_id);
+    add(c.assignee_id);
+    for (const m of Array.isArray(c.mentions) ? c.mentions : []) add(m);
+  }
+  return [...ids];
+}
+
+/** The share link's @mention list for a script: [{ id, name }] (no e-mails — guests see it). */
+async function sharePeople(script) {
+  await ensure();
+  const { rows } = await db().query('SELECT author_user_id, assignee_id, mentions FROM script_comments WHERE script_id = $1', [script.id]);
+  const ids = new Set(involvedIds({ script, comments: rows }));
+  if (!ids.size) return [];
+  return (await people().catch(() => [])).filter(p => ids.has(String(p.id))).map(p => ({ id: p.id, name: p.name }));
+}
+
 /** Send the bell notifications for an event (never throws). Returns how many were written. */
 async function notifyEvent({ comment, parent = null, script, actor, prevMentions, prevAssignee, via = 'cp', created = true, reasonOverride = null, extra = {}, stamp = null }) {
   try {
@@ -446,8 +471,9 @@ async function createComment({ script, body = {}, user = null, via = 'cp' }) {
   const authorName = isCp
     ? (user.name || user.email || String(body.author_name || '').trim() || 'Anonymous')
     : (String(body.author_name || '').trim().slice(0, 80) || 'Anonymous');
-  const ppl = isCp ? await people().catch(() => []) : [];
-  const mentions = isCp ? mergeMentions(body.mentions, text, ppl) : [];
+  // a guest can tag only the people already on this script (sharePeople); the studio can tag anyone
+  const ppl = isCp ? await people().catch(() => []) : await sharePeople(script).catch(() => []);
+  const mentions = mergeMentions(body.mentions, text, ppl);
   let assignee = null;
   if (isCp && !parent && body.assignee_id) {
     assignee = ppl.find(p => String(p.id) === String(body.assignee_id)) || null;
@@ -480,12 +506,12 @@ async function createComment({ script, body = {}, user = null, via = 'cp' }) {
 
 module.exports = {
   SUGGEST_FIELDS, FIELD_LABEL,
-  ensure, people, createComment, notifyEvent,
+  ensure, people, sharePeople, createComment, notifyEvent,
   // pure
   norm, escapeHtml, plainText, keyHash, snippet, cleanDate, isUuid,
   parseMentions, mergeMentions,
   cleanSuggestion, locate, applySuggestion, toHtml,
-  cleanAnchor,
+  cleanAnchor, involvedIds,
   isBy, triage, tabCounts, threadify,
   recipients, messageFor, linkFor, slackLines,
 };

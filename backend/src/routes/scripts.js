@@ -325,6 +325,21 @@ router.get('/share/:token/comments', async (req, res) => {
   }
 });
 
+// ── PUBLIC: who a guest can @mention — the studio people already on this script (2 Dec 2026) ─────────────────
+router.get('/share/:token/people', async (req, res) => {
+  try {
+    const access = await shareAccess(req, res);
+    if (!access) return;
+    if (!Share.can(access.role, 'comment')) return res.json([]);
+    const { rows } = await db.query('SELECT id, created_by FROM scripts WHERE id = $1', [access.script_id]);
+    if (!rows[0]) return res.json([]);
+    res.json(await ScriptComments.sharePeople(rows[0]));
+  } catch (err) {
+    console.error('GET /scripts/share/:token/people error:', err);
+    res.json([]);
+  }
+});
+
 // ── PUBLIC: post comment via share token (comment/edit mode) ──────────────────
 // 2 Dec 2026: guests can also suggest a wording change ({ suggestion }) and pin on a frame ({ anchor }); { client_key }
 // (a random key kept in their browser) lets them edit / delete their own comment later (/api/script-comments/share/…).

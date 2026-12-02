@@ -1,11 +1,14 @@
 // Script comments — API calls for the sidebar (signed-in by scriptId, or a share link by token) and the inbox.
 import { clientKey } from './commentUtils';
+import { shareKey } from '../share/shareApi';
 
 const API = import.meta.env.VITE_API_URL || '';
 const jwt = () => { try { return localStorage.getItem('cp_auth_token'); } catch { return null; } };
 
-async function call(path, { method = 'GET', body, auth = true } = {}) {
+async function call(path, { method = 'GET', body, auth = true, share = null } = {}) {
   const headers = { 'Content-Type': 'application/json' };
+  const k = share ? shareKey(share) : '';
+  if (k) headers['X-Share-Key'] = k;   // password-protected share links
   const t = auth ? jwt() : null;
   if (t) headers.Authorization = `Bearer ${t}`;
   const res = await fetch(`${API}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -50,12 +53,12 @@ export function commentApi({ scriptId, shareToken } = {}) {
     const t = encodeURIComponent(shareToken);
     return {
       mode: 'share',
-      create: (body) => call(`/api/scripts/share/${t}/comments`, { method: 'POST', body: { ...body, client_key: clientKey() }, auth: false }),
-      edit: (id, body) => call(`/api/script-comments/share/${t}/${id}`, { method: 'PATCH', body: { ...body, client_key: clientKey() }, auth: false }),
-      remove: (id) => call(`/api/script-comments/share/${t}/${id}`, { method: 'DELETE', body: { client_key: clientKey() }, auth: false }),
+      create: (body) => call(`/api/scripts/share/${t}/comments`, { method: 'POST', body: { ...body, client_key: clientKey() }, auth: false, share: t }),
+      edit: (id, body) => call(`/api/script-comments/share/${t}/${id}`, { method: 'PATCH', body: { ...body, client_key: clientKey() }, auth: false, share: t }),
+      remove: (id) => call(`/api/script-comments/share/${t}/${id}`, { method: 'DELETE', body: { client_key: clientKey() }, auth: false, share: t }),
       assign: null,
-      setStatus: (id, status, name) => call(`/api/scripts/share/${t}/comments/${id}`, { method: 'PATCH', body: { status, resolved_by_name: name || 'Anonymous' }, auth: false }),
-      decide: (id, accept, { apply = true, name } = {}) => call(`/api/script-comments/share/${t}/${id}/${accept ? 'accept' : 'reject'}`, { method: 'POST', body: { apply, name }, auth: false }),
+      setStatus: (id, status, name) => call(`/api/scripts/share/${t}/comments/${id}`, { method: 'PATCH', body: { status, resolved_by_name: name || 'Anonymous' }, auth: false, share: t }),
+      decide: (id, accept, { apply = true, name } = {}) => call(`/api/script-comments/share/${t}/${id}/${accept ? 'accept' : 'reject'}`, { method: 'POST', body: { apply, name }, auth: false, share: t }),
     };
   }
   return null;

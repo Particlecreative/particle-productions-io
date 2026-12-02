@@ -145,3 +145,16 @@ test('guest keys and dates', () => {
   assert.equal(C.cleanDate('next week'), null);
   assert.equal(C.plainText('A&nbsp;<b>b</b><br>c &amp; d'), 'A b\nc & d');
 });
+
+test('a guest can tag only the studio people already on the script', () => {
+  const [A, B, M, D] = [U.dan, U.danB, U.maya, U.tom];
+  const ids = C.involvedIds({
+    script: { created_by: A },
+    comments: [{ author_user_id: B, assignee_id: null, mentions: [M] }, { author_user_id: null, assignee_id: D, mentions: ['not-a-uuid'] }, { author_user_id: B }],
+  });
+  assert.deepEqual(ids.sort(), [A, B, M, D].sort());
+  assert.deepEqual(C.involvedIds({}), []);
+  // the guest's explicit ids are kept only when they are in that list
+  const ppl = [{ id: A, name: 'Dana Cohen' }];
+  assert.deepEqual(C.mergeMentions([A, B], 'hi @Dana Cohen', ppl), [A]);
+});

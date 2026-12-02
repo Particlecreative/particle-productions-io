@@ -400,10 +400,19 @@ export default function ScriptSharePage() {
     } catch (e) { console.error(e); }
   }
 
+  // the studio people on this script — guests can @mention them (2 Dec 2026)
+  const [staff, setStaff] = useState([]);
+  useEffect(() => {
+    if (!canComment || !script?.id) return undefined;
+    let alive = true;
+    api(`/api/scripts/share/${token}/people`).then(r => (r.ok ? r.json() : [])).then(list => { if (alive && Array.isArray(list)) setStaff(list); }).catch(() => {});
+    return () => { alive = false; };
+  }, [canComment, script?.id, api, token]);
+
   // notes pinned on frames (Storyboard, Play, Shoot board) — only on links that allow comments (2 Dec 2026)
   const [focusPin, setFocusPin] = useState(null);
   const framePins = useMemo(() => (canComment ? {
-    comments, focusId: focusPin, canComment: true,
+    comments, focusId: focusPin, canComment: true, people: staff,
     onCreate: async ({ text, mentions, anchor }) => {
       if (!commenterName.trim()) { setShowNameModal(true); throw new Error('Add your name first, then pin the note'); }
       const res = await api(`/api/scripts/share/${token}/comments`, {
@@ -414,7 +423,7 @@ export default function ScriptSharePage() {
       await loadComments();
     },
     onOpenThread: (c) => { setFocusPin(c.id); setShowComments(true); },
-  } : null), [canComment, comments, focusPin, commenterName, api, token, loadComments]);
+  } : null), [canComment, comments, focusPin, staff, commenterName, api, token, loadComments]);
 
   async function handleReplyComment(parentId, text) {
     if (!text.trim() || !commenterName.trim()) return;
@@ -940,6 +949,7 @@ export default function ScriptSharePage() {
         onRefresh={loadComments}
         focusCommentId={focusPin}
         shots={shoot?.shots}
+        people={staff}
       />
 
       <NameModal isOpen={showNameModal} initialName={commenterName} onSave={saveName} />

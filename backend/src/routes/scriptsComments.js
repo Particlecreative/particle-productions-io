@@ -142,14 +142,19 @@ async function decide({ commentId, scriptId, accept, apply = true, actor }) {
 // ── PUBLIC: share-link guests ─────────────────────────────────────────────────────
 const shareLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 200, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests' } });
 
-async function shareScript(token) {
-  const { rows } = await db.query('SELECT id, title, production_id, created_by, share_mode FROM scripts WHERE share_token = $1', [String(token || '')]);
+// Any share link — the new per-person links (script_share_links) and the old one on the scripts row — through the same
+// check the share page uses (2 Dec 2026: this only knew the old link, so guests on new links couldn't edit / delete).
+async function shareScript(token, req = null) {
+  const Share = require('../lib/scriptShare');
+  const r = await Share.resolveShare(String(token || ''), { key: req ? Share.keyFrom(req) : null });
+  if (!r.ok) throw httpErr(r.status, r.error || 'Not found');
+  if (!Share.can(r.role, 'comment')) throw httpErr(403, 'Comments not enabled on this link');
+  const { rows } = await db.query('SELECT id, title, production_id, created_by FROM scripts WHERE id = $1', [r.script_id]);
   if (!rows[0]) throw httpErr(404, 'Not found');
-  if (!['comment', 'edit'].includes(rows[0].share_mode)) throw httpErr(403, 'Comments not enabled on this link');
-  return rows[0];
+  return { ...rows[0], share_role: r.role };
 }
 async function shareOwn(req) {
-  const script = await shareScript(req.params.token);
+  const script = await shareScript(req.params.token, req);
   const { comment } = await loadComment(req.params.cId);
   if (String(comment.script_id) !== String(script.id)) throw httpErr(404, 'Comment not found');
   const h = C.keyHash(req.body?.client_key);
@@ -162,7 +167,8 @@ router.patch('/share/:token/:cId', shareLimiter, async (req, res) => {
   try {
     const { script, comment } = await shareOwn(req);
     if (comment.deleted_at) throw httpErr(400, 'This comment was deleted');
-    res.json(await editText({ comment, script, text: req.body.text, actor: { id: null, name: comment.author_name }, people: null }));
+    // a guest's edit can tag the studio people already on the script (the same list as a new comment)
+    res.json(await editText({ comment, script, text: req.body.text, mentions: req.body.mentions, actor: { id: null, name: comment.author_name }, people: await C.sharePeople(script).catch(() => null) }));
   } catch (err) { fail(res, err, 'PATCH share'); }
 });
 
@@ -177,8 +183,8 @@ router.delete('/share/:token/:cId', shareLimiter, async (req, res) => {
 // POST /api/script-comments/share/:token/:cId/accept|reject — only on an "edit" link ({ name, apply })
 router.post('/share/:token/:cId/:decision(accept|reject)', shareLimiter, async (req, res) => {
   try {
-    const script = await shareScript(req.params.token);
-    if (script.share_mode !== 'edit') throw httpErr(403, 'Only an edit link can accept or reject suggestions');
+    const script = await shareScript(req.params.token, req);
+    if (script.share_role !== 'edit') throw httpErr(403, 'Only an edit link can accept or reject suggestions');
     const name = String(req.body?.name || '').trim().slice(0, 80) || 'Guest';
     res.json(await decide({ commentId: req.params.cId, scriptId: script.id, accept: req.params.decision === 'accept', apply: req.body?.apply !== false, actor: { id: null, name } }));
   } catch (err) { fail(res, err, 'decide share'); }
