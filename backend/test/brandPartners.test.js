@@ -63,3 +63,20 @@ test('New ticket: a Google Doc open to anyone with the link is read through Goog
   } finally { global.fetch = real; }
   assert.match(cantOpen('cp@example.com'), /Anyone with the link can view.*share it with cp@example\.com/);
 });
+
+test('New ticket: when Monday refuses the person’s own account ("User unauthorized to perform action"), CP’s account creates it', async () => {
+  const { asPerson } = require('../src/lib/studio/write');
+  const calls = [];
+  const run = async (token) => {
+    calls.push(token);
+    if (token) throw Object.assign(new Error('User unauthorized to perform action'), { name: 'MondayError' });
+    return { id: '123' };
+  };
+  const done = await asPerson('their-token', run);
+  assert.deepEqual(calls, ['their-token', null]);
+  assert.equal(done.result.id, '123');
+  assert.equal(done.as_user, false);
+  assert.match(done.refused, /unauthorized/);
+  // a real problem (a bad value) is not hidden
+  await assert.rejects(asPerson('t', async () => { throw new Error('ColumnValueException: invalid date'); }), /invalid date/);
+});

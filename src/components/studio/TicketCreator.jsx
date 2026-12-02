@@ -447,6 +447,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
     setSubmitting(true); setError(null);
     const conversation = messages.map(({ role, content }) => ({ role, content }));
     let failed = null;
+    let failedWhy = '';
     for (const t of list) {
       if (t.created) continue;
       patch(t.id, { status: 'submitting', error: null });
@@ -455,12 +456,12 @@ export default function TicketCreator({ api = studioApi, share = null }) {
         patch(t.id, { status: 'idle', created: r });
       } catch (e) {
         patch(t.id, { status: 'error', error: e.message });
-        failed = failed || t;
+        if (!failed) { failed = t; failedWhy = e.message; }   // kept here — the ticket list's ref isn't updated yet (2 Dec 2026)
       }
     }
     setSubmitting(false); setConfirm(false);
     const left = ticketsRef.current.filter(t => !t.created);
-    if (failed) { setActiveId(failed.id); setError(`Couldn’t create “${nameOf(failed)}” — ${ticketsRef.current.find(x => x.id === failed.id)?.error || 'try again'}`); }
+    if (failed) { setActiveId(failed.id); setError(`Couldn’t create “${nameOf(failed)}” — ${failedWhy || ticketsRef.current.find(x => x.id === failed.id)?.error || 'try again'}`); }
     else if (left.length) setActiveId(left[0].id);
     else setFull(false);
   };
@@ -601,6 +602,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
       <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
       <div className="font-bold text-[#030b2e] mt-2">Created on {BOARD_LABEL[cur.board]}</div>
       <div className="text-sm text-gray-600 mt-0.5">{cur.created.name}</div>
+      {cur.created.refused && <div className="mx-auto mt-2 max-w-[380px] text-xs text-amber-700">Created by CP’s Monday account, with your name on the brief — your own Monday account isn’t allowed to add tickets to this board.</div>}
       {cur.created.url && <a href={cur.created.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 mt-4 text-sm font-semibold px-4 py-2 rounded-xl text-white" style={{ background: '#0808f8' }}>Open in Monday <ExternalLink size={13} /></a>}
     </div>
   );

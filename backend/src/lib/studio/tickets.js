@@ -495,14 +495,18 @@ async function submitTicket({ config, form, board, fields, people, user, convers
     else values[f.col] = v;
   }
   const name = itemName(clean);
-  // Their own Monday when they connected it (Tomer, 17 Nov 2026) — the ticket and its brief show as theirs
+  // Their own Monday when they connected it (Tomer, 17 Nov 2026) — the ticket and its brief show as theirs. If Monday
+  // refuses their account (no rights on the board — 2 Dec 2026: Efi, a brand partner, got "User unauthorized to perform
+  // action"), CP's account creates it, with their name in the brief, like comments and status changes already do.
   const mine = await require('../mondayUser').tokenFor(user?.id).catch(() => null);
-  const item = await createItem({ boardId: config.boards[board].board_id, groupId: FORM_GROUP, name, columnValues: values, createLabels: newLabel, token: mine?.token || null });
+  const done = await require('./write').asPerson(mine?.token || null, (token) => createItem({ boardId: config.boards[board].board_id, groupId: FORM_GROUP, name, columnValues: values, createLabels: newLabel, token }));
+  const item = done.result;
+  const personToken = done.as_user ? mine?.token || null : null;
   if (!item?.id) throw new Error('Monday did not return the new item');
   // Its folders (Tomer, 25 Nov 2026): video → Dropbox + Frame.io, design → Dropbox; each link in its column
   const folders = await ticketFolders.makeTicketFolders({ board, itemId: item.id, itemName: name, department: clean.department, brand: clean.brand, product: clean.product,
     platform: clean.platform, websiteTask: clean.website_task, campaigns: clean.campaign || [], config, brandId });
-  const { attached, failed, inColumn } = await attachFiles({ itemId: item.id, column: config.boards[board].columns?.files, fileIds: files, clean, board, user, folders, token: mine?.token || null });
+  const { attached, failed, inColumn } = await attachFiles({ itemId: item.id, column: config.boards[board].columns?.files, fileIds: files, clean, board, user, folders, token: personToken });
 
   try {
     await db.query(
@@ -510,7 +514,8 @@ async function submitTicket({ config, form, board, fields, people, user, convers
       [board, String(item.id), item.url || null, name, JSON.stringify(clean), JSON.stringify((conversation || []).slice(-30)), user?.name || user?.email || null]
     );
   } catch { /* history is best-effort */ }
-  return { id: String(item.id), url: item.url || null, name, attached, in_column: inColumn, failed, dropbox: folders.dropbox ?? null, frame: folders.frame };
+  return { id: String(item.id), url: item.url || null, name, attached, in_column: inColumn, failed, dropbox: folders.dropbox ?? null, frame: folders.frame,
+    as_user: done.as_user, ...(done.refused ? { refused: done.refused } : {}) };
 }
 
 /**
