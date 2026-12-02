@@ -32,6 +32,7 @@ import { StoryboardGrid, ScenePresenter, ImageLightbox, sceneImageItems, itemInd
 import { tidySceneHtml } from '../../lib/sceneText';
 import EnginePicker from '../swipe/EnginePicker';
 import ShootMode from './ShootMode';
+import ScriptDocument from './ScriptDocument';
 import { FitLengthModal, CheckScriptModal, VersionCompare, SelectionAIPopover } from './ScriptTools';
 import ShareDialog from './share/ShareDialog';
 import { loadPeople } from './comments/commentApi';
@@ -622,6 +623,9 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const [showColMenu, setShowColMenu] = useState(false);
   // Row density: 'compact' | 'default' | 'spacious'
   const [rowDensity, setRowDensity] = useState(() => localStorage.getItem(`script_density_${scriptId}`) || 'default');
+  // the Script view as a table or as a document (2 Dec 2026) — remembered per person, for every script
+  const [scriptLayout, setScriptLayoutState] = useState(() => { try { return localStorage.getItem('cp_script_layout') || 'table'; } catch { return 'table'; } });
+  const setScriptLayout = (v) => { setScriptLayoutState(v); try { localStorage.setItem('cp_script_layout', v); } catch { /* private window */ } };
   const DENSITY_CFG = {
     // frames ~16:9; bigger since 30 Nov 2026 ("in table view also - images are tiny")
     // (column = one frame + the add button; more frames wrap below, so the text columns keep their width)
@@ -782,9 +786,9 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     setComments(await res.json());
   };
 
-  // Notes pinned on frames (Storyboard, Play, Shoot Mode) — they need the comments loaded even with the panel closed
+  // Comment counts on the scenes and notes pinned on frames need the comments even with the panel closed
   useEffect(() => {
-    if (scriptId && ['storyboard', 'shoot'].includes(activeView)) loadComments().catch(() => {});
+    if (scriptId) loadComments().catch(() => {});
   }, [scriptId, activeView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opened from the Scripts comments inbox ("Open" on a thread): reveal the panel.
@@ -798,7 +802,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     if (!c) return;
     setFocusCommentId(c.id);
     if (c.anchor?.shot_id) { setActiveView('shoot'); return; }
-    const row = c.scene_id && document.querySelector(`tr[data-scene-id="${c.scene_id}"]`);
+    const row = c.scene_id && document.querySelector(`[data-scene-id="${c.scene_id}"]`);
     if (row) { row.scrollIntoView({ behavior: 'smooth', block: 'center' }); row.classList.add('ring-2', 'ring-indigo-300'); setTimeout(() => row.classList.remove('ring-2', 'ring-indigo-300'), 1800); }
   };
 
@@ -918,7 +922,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     if (readOnly) return undefined;
     const onKey = (e) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      const row = e.target?.closest?.('tr[data-scene-id]');
+      const row = e.target?.closest?.('[data-scene-id]');
       if (!row) return;
       const id = row.getAttribute('data-scene-id');
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addSceneAfter(id); }
@@ -2044,6 +2048,14 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
               </button>
               {showViewOpts && (
                 <div className="absolute top-full mt-1.5 left-0 bg-white border border-gray-200 rounded-2xl shadow-xl p-3 z-30 w-60" onMouseLeave={() => setShowViewOpts(false)}>
+                  <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Layout</p>
+                  <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5 mb-3">
+                    {[{ key: 'table', label: 'Table' }, { key: 'document', label: 'Document' }].map(d => (
+                      <button key={d.key} onClick={() => setScriptLayout(d.key)} aria-pressed={scriptLayout === d.key}
+                        className={`flex-1 text-[11px] font-semibold py-1 rounded-md ${scriptLayout === d.key ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500'}`}>{d.label}</button>
+                    ))}
+                  </div>
+                  {scriptLayout === 'table' && <>
                   <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1.5">Rows</p>
                   <div className="flex gap-1 bg-gray-100 rounded-lg p-0.5 mb-3">
                     {[{ key: 'compact', label: 'Compact' }, { key: 'default', label: 'Normal' }, { key: 'spacious', label: 'Roomy' }].map(d => (
@@ -2064,6 +2076,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                           {col.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                         </label>
                       ))}
+                    </>
+                  )}
+                  </>}
+                  {!readOnly && (
+                    <>
                       <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-3 mb-1 flex items-center gap-1"><Keyboard size={11} /> Keyboard</p>
                       <p className="text-[11px] text-gray-500 leading-relaxed">⌘↵ new scene below · ⌘⇧↑ / ⌘⇧↓ move the scene · select words for B / I / AI</p>
                     </>
@@ -2275,7 +2292,16 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
       <div className="flex-1 overflow-auto">
 
         {/* Table View */}
-        {activeView === 'table' && (
+        {activeView === 'table' && scriptLayout === 'document' && (
+          <ScriptDocument
+            scenes={scenes} readOnly={readOnly} Cell={RichTextCell}
+            onUpdate={updateScene} onAddAfter={addSceneAfter} onAddScene={addScene} onDelete={removeScene}
+            onComment={handleCommentClick} commentCount={getCommentCount}
+            onOpenImage={openImage} onPlayTTS={handlePlayTTS} playingSceneId={playingSceneId}
+          />
+        )}
+
+        {activeView === 'table' && scriptLayout !== 'document' && (
           <div className="overflow-x-auto scripts-printable" style={{ WebkitOverflowScrolling: 'touch' }}>
             {/* Mobile scroll hint */}
             <div className="sm:hidden flex items-center gap-1 text-[10px] text-gray-400 mb-2 px-1">
