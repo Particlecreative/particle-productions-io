@@ -19,7 +19,7 @@ const TYPES = {
   hr: { label: 'My HR: clock-in / clock-out reminders and time-off answers', on: true },
   team: { label: 'Every move of the team in CP (super admins)', on: true },
 };
-const DEFAULTS = { types: Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.on])), toast: true, desktop: false, quiet_hours: null };
+const DEFAULTS = { types: Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.on])), toast: true, desktop: false, slack: true, quiet_hours: null };
 
 let ready = null;
 function ensure() {
@@ -57,6 +57,7 @@ function clean(input) {
   const out = { types };
   if (typeof v.toast === 'boolean') out.toast = v.toast;
   if (typeof v.desktop === 'boolean') out.desktop = v.desktop;
+  if (typeof v.slack === 'boolean') out.slack = v.slack;   // 2 Dec 2026: tags, assignments and approvals also as a Slack DM
   // Quiet hours (25 Nov 2026): no pop-ups or desktop notifications in these hours (Israel time) — the bell still collects them
   if (v.quiet_hours === null) out.quiet_hours = null;
   else if (v.quiet_hours && typeof v.quiet_hours === 'object') {
@@ -81,12 +82,14 @@ async function saveSettings(userId, input) {
  * Notify people. userIds = CP user ids; type = one of TYPES (anything else always goes out); dedupe = a key unique per
  * event (with the person) so the same event never lands twice. Returns how many were written.
  */
-async function notify({ userIds, type, message, link = null, meta = null, actor = null, dedupe = null, productionId = null }) {
+async function notify({ userIds, type, message, link = null, meta = null, actor = null, dedupe = null, productionId = null, slack = false }) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (!ids.length || !message) return 0;
   await ensure();
   const { rows: prefs } = await db.query('SELECT user_id, settings FROM notification_settings WHERE user_id = ANY($1::uuid[])', [ids]);
   const off = new Set(prefs.filter(p => TYPES[type] && merged(p.settings).types[type] === false).map(p => String(p.user_id)));
+  const noSlack = new Set(prefs.filter(p => merged(p.settings).slack === false).map(p => String(p.user_id)));
+  const toSlack = [];
   let n = 0;
   for (const uid of ids) {
     if (off.has(uid)) continue;
@@ -96,7 +99,10 @@ async function notify({ userIds, type, message, link = null, meta = null, actor 
       [uid, type, String(message).slice(0, 500), productionId, link, meta ? JSON.stringify(meta) : null, actor, dedupe],
     ).catch((e) => { console.warn('[notify] insert', e.message); return { rowCount: 0 }; });
     n += r.rowCount || 0;
+    if (slack && r.rowCount && !noSlack.has(uid)) toSlack.push(uid);
   }
+  // a Slack DM too (only for new notifications — a dedupe hit never DMs twice); never holds the caller up
+  if (toSlack.length) require('./slackDm').dmUsers(toSlack, message, link).catch(() => 0);
   return n;
 }
 

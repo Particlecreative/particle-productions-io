@@ -113,6 +113,7 @@ function SettingsView({ onBack }) {
       <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mt-5">How</div>
       <Toggle label="Pop-up in the corner" hint="A quiet card bottom-right when something new arrives — gone after a few seconds." on={settings?.toast !== false} onChange={(v) => saveSettings({ toast: v })} />
       <Toggle label="Desktop notifications" hint={perm === 'denied' ? 'Your browser blocks them for CP — allow notifications in the browser’s site settings.' : 'When CP is open in another tab or behind other windows.'} on={!!settings?.desktop && perm === 'granted'} onChange={desktop} />
+      <Toggle label="Slack messages" hint="Tags, assignments and client approvals on scripts also arrive as a direct message from the CP bot in Slack." on={settings?.slack !== false} onChange={(v) => saveSettings({ slack: v })} />
       <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mt-5">Quiet hours</div>
       <Toggle label="Quiet hours" hint={quietHint(settings?.quiet_hours)} on={!!settings?.quiet_hours?.on} onChange={(v) => saveSettings({ quiet_hours: { ...(settings?.quiet_hours || {}), from: settings?.quiet_hours?.from || '20:00', to: settings?.quiet_hours?.to || '08:00', on: v } })} />
       {settings?.quiet_hours?.on && (

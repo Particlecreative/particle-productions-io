@@ -286,7 +286,7 @@ async function notifyPeople({ script, link, type, message, dedupe, actor, meta }
   try {
     return await require('./notify/store').notify({
       userIds: ids, type, message, link: scriptPath(script), actor, dedupe,
-      productionId: script.production_id || null, meta: { script_id: script.id, ...(meta || {}) },
+      productionId: script.production_id || null, meta: { script_id: script.id, ...(meta || {}) }, slack: true,   // approvals reach Slack too
     });
   } catch (e) { console.warn('[script-share] notify:', e.message); return 0; }
 }

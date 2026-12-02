@@ -409,6 +409,7 @@ async function notifyEvent({ comment, parent = null, script, actor, prevMentions
         actor: actor?.name || null,
         dedupe: `scriptc:${comment.id}:${r.reason}:${created ? 'new' : (stamp ? new Date(stamp).getTime() : Date.now())}`,
         productionId: script?.production_id || null,
+        slack: r.type === 'mention' || r.type === 'assigned',   // tags and assignments also reach Slack (2 Dec 2026)
       });
     }
     return n;
