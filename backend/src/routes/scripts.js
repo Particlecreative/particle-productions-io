@@ -589,7 +589,8 @@ router.get('/share/:token/comments', async (req, res) => {
       `SELECT * FROM script_comments WHERE script_id = $1 ORDER BY created_at ASC`,
       [s[0].id]
     );
-    res.json(rows);
+    // Guests don't see the studio's internal workflow (who it's assigned to, who was tagged, user ids)
+    res.json(rows.map(({ assignee_id, assignee_name, assigned_by_name, assigned_at, due_date, mentions, author_user_id, suggestion_decided_by_id, ...c }) => c));
   } catch (err) {
     console.error('GET /scripts/share/:token/comments error:', err);
     res.status(500).json({ error: 'Server error' });
