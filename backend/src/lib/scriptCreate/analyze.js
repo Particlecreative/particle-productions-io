@@ -110,9 +110,10 @@ const PDF_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['location', 'duration', 'what_we_see', 'what_we_hear'],
+        required: ['location', 'duration', 'what_we_see', 'what_we_hear', 'page'],
         properties: {
           location: { type: 'string' }, duration: { type: 'string' },
+          page: { type: 'integer', description: 'The PDF page (1-based) this scene starts on' },
           what_we_see: { type: 'string', description: 'Visuals, action, camera, supers — the script’s own words' },
           what_we_hear: { type: 'string', description: 'Dialogue, voiceover, SFX, music — the script’s own words' },
         },
@@ -141,9 +142,11 @@ async function readPdfWithClaude({ base64, fileName }, deps) {
   if (msg.stop_reason === 'refusal') throw new Error('Claude declined to read this document');
   const parsed = JSON.parse((msg.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''));
   const { plainToHtml } = require('./writer');
-  const scenes = core.ensureScenes((parsed.scenes || []).map((s) => ({
+  const kept = (parsed.scenes || []).filter((s) => s.location || s.what_we_see || s.what_we_hear);
+  const scenes = core.ensureScenes(kept.map((s) => ({
     location: s.location, duration: s.duration, what_we_see: plainToHtml(s.what_we_see), what_we_hear: plainToHtml(s.what_we_hear),
-  })).filter((s) => s.location || s.what_we_see || s.what_we_hear));
+  })));
+  scenes.forEach((sc, i) => { const p = Number(kept[i]?.page); if (Number.isInteger(p) && p > 0) sc.page = p; });   // for the PDF's pictures
   if (!scenes.length) throw new Error('No scenes found in this PDF');
   return { scenes, title: String(parsed.title || '').trim() };
 }
@@ -190,7 +193,10 @@ async function analyze(input = {}, { deps: given, setStage = () => {} } = {}) {
         console.warn('[scripts-create] Claude PDF read failed, trying the old import:', err.message);
         ({ scenes } = await deps.importScenes({ fileBase64, fileName, mimeType: 'application/pdf' }));
       }
-      notes.push('Pictures inside PDFs aren’t brought over yet — only the text. A Word (.docx) file keeps its pictures.');
+      // the PDF's own pictures become frames, by page (2 Dec 2026)
+      setStage('Bringing in the pictures…');
+      scenes = await require('./pdfPictures').attach(scenes, buffer, { fileName, deps, notes });
+      for (const sc of scenes) delete sc.page;
       format = 'pdf';
     } else {
       setStage('Splitting the file into scenes…');

@@ -296,12 +296,13 @@ test('analyze: Fountain locally, text and links through the old import, .doc ref
   await assert.rejects(analyze({}, { deps }), (e) => e.expose && e.status === 400);
 });
 
-test('analyze: a PDF goes to Claude as a document (stubbed), with the note about pictures', async () => {
-  const client = stubClient({ title: 'The Mirror', scenes: [{ location: 'INT. BATHROOM', duration: '5s', what_we_see: 'A man.\nHe frowns.', what_we_hear: 'VO: Tired & dull?' }] });
+test('analyze: a PDF goes to Claude as a document (stubbed); the page it read is used for pictures, then dropped', async () => {
+  const client = stubClient({ title: 'The Mirror', scenes: [{ location: 'INT. BATHROOM', duration: '5s', what_we_see: 'A man.\nHe frowns.', what_we_hear: 'VO: Tired & dull?', page: 1 }] });
   const out = await analyze({ fileBase64: Buffer.from('%PDF-1.4 fake').toString('base64'), fileName: 'mirror.pdf', mimeType: 'application/pdf' }, { deps: { client, upload: async () => { throw new Error('no drive'); } } });
   assert.equal(client.calls[0].messages[0].content[0].type, 'document');
   assert.deepEqual([out.title, out.scenes[0].what_we_see, out.scenes[0].what_we_hear, out.scenes[0].duration], ['The Mirror', 'A man.<br>He frowns.', 'VO: Tired &amp; dull?', '5s']);
-  assert.match(out.notes.join(' '), /PDF/);
+  assert.equal(out.scenes[0].page, undefined, 'the page number isn’t saved on the scene');
+  assert.doesNotMatch(out.notes.join(' '), /aren’t brought over/);
 });
 
 test('driveViewLink turns the thumbnail link into an open link', () => {
