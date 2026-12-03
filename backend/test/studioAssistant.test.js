@@ -14,7 +14,7 @@ const tasks = [
   { id: '13', board: 'design', title: 'Banner', people: ['p2'], timeline: null, deadline: '2026-12-01', status: 'Working' },
 ];
 const opts = { peopleIds: ['p1', 'p2', 'p3'], statuses: { video: ['Working', 'Review', 'Pending'], design: ['Working', 'Quality Check'] } };
-const op = (o) => ({ task_ids: [], summary: '', shift: null, deadline_shift: null, start_on: null, set_timeline: null, set_deadline: null, clear_deadline: false, unschedule: false, assign_to: null, add_people: [], remove_people: [], status: null, ...o });
+const op = (o) => ({ task_ids: [], summary: '', shift: null, deadline_shift: null, start_on: null, set_timeline: null, set_deadline: null, clear_deadline: false, unschedule: false, assign_to: null, add_people: [], remove_people: [], status: null, update: null, mention_people: false, ...o });
 
 test('“Move Omri’s tasks from next week to the week after, deadlines accordingly” → +7 days on timelines and deadlines', () => {
   const week = { amount: 7, unit: 'days' };
@@ -95,4 +95,23 @@ test('Access: editors and admins only — not the creative team or Growth; askin
   assert.equal(creativeMay('POST', '/api/studio/assistant'), false);
   assert.equal(growthMay('POST', '/api/studio/assistant'), false);
   assert.deepEqual(A.labelFor('POST', '/api/studio/assistant'), { kind: 'studio_assistant', label: 'Asked the Studio assistant', ref: null });
+});
+
+test('Updates (3 Dec 2026): “write an update on each one of those” → one update per task, tagging the people only when asked; nothing else changes', () => {
+  const ups = S.updatesFor([
+    op({ task_ids: ['11', '12', '99'], update: 'Can you send a status on this today?', mention_people: true }),
+    op({ task_ids: ['13'], update: 'The client approved the copy — go ahead with the final.' }),
+    op({ task_ids: ['11'], update: '' }),
+  ], tasks);
+  assert.deepEqual(ups.map(u => [u.id, u.mention]), [['11', ['p1']], ['12', ['p1']], ['13', []]], 'unknown ids skipped; mentions only when asked');
+  assert.equal(ups[2].text, 'The client approved the copy — go ahead with the final.');
+  // an update alone moves nothing
+  assert.deepEqual(S.changesFor([op({ task_ids: ['11'], update: 'Status?' })], tasks, opts), []);
+  // the same update twice on a task is posted once; at most MAX_UPDATES per request
+  assert.equal(S.updatesFor([op({ task_ids: ['11', '11'], update: 'x' }), op({ task_ids: ['11'], update: 'x' })], tasks).length, 1);
+  const many = Array.from({ length: 60 }, (_, i) => ({ id: String(100 + i), board: 'video', title: `T${i}`, people: [] }));
+  assert.equal(S.updatesFor([op({ task_ids: many.map(t => t.id), update: 'Hi' })], many).length, S.MAX_UPDATES);
+  // the schema asks for both new fields on every operation
+  const req = S.SCHEMA.properties.operations.items.required;
+  assert.ok(req.includes('update') && req.includes('mention_people'));
 });

@@ -318,6 +318,11 @@ export function fixtureAssistant({ message = '', people = [], tasks = [] }) {
   const thisWeek = /this week|השבוע/.test(text);   // the sample data mostly sits in the current week
   const [from, to] = thisWeek ? [sun, add(sun, 6)] : [add(sun, 7), add(sun, 13)];
   if (!who) return { reply: '', question: '(Local demo) Whose tasks? Name someone on the team, e.g. “Move Noa’s tasks from next week to the week after and change the deadlines accordingly”.', summaries: [], changes: [] };
+  if (/update|comment|status|עדכון/.test(text)) {   // 3 Dec 2026: drafted updates, posted on a click
+    const open = tasks.filter(t => t.open !== false && (t.people || []).includes(who.id)).slice(0, 3);
+    const updates = open.map(t => ({ id: t.id, board: t.board, title: t.title, text: 'Can you send a status on this today? Where is it and when will it be ready?', mention: [who.id] }));
+    return { reply: `(Local demo) Here’s the update for ${who.name.split(' ')[0]}’s ${updates.length} open tasks — edit it if you like, then press Post.`, question: null, summaries: [], changes: [], updates };
+  }
   const deadlines = /deadline|דדליין/.test(text);
   const mine = tasks.filter(t => t.open !== false && (t.people || []).includes(who.id) && t.timeline?.from >= from && t.timeline?.from <= to);
   const changes = mine.map(t => ({
