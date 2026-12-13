@@ -22,11 +22,11 @@ test('Medium: statuses go by index when the board labels are known', () => {
   const labels = { label9: ['Face Cream'], label: ['Marketing/Media'], single_selectu06tevn: ['Meta'], label4: ['Iterations/Cuts/Edits'] };
   Object.defineProperty(labels, '__index', { value: { label9: { 'face cream': 105 }, label: { 'marketing/media': 105 }, single_selectu06tevn: { meta: 0 }, label4: { 'iterations/cuts/edits': 0 } }, enumerable: false });
   const { values } = M.columnValues({ format: 'video', product: 'Face Cream', fields: { video_type: 'creator edit' } }, { labels });
-  assert.deepEqual(values.label9, { index: 105 });
+  assert.equal(values.label9, undefined);   // Product (old) is never written (locked on Monday, 13 Dec 2026)
   assert.deepEqual(values.label, { index: 105 });
   assert.deepEqual(values.single_selectu06tevn, { index: 0 });
   assert.deepEqual(values.label4, { index: 0 });
   // without the index (older callers / tests) it still writes the text
-  const plain = M.columnValues({ format: 'video', product: 'Face Cream', fields: {} }, { labels: { label9: ['Face Cream'] } });
-  assert.deepEqual(plain.values.label9, { label: 'Face Cream' });
+  const plain = M.columnValues({ format: 'video', product: 'Face Cream', fields: {} }, { labels: { label: ['Marketing/Media'] } });
+  assert.deepEqual(plain.values.label, { label: 'Marketing/Media' });
 });

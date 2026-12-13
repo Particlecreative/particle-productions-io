@@ -33,19 +33,18 @@ function productOf(byId, columns) {
 }
 
 /**
- * Write a product to both columns — each only with a label it already has, so an unknown label never fails the create
- * (pure — tested). has(col, label) → boolean | null (null = the column's labels aren't known: write the old column only).
+ * Write a product: the Product dropdown only (pure — tested). "Product (old)" (label9) is never written — on 13 Dec 2026
+ * Monday refused it even for CP's admin account (the team locked it), which failed whole ticket creates; readers fall back
+ * to it for old tasks only. has(col, label) → boolean | null (null = the labels aren't known: write it and let Monday
+ * judge); a label the dropdown doesn't have is left out, so it never fails the create.
  * Returns { values: { [col]: value }, written: [col ids] }.
  */
 function productValues(product, columns, has) {
   const c = columns || {};
   const v = String(product || '').trim();
   const values = {};
-  if (!v) return { values, written: [] };
-  const old = c.product ? has(c.product, v) : false;
-  const now = c.product_dropdown ? has(c.product_dropdown, v) : false;
-  if (old === true || (old === null && now !== true)) values[c.product] = { label: v };
-  if (now === true) values[c.product_dropdown] = { labels: [v] };
+  if (!v || !c.product_dropdown) return { values, written: [] };
+  if (has(c.product_dropdown, v) !== false) values[c.product_dropdown] = { labels: [v] };
   return { values, written: Object.keys(values) };
 }
 

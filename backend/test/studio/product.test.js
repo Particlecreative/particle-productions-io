@@ -35,23 +35,19 @@ test('product: dropdown values come back as text when the query asks only for te
   assert.equal(P.labelText({ values: [] , text: null }), '');
 });
 
-test('product write: each column only gets a label it already has', () => {
+test('product write: the Product dropdown only — never "Product (old)" (locked on Monday, 13 Dec 2026)', () => {
   const lists = { label9: ['Face Cream', 'Neck Cream'], dropdown_mm8qh5b: ['Face Cream', 'Neck Cream', 'Bone & Joint'] };
   const has = (col, v) => (lists[col] ? lists[col].includes(v) : null);
-  assert.deepEqual(P.productValues('Face Cream', VIDEO, has).values, { label9: { label: 'Face Cream' }, dropdown_mm8qh5b: { labels: ['Face Cream'] } });
-  // only in the new dropdown → only the dropdown
+  assert.deepEqual(P.productValues('Face Cream', VIDEO, has).values, { dropdown_mm8qh5b: { labels: ['Face Cream'] } });
   assert.deepEqual(P.productValues('Bone & Joint', VIDEO, has).values, { dropdown_mm8qh5b: { labels: ['Bone & Joint'] } });
   // on neither → nothing (the caller reports it)
   assert.deepEqual(P.productValues('Mystery Serum', VIDEO, has), { values: {}, written: [] });
   assert.deepEqual(P.productValues('', VIDEO, has).written, []);
 });
 
-test('product write: unknown labels — the old column as before, unless the dropdown is known to have it', () => {
-  const unknown = () => null;
-  assert.deepEqual(P.productValues('Face Cream', VIDEO, unknown).values, { label9: { label: 'Face Cream' } });
-  const onlyDropdownKnown = (col, v) => (col === 'dropdown_mm8qh5b' ? v === 'Face Cream' : null);
-  assert.deepEqual(P.productValues('Face Cream', VIDEO, onlyDropdownKnown).values, { dropdown_mm8qh5b: { labels: ['Face Cream'] } });
-  assert.deepEqual(P.productValues('Face Cream', { product: 'label9' }, () => true).values, { label9: { label: 'Face Cream' } });
+test('product write: labels not known → the dropdown anyway; a config without the dropdown → nothing (never the old column)', () => {
+  assert.deepEqual(P.productValues('Face Cream', VIDEO, () => null).values, { dropdown_mm8qh5b: { labels: ['Face Cream'] } });
+  assert.deepEqual(P.productValues('Face Cream', { product: 'label9' }, () => true), { values: {}, written: [] });
 });
 
 test('product: every board config names the new dropdown next to label9', () => {

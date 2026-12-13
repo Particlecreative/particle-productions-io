@@ -1,7 +1,7 @@
 /**
  * MEDIUM → Monday: an approved brief becomes a ticket (spec §10), created with CP's token (Tomer's choice), in the
  * board's "Form Requests" group by default. The lane lives in the ticket name (no Lane column — Tomer's choice);
- * Product goes in the Product dropdown and in label9 "Product (old)", each only when it has the label (12 Nov 2026).
+ * Product goes in the Product dropdown only, when it has the label (label9 "Product (old)" is locked on Monday since 13 Dec 2026).
  * The update IS the brief, in the team's format (Tomer, 11 Nov 2026: "it's not the brief") —
  * header line, concept, don'ts, hook, script by beat, test — with one 'Why' line at the end; then Captain Caption
  * locks the approved on-screen text to the item.
@@ -77,10 +77,10 @@ function columnValues(b, { labels = {}, requesterId = null, campaign = null } = 
     if (labels[col] && !labels[col].includes(label)) { skipped.push(`${col}: "${label}" isn't a label on the board`); return; }
     values[col] = { label };
   };
-  // Product: both columns, each only with a label it already has (Bone & Joint is only in the new dropdown)
+  // Product: the dropdown only, with a label it has — never "Product (old)" (locked on Monday since 13 Dec 2026)
   const product = productValues(b.product, cols, (col, v) => (labels[col] ? labels[col].includes(v) : null));
   Object.assign(values, product.values);
-  if (b.product && !product.written.length) skipped.push(`Product: "${b.product}" isn't a label on the board`);
+  if (b.product && !product.written.length) skipped.push(`Product: "${b.product}" isn't in the board's Product dropdown`);
   status(cols.department, DEPARTMENT[format]);
   status(cols.brand, b.request?.brand || 'Particle');   // Brands — both boards (a film can be for Clearstep, Blurr…)
   status(cols.platform, 'Meta');

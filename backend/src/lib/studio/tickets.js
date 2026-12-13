@@ -472,10 +472,8 @@ async function submitTicket({ config, form, board, fields, people, user, convers
   for (const f of FIELDS[board]) {
     const v = clean[f.key];
     if (!f.col || v === '' || (Array.isArray(v) && !v.length)) continue;
-    if (f.also) {   // product: each column only gets a label it already has
-      if (meta?.columns[f.col] && has(f.col, 'status', v)) values[f.col] = monday.statusValue(meta.statusMaps?.[f.col], v);
-      if (meta?.columns[f.also] && has(f.also, 'dropdown', v)) values[f.also] = { labels: [v] };
-      if (!meta) values[f.col] = { label: v };
+    if (f.also) {   // product: the Product dropdown only, with a label it has — "Product (old)" is locked on Monday since 13 Dec 2026
+      if (!meta || (meta.columns[f.also] && has(f.also, 'dropdown', v))) values[f.also] = { labels: [v] };
       continue;
     }
     if (f.brands && !has(f.col, 'status', v)) newLabel = true;   // Blurr / Biomella: Monday adds the label with the first ticket

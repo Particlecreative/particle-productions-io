@@ -207,10 +207,11 @@ test('corpus: a Monday item becomes an exemplar row', () => {
 // ── phases 2–5 ───────────────────────────────────────────────────────────────
 test('Monday: column values use the board labels; lane goes in the ticket name', () => {
   const M = require('../src/lib/medium/monday');
-  const labels = { label9: ['Neck Cream', 'Gravité'], label: ['Marketing/Media'], single_selectu06tevn: ['Meta'], multi_select_Mjj2VFZH: ['4x5', '9x16', '1x1', '16x9'], label4: ['UGC/Creator', 'Script (<1 min)'] };
+  const labels = { label9: ['Neck Cream', 'Gravité'], dropdown_mm8qh5b: ['Neck Cream', 'Gravité'], label: ['Marketing/Media'], single_selectu06tevn: ['Meta'], multi_select_Mjj2VFZH: ['4x5', '9x16', '1x1', '16x9'], label4: ['UGC/Creator', 'Script (<1 min)'] };
   const b = { format: 'video', lane: 'Particle', product: 'Neck Cream', ticket_name: 'Neck Cream | Meta | Medium | Mirror', fields: { brief: 'A man…', why: 'w', test: 't', donts: ['x'], hook: '"Hi"', script: '0–4s', sizes: ['9x16', '5x7'], duration: 29.4, video_type: 'UGC' } };
   const { values, skipped } = M.columnValues(b, { labels, requesterId: '101019167' });
-  assert.deepEqual(values.label9, { label: 'Neck Cream' });
+  assert.equal(values.label9, undefined);   // Product (old) is locked on Monday (13 Dec 2026) — never written
+  assert.deepEqual(values.dropdown_mm8qh5b, { labels: ['Neck Cream'] });
   assert.deepEqual(values.label, { label: 'Marketing/Media' });
   assert.deepEqual(values.multi_select_Mjj2VFZH, { labels: ['9x16'] });   // 5x7 isn't a size on the board
   assert.equal(values.numeric_mm209bwg, '29');
@@ -677,8 +678,8 @@ test('Captain tidy: the B&A "differs from brief" that IS the brief, self-dismiss
   assert.equal(tidy([{ found: 'No CTA in any frame', fix: 'Add "Shop Now"', type: 'script_mismatch', severity: 'check', note: 'The brief asks for a CTA — missing CTA in every frame' }], null).length, 1);
 });
 
-// ── Product: Medium writes both Product columns and reads the new dropdown first (12 Nov 2026) ──
-test('Monday: Medium writes the product to the Product dropdown and Product (old), each only with its own labels', () => {
+// ── Product: Medium writes the Product dropdown only (Product (old) locked, 13 Dec 2026) and reads the dropdown first ──
+test('Monday: Medium writes the product to the Product dropdown only, with its own labels — never Product (old)', () => {
   const M = require('../src/lib/medium/monday');
   const labels = {
     label9: ['Neck Cream', 'Face Cream'], dropdown_mm8qh5b: ['Neck Cream', 'Face Cream', 'Bone & Joint', 'Testosterone and Hormone'],
@@ -686,7 +687,7 @@ test('Monday: Medium writes the product to the Product dropdown and Product (old
   };
   const b = { format: 'video', lane: 'Particle', product: 'Neck Cream', ticket_name: 'Neck Cream | Meta | Medium | Mirror', fields: { brief: 'A man…' } };
   const both = M.columnValues(b, { labels });
-  assert.deepEqual(both.values.label9, { label: 'Neck Cream' });
+  assert.equal(both.values.label9, undefined);
   assert.deepEqual(both.values.dropdown_mm8qh5b, { labels: ['Neck Cream'] });
   assert.deepEqual(both.skipped, []);
   // Ashford's Bone & Joint exists only in the new dropdown — no unknown label sent to label9, nothing skipped

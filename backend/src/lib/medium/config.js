@@ -9,7 +9,7 @@ const BOARDS = {
   video: {
     board_id: '5433027071',
     columns: {
-      // product = "Product (old)" (label9); product_dropdown = the new Product dropdown (12 Nov 2026) — Medium writes both, reads the dropdown first
+      // product = "Product (old)" (label9); product_dropdown = the new Product dropdown (12 Nov 2026) — Medium writes the dropdown only (label9 is locked since 13 Dec 2026), reads the dropdown first
       requester: 'person', product: 'label9', product_dropdown: 'dropdown_mm8qh5b', brand: 'color_mm8q1bam', type: 'label4', department: 'label', platform: 'single_selectu06tevn', ratio: 'multi_select_Mjj2VFZH',
       duration: 'numeric_mm209bwg', hook: 'short_text_mkn8n4bx', brief: 'long_text_mkn8c1ax', script: 'long_text_Mjj2uK4g', priority: 'priority_mkm11w0a',
       campaign: 'dropdown_mm3n9vjc', editor: 'people', files: 'files',   // files = "Relevant Files" (the reference goes here)
