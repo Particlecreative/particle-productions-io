@@ -47,16 +47,22 @@ function parseUrl(url) {
   return { fileKey: m[2] || m[1], nodeId };
 }
 
+const { struckRuns, drawnStrikes } = require('./prices');
 const box = (n) => n?.absoluteBoundingBox || null;
 const TOP_TYPES = new Set(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE']);
 
+const LINE_TYPES = new Set(['LINE', 'VECTOR', 'RECTANGLE']);
+// struck: the crossed-out text of a layer — the strikethrough style, or a thin line drawn across it (prices, 13 Dec 2026)
 function textsOf(node) {
-  const out = [];
+  const out = [], shapes = [];
   (function walk(x) {
     if (x.visible === false) return;                       // hidden layers aren't part of the design
-    if (x.type === 'TEXT') out.push({ id: x.id, name: x.name, text: x.characters || '', box: box(x) });
+    if (x.type === 'TEXT') out.push({ id: x.id, name: x.name, text: x.characters || '', box: box(x), struck: struckRuns(x) });
+    else if (LINE_TYPES.has(x.type) && box(x)) shapes.push({ type: x.type, box: box(x) });
     for (const c of x.children || []) walk(c);
   })(node);
+  const drawn = drawnStrikes(out, shapes);
+  for (const t of out) { const d = drawn.get(t.id); if (d) t.struck = [...new Set([...t.struck, ...d])]; }
   return out;
 }
 
@@ -80,7 +86,8 @@ const normCopy = (frame) => frame.texts.map(t => t.text).join(' ').replace(/\s+/
 
 /** A content hash: only what the Captain checks (text + frame sizes), so unrelated edits elsewhere in the file don't re-trigger. */
 function contentHash(frames) {
-  const sig = frames.map(f => [f.id, Math.round(f.width || 0), Math.round(f.height || 0), f.texts.map(t => [t.id, t.text])]);
+  // crossed-out text counts too, but only where there is some — so hashes from before 13 Dec 2026 stay the same
+  const sig = frames.map(f => [f.id, Math.round(f.width || 0), Math.round(f.height || 0), f.texts.map(t => (t.struck?.length ? [t.id, t.text, t.struck] : [t.id, t.text]))]);
   return crypto.createHash('sha1').update(JSON.stringify(sig)).digest('hex').slice(0, 16);
 }
 

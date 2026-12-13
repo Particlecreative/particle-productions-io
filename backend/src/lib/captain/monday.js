@@ -67,6 +67,7 @@ async function readItem(itemId) {
   return {
     id: it.id, name: it.name, state: it.state, board_id: it.board?.id, board_name: it.board?.name, group: it.group?.title, discipline,
     status: get('status'), department: get('department'), type: get('type'), product: productOf(byId, cols) || null, brand: get('brand'), person: get('person'),
+    person_ids: cols.person ? peopleIds(byId[cols.person]) : [],
     requester: get('requester'), requester_ids: cols.requester ? peopleIds(byId[cols.requester]) : [],
     campaign: get('campaign'), platform: get('platform'),
     // the link column first; else the newest link a designer / editor posted in the updates

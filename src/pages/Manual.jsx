@@ -70,6 +70,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '13 Dec 2026', items: [
+    '💲 Captain Caption checks prices: every price in a video or design is compared with Particle’s price sheet at the sale’s % (from the brief — e.g. 25% off, code NEWYEAR25). The crossed-out price must be the full price (or a bundle’s compare-at price); the sale price is the full price minus the %, in cents ($51.75) or whole dollars ($52) — both are fine. A wrong price gets a note on the file and a Monday update tagging you and Aviad. If his note is wrong, reply to it and say why, like any of his notes.',
+  ] },
   { date: '2 Dec 2026', items: [
     '🗑 Delete all images: in the Script view, Tools → Delete all images (or “Delete all” on the Visuals column) — tick the scenes’ own pictures, the storyboard frames, or both. Scene pictures are kept in Versions first; deleted storyboard frames are gone (the shots stay, and drawing them again uses Higgsfield credits).',
     '🖼 The storyboard fills the Script view: once the frames are drawn, a scene with no pictures of its own shows its shots’ frames in the Visuals column (each tagged with its shot, e.g. 1A), in the Document layout, on share links and in the PDF. Add your own picture to a scene and it’s used instead; redraw or remove shot frames in Storyboard → Shots.',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Link2, Unlink, Save, ArrowRight, BellOff, Hand, ExternalLink, Plus, X } from 'lucide-react';
+import { Loader2, Link2, Unlink, Save, ArrowRight, BellOff, Hand, ExternalLink, Plus, X, RefreshCw } from 'lucide-react';
 import { captainApi } from '../../lib/captainService';
 
 const listToText = (a) => (a || []).join(', ');
@@ -83,6 +83,8 @@ export default function CaptainSettings({ notify, isAdmin, status, reloadStatus 
 
       <AutopilotCard s={s} isAdmin={isAdmin} notify={notify} onSaved={(next) => { setS(next); setDraft(JSON.parse(JSON.stringify(next))); reloadStatus(); }} />
 
+      <PricesCard s={s} isAdmin={isAdmin} notify={notify} onSaved={(next) => { setS(next); setDraft(JSON.parse(JSON.stringify(next))); }} />
+
       <div className="trk-glass p-5">
         <div className="trk-label">Posting switch</div>
         <p className="text-[13px] trk-muted mt-1 max-w-[760px]">Where the Captain may comment. <b>Test only</b> = the Captain Caption Test folder in Frame.io and the Captain Test Figma file; everything else is checked and shown here without commenting.</p>
@@ -136,27 +138,147 @@ function Step({ tone, children }) {
 const firstName = (n) => String(n || '').split(' ')[0];
 
 /** Tomer, 1 Dec 2026: "notes only for Aviad, Anton and Tom's requests — the rest should be autopilot". */
-function NotesOnlyFor({ list, isAdmin, busy, onChange }) {
+function NotesOnlyFor({ list, isAdmin, busy, onChange, label = 'Notes only on tickets requested by', empty = 'nobody — he moves every ticket', addMsg = (p) => `Notes only on ${firstName(p.name)}’s tickets`, removeMsg = (p) => `${firstName(p.name)}’s tickets: he moves the status again` }) {
   const [people, setPeople] = useState(null);
   const [adding, setAdding] = useState(false);
   const open = () => { setAdding(true); if (!people) captainApi.people().then(r => setPeople(r.people || [])).catch(() => setPeople([])); };
   const ids = new Set(list.map(p => String(p.id)));
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <span className="text-[13px] font-semibold">Notes only on tickets requested by</span>
+      <span className="text-[13px] font-semibold">{label}</span>
       {list.length ? list.map(p => (
         <span key={p.id} className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full text-[12.5px] font-semibold" style={{ background: 'var(--trk-glass-hi)' }}>
           {p.name}
-          {isAdmin && <button type="button" aria-label={`Remove ${p.name}`} className="trk-dim" disabled={busy} onClick={() => onChange(list.filter(x => String(x.id) !== String(p.id)), `${firstName(p.name)}’s tickets: he moves the status again`)}><X size={12} /></button>}
+          {isAdmin && <button type="button" aria-label={`Remove ${p.name}`} className="trk-dim" disabled={busy} onClick={() => onChange(list.filter(x => String(x.id) !== String(p.id)), removeMsg(p))}><X size={12} /></button>}
         </span>
-      )) : <span className="trk-muted text-[13px]">nobody — he moves every ticket</span>}
+      )) : <span className="trk-muted text-[13px]">{empty}</span>}
       {isAdmin && (adding ? (
         <select autoFocus className="trk-input !py-1 text-[12.5px] !w-auto" defaultValue="" disabled={!people || busy} onBlur={() => setAdding(false)}
-          onChange={(e) => { const p = (people || []).find(x => x.id === e.target.value); setAdding(false); if (p) onChange([...list, p], `Notes only on ${firstName(p.name)}’s tickets`); }}>
+          onChange={(e) => { const p = (people || []).find(x => x.id === e.target.value); setAdding(false); if (p) onChange([...list, p], addMsg(p)); }}>
           <option value="" disabled>{people ? 'Pick a person…' : 'Loading people…'}</option>
           {(people || []).filter(p => !ids.has(p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       ) : <button type="button" className="trk-btn !py-1" disabled={busy} onClick={open}><Plus size={12} /> Add a person</button>)}
+    </div>
+  );
+}
+
+const readAgo = (iso) => {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+const usd = (n) => (n == null ? '' : Math.round(n * 100) % 100 === 0 ? `$${Math.round(n)}` : `$${Number(n).toFixed(2)}`);
+
+/**
+ * Prices (Tomer, 13 Dec 2026): every price in an ad is checked against Particle's price sheet at the ticket's sale %;
+ * a wrong one gets a note on the file and a Monday update tagging the designer / editor + the people listed here.
+ * "Check a whole campaign" runs the same check over every ticket of a campaign in any status (dry run first).
+ */
+function PricesCard({ s, isAdmin, notify, onSaved }) {
+  const pl = s.price_list || { url: null, enabled: true, ping: [] };
+  const [info, setInfo] = useState(null);
+  const [url, setUrl] = useState(pl.url || '');
+  const [busy, setBusy] = useState(null);
+  const [showList, setShowList] = useState(false);
+  const [match, setMatch] = useState('New Year 2027');
+  const [job, setJob] = useState(null);
+  const load = useCallback((fresh = false) => captainApi.priceList(fresh).then(setInfo).catch(e => setInfo({ error: e.message, products: [] })), []);
+  useEffect(() => { load(); }, [load, pl.url]);
+  useEffect(() => { setUrl(pl.url || ''); }, [pl.url]);
+  const save = async (patch, msg) => {
+    setBusy(Object.keys(patch)[0]);
+    try { const r = await captainApi.saveSettings({ price_list: { ...pl, ...patch } }); onSaved(r.settings); notify(msg); load(true); } catch (e) { notify(e.message, true); } finally { setBusy(null); }
+  };
+  const pingNames = (pl.ping || []).map(p => firstName(p.name)).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  const run = async (dry) => {
+    const m = match.trim();
+    if (!dry && !window.confirm(`Check every “${m}” ticket and, for each wrong price:\n\n• leave a note on the Figma / Frame.io file\n• post a Monday update tagging the designer or editor${pingNames ? ` and ${pingNames}` : ''}\n\nNo statuses move. Notes he already left aren’t posted again.`)) return;
+    setBusy(dry ? 'dry' : 'live');
+    try {
+      const { id } = await captainApi.priceSweep({ match: m, dry });
+      let j = { state: 'running', done: 0, total: null, match: m, dry };
+      setJob(j);
+      while (j.state === 'running') {
+        await new Promise(r => setTimeout(r, 2500));
+        j = await captainApi.priceSweepStatus(id);
+        setJob(j);
+      }
+      if (j.state === 'error') notify(j.error, true);
+      else notify(dry ? `Dry run done — ${j.result.totals.wrong_prices} wrong price${j.result.totals.wrong_prices === 1 ? '' : 's'} found` : `Done — notes left and people tagged on ${j.result.totals.with_wrong_prices} ticket${j.result.totals.with_wrong_prices === 1 ? '' : 's'}`);
+    } catch (e) { notify(e.message, true); } finally { setBusy(null); }
+  };
+  const r = job?.result;
+  const wrong = (r?.items || []).filter(i => i.issues?.length);
+  const fine = (r?.items || []).filter(i => !i.issues?.length && !i.skipped && !i.error);
+  const skipped = (r?.items || []).filter(i => i.skipped || i.error);
+  return (
+    <div className="trk-glass p-5">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <div className="trk-label">💲 Prices — checked against the price sheet</div>
+          <p className="text-[13px] trk-muted mt-1 max-w-[780px]">On every check he reads each price in the ad and compares it with the sheet at the ticket’s sale % (from the brief — “25% off”, or a code like NEWYEAR25). <b>The crossed-out price must be the full price</b> (or a bundle’s compare-at price); <b>the sale price is the full price minus the %</b>, in cents ($51.75) or whole dollars ($52) — both pass. A wrong price gets a note on the file and a Monday update tagging the designer or editor{pingNames ? <> and <b>{pingNames}</b></> : ''}. No AI cost — it’s plain math.</p>
+        </div>
+        <div className="trk-seg cc-switch">
+          {[[true, 'On'], [false, 'Off']].map(([k, l]) => (
+            <button key={String(k)} type="button" className={(pl.enabled !== false) === k ? 'on' : ''} disabled={!isAdmin || !!busy} onClick={() => save({ enabled: k }, k ? 'Prices are checked on every check' : 'Price check off')}>{l}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-2">
+        <span className="text-[13px] font-semibold">The price sheet (Google Sheet, “Anyone with the link can view”)</span>
+        <div className="flex gap-2 flex-wrap">
+          <input className="trk-input flex-1 min-w-[280px]" disabled={!isAdmin} placeholder="https://docs.google.com/spreadsheets/d/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+          {isAdmin && url.trim() !== (pl.url || '') && <button type="button" className="trk-btn primary !py-1.5" disabled={!!busy} onClick={() => save({ url: url.trim() }, 'Price sheet saved')}>{busy === 'url' ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save</button>}
+          {pl.url && <a className="trk-btn !py-1.5" href={pl.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>}
+          {pl.url && <button type="button" className="trk-btn !py-1.5" disabled={busy === 'read'} onClick={async () => { setBusy('read'); await load(true); setBusy(null); }}>{busy === 'read' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Read now</button>}
+        </div>
+        <div className="text-[13px]">
+          {!info ? <span className="trk-muted">…</span>
+            : info.products?.length ? <span><b>{info.products.length} products</b> <span className="trk-muted">· read {readAgo(info.fetched_at)}{info.from === 'saved' ? ' (the last good copy — the sheet couldn’t be read just now)' : ''}</span> · <button type="button" className="underline" onClick={() => setShowList(v => !v)}>{showList ? 'Hide prices' : 'Show prices'}</button></span>
+              : <span style={{ color: 'var(--trk-amber)' }}>{info.error || 'No price sheet yet'}</span>}
+          {info?.error && info.products?.length ? <span className="trk-muted"> · {info.error}</span> : null}
+        </div>
+        {showList && info?.products?.length > 0 && (
+          <div className="overflow-x-auto mt-1">
+            <table className="text-[12.5px] w-full">
+              <thead><tr className="trk-dim text-left"><th className="py-1 pr-3">Product</th><th className="pr-3">Price</th><th className="pr-3">25% off</th><th className="pr-3">Compare-at</th><th className="pr-3">Subscription</th></tr></thead>
+              <tbody>{info.products.map(p => <tr key={p.name} className="border-t" style={{ borderColor: 'var(--trk-line)' }}><td className="py-1 pr-3 font-semibold">{p.name}</td><td className="pr-3">{usd(p.price)}</td><td className="pr-3">{usd(p.sale25)}</td><td className="pr-3">{usd(p.original)}</td><td className="pr-3">{usd(p.subscription)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <NotesOnlyFor list={pl.ping || []} isAdmin={isAdmin} busy={!!busy} label="Also tag on a wrong price" empty="only the designer / editor"
+        addMsg={(p) => `${firstName(p.name)} is tagged on wrong prices`} removeMsg={(p) => `${firstName(p.name)} isn’t tagged on wrong prices any more`}
+        onChange={(next, msg) => save({ ping: next }, msg)} />
+
+      {isAdmin && (
+        <div className="mt-5 pt-4 border-t" style={{ borderColor: 'var(--trk-line)' }}>
+          <div className="text-[13px] font-semibold">Check a whole campaign — every ticket with this in its name, in any status (Review, Quality Check, Completed…)</div>
+          <div className="mt-2 flex gap-2 flex-wrap items-center">
+            <input className="trk-input !w-[240px]" value={match} onChange={(e) => setMatch(e.target.value)} placeholder="New Year 2027" />
+            <button type="button" className="trk-btn !py-1.5" disabled={!!busy || match.trim().length < 3 || !info?.products?.length} onClick={() => run(true)}>{busy === 'dry' ? <Loader2 size={13} className="animate-spin" /> : null} Dry run — report only</button>
+            <button type="button" className="trk-btn primary !py-1.5" disabled={!!busy || match.trim().length < 3 || !info?.products?.length} onClick={() => run(false)}>{busy === 'live' ? <Loader2 size={13} className="animate-spin" /> : null} Check &amp; ping</button>
+            {job?.state === 'running' && <span className="text-[13px] trk-muted">{job.total ? `${job.done} / ${job.total} tickets…` : 'Finding the tickets…'}</span>}
+          </div>
+          {r && (
+            <div className="mt-3 text-[13px]">
+              <div><b>{r.totals.wrong_prices} wrong price{r.totals.wrong_prices === 1 ? '' : 's'}</b> on {r.totals.with_wrong_prices} of {r.totals.checked} checked tickets · {r.totals.skipped} without a file yet{r.totals.errors ? ` · ${r.totals.errors} couldn’t be read` : ''}{r.totals.not_read ? ` · ${r.totals.not_read} video version${r.totals.not_read === 1 ? '' : 's'} he hasn’t read yet` : ''}{r.dry ? ' — dry run, nothing posted' : ''}</div>
+              {wrong.map(i => (
+                <div key={i.id} className="mt-2 p-3 rounded-lg" style={{ background: 'var(--trk-glass-hi)' }}>
+                  <div className="font-semibold">{i.discipline === 'video' ? '🎬' : '🎨'} <a className="underline" href={i.monday_url} target="_blank" rel="noreferrer">{i.name}</a> <span className="trk-muted font-normal">· {i.status}{i.person ? ` · ${i.person}` : ''}{i.ping?.posted ? ' · tagged on Monday' : ''}</span></div>
+                  {i.issues.map((x, n) => <div key={n} className="mt-1">{x.where ? <span className="trk-muted">{x.where}: </span> : null}<b>{x.found}</b>{x.fix ? <> → <b>{x.fix}</b></> : ' (please check)'} <span className="trk-muted">— {x.note}</span></div>)}
+                  {i.issues[0]?.rule && <div className="mt-1 trk-dim text-[12px]">Price sheet: {[...new Set(i.issues.map(x => x.rule))].join(' | ')}</div>}
+                </div>
+              ))}
+              {fine.length > 0 && <details className="mt-2"><summary className="cursor-pointer trk-muted">{fine.length} ticket{fine.length === 1 ? '' : 's'} with the right prices</summary>{fine.map(i => <div key={i.id} className="mt-1">{i.discipline === 'video' ? '🎬' : '🎨'} {i.name} <span className="trk-muted">· {i.status}{i.pct ? ` · ${i.pct}% off` : ' · no sale % found'}{i.seen?.length ? ` · prices: ${i.seen.join(' ')}` : ' · no prices in it'}{i.products?.length ? ` · ${i.products.join(', ')}` : ''}{i.not_read?.length ? ` · not read yet: ${i.not_read.join(', ')}` : ''}</span></div>)}</details>}
+              {skipped.length > 0 && <details className="mt-2"><summary className="cursor-pointer trk-muted">{skipped.length} not checked</summary>{skipped.map(i => <div key={i.id} className="mt-1">{i.name} <span className="trk-muted">· {i.status || ''} · {i.skipped || i.error}</span></div>)}</details>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -208,7 +330,7 @@ function AutopilotCard({ s, isAdmin, notify, onSaved }) {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <div className="trk-label">🧑‍✈️ Autopilot — the Captain reviews tickets on his own{notesOnly ? '' : ' and moves them'}</div>
-          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later{notesOnly ? <> and leaves his notes. <b>The status stays where it is</b> — the editor, the designer and the requester move it.</> : <> and moves it to the next step himself{listed.length ? <> — except tickets requested by <b>{listedNames}</b>: on those he only leaves notes and the status stays for a person.</> : '.'}</>} Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is. When someone replies to one of his comments to correct him, he drops that note from then on.</p>
+          <p className="text-[13px] trk-muted mt-1 max-w-[760px]">When a ticket reaches a review status he checks it {a.start_delay_min || 3} minutes later{notesOnly ? <> and leaves his notes. <b>The status stays where it is</b> — the editor, the designer and the requester move it.</> : <> and moves it to the next step himself{listed.length ? <> — except tickets requested by <b>{listedNames}</b>: on those he only leaves notes and the status stays for a person.</> : '.'}</>} Quietly: <b>no Monday updates, no @mentions</b> — his comments go on the video or design, where the problem is (one exception: a wrong price, see Prices below). When someone replies to one of his comments to correct him, he drops that note from then on.</p>
         </div>
         <div className="trk-seg cc-switch">
           {[['off', 'Off'], ['test', 'Test tickets'], ['live', 'Live']].map(([k, l]) => (

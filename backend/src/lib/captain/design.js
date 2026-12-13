@@ -24,6 +24,8 @@ const { changedPart, shortNote } = require('./changed');
 const { matchDesign } = require('./briefMatch');
 const EP = require('./endPunct');   // end punctuation — the house rule, judged by code (17 Nov 2026)
 const { briefRawOf, BRIEF_SPIRIT } = require('./briefed');
+const prices = require('./prices');   // prices vs the price sheet — code, no AI cost (13 Dec 2026)
+const { pingPrices, priceComment } = require('./priceNotes');
 
 const PREFIX = monday.PREFIX;
 const PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'qc-design.txt'), 'utf8');
@@ -53,7 +55,7 @@ function briefBlock(item) {
 // A correction shows only the words that change (changed.js); { full: true } = the whole lines, as before 23 Nov 2026
 function commentText(i, { full = false } = {}) {
   const q = (s) => `"${String(s ?? '').trim()}"`;
-  const fullText = { size_mismatch: 1, script_mismatch: 1, brief_mismatch: 1, brief_missing: 1, placeholder: 1, overflow: 1 };
+  const fullText = { size_mismatch: 1, script_mismatch: 1, brief_mismatch: 1, brief_missing: 1, placeholder: 1, overflow: 1, price: 1 };
   if (!full && i?.note) i = { ...i, note: shortNote(i.note) };
   if (!full && !fullText[i?.type] && i?.found && i?.fix) {
     const c = changedPart(i.found, i.fix);
@@ -68,6 +70,7 @@ function commentText(i, { full = false } = {}) {
     case 'brief_mismatch': return `${PREFIX} please check — ${i.note || 'a fact differs from the approved brief'}. Here: ${q(i.found)} · brief: ${q(i.fix)}`;
     case 'brief_missing': return `${PREFIX} please check — ${i.note || 'a line from the approved brief is missing'}: ${q(i.fix)}`;
     case 'baked_text': return `${PREFIX} text in the image: ${q(i.found)} → ${q(i.fix)}${tail}`;
+    case 'price': return priceComment(i);
     default: return `${PREFIX} ${q(i.found)} → ${q(i.fix)}${tail}`;
   }
 }
@@ -201,13 +204,18 @@ async function runDesignJob(payload) {
     // End punctuation (17 Nov 2026 rule spec): code judges every layer's closing mark across the set and the brief;
     // the AI's own "add/remove the period" notes on those layers are dropped (baked-in text it read stays)
     const punct = EP.forDesign({ frames, brief: briefRawOf(item) });
-    const ai = r.issues.filter(i => !(EP.endOnly(i) && punct.covers(i.found)));
+    // prices vs the price sheet at the ticket's sale % (code): one note per wrong price — the AI's own notes on those
+    // amounts are dropped; added after the "as briefed" tidy, since a brief with a wrong price is still wrong
+    const priceList = await prices.loadPriceList(cfg).catch(e => ({ list: [], error: e.message }));
+    const priced = prices.forDesign({ frames, item, list: priceList.list });
+    const ai = prices.dropAiPriceNotes(r.issues.filter(i => !(EP.endOnly(i) && punct.covers(i.found))), priced.issues);
     // no-op notes dropped; text that's word for word in the brief → "as briefed" (a please-check for the requester)
-    const issues = require('./briefed').tidy([...ai, ...matched.map(m => ({ ...m, frame_id: m.frame_node_id })), ...punct.issues], item).map((i, idx) => {
+    const issues = [...require('./briefed').tidy([...ai, ...matched.map(m => ({ ...m, frame_id: m.frame_node_id })), ...punct.issues], item), ...priced.issues.map(p => ({ ...p, frame_id: p.frame_node_id }))].map((i, idx) => {
       const frame = frames.find(f => f.id === i.frame_id) || frames.find(f => f.texts.some(t => t.id === i.node_id)) || frames[0];
       return {
         idx, node_id: known.has(i.node_id) ? i.node_id : frame.id, frame_node_id: frame.id,
         found: i.found || null, fix: i.fix || null, type: i.type || 'other', severity: i.severity === 'check' ? 'check' : 'must_fix', note: i.note || null,
+        ...(i.rule ? { rule: i.rule } : {}),
       };
     });
     // notes the team already corrected on this ticket (a reply on his comment, or 👎 in HQ) — kept as "not a typo": they
@@ -217,7 +225,8 @@ async function runDesignJob(payload) {
     for (const i of issues) await insertIssue(checkId, i);
     await updateCheck(checkId, {
       status: issues.length ? 'issues' : 'passed', issue_count: issues.length, cost_usd: r.cost_usd, duration_ms: r.ms, usage: r.usage, model: r.model,
-      raw: { issues: r.issues, brain_ids: brain.ids, prompt_chars: prompt.length, layers: frames.map(f => ({ id: f.id, size: f.size, texts: f.texts.map(t => ({ id: t.id, text: t.text })) })),
+      raw: { issues: r.issues, brain_ids: brain.ids, prompt_chars: prompt.length, layers: frames.map(f => ({ id: f.id, size: f.size, texts: f.texts.map(t => ({ id: t.id, text: t.text, ...(t.struck?.length ? { struck: t.struck } : {}) })) })),
+        prices: { pct: priced.pct, pct_from: priced.pct_from, products: priced.products, found: priced.issues.length, list_from: priceList.from, list_at: priceList.fetched_at || null, ...(priceList.error ? { list_error: priceList.error } : {}) },
         ...(approved ? { brief_match: { approved_check: approved.check_id, lines: approved.lines.length, found: matched.length } } : {}) },
       thumb, finished_at: new Date(),
     });
@@ -241,6 +250,8 @@ async function runDesignJob(payload) {
         posted++;
       }
       await updateCheck(checkId, { posted_at: new Date() });
+      // a wrong price → a Monday update tagging the designer (+ the sale's owner), once per set of wrong prices
+      if (posting.monday) await pingPrices({ item, discipline: 'design', checkId, cfg, actor, where: 'Figma', issues: issues.filter(i => i.type === 'price' && i.feedback !== 'not_a_typo').map(i => ({ ...i, where: frames.find(f => f.id === i.frame_node_id)?.size || null })) }).catch(e => logEvent({ kind: 'error', discipline: 'design', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `Price ping failed: ${e.message}`, actor }));
       await logEvent({ kind: 'post', discipline: 'design', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `Posted ${posted} Figma comment(s) on ${name}${skipped ? ` (${skipped} already there — not posted again)` : ''}${repeated ? ` (${repeated} “please check” from an earlier round not repeated)` : ''}${dropped ? ` (${dropped} the team already corrected — not said again)` : ''}`, actor });
     }
     return { results: [{ label, round, status: issues.length ? 'issues' : 'passed', issue_count: issues.length, check_id: checkId }], posting };
@@ -251,4 +262,4 @@ async function runDesignJob(payload) {
   }
 }
 
-module.exports = { runDesignJob, layersBlock, commentText };
+module.exports = { runDesignJob, layersBlock, commentText, pinComment, placeOf };

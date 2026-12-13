@@ -74,6 +74,7 @@ const settings = {
   posting: { mode: 'test', test_frameio_folders: ['d2acf872'], test_figma_files: ['qTzVZh3p4cEXc6OiK24sUY'], test_monday_items: [] },
   autopilot: { mode: 'off', notes_only: false, notes_only_for: [{ id: '1', name: 'Sample Requester' }, { id: '2', name: 'Demo Person' }], first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
   worker: { concurrency: 1 },
+  price_list: { url: 'https://docs.google.com/spreadsheets/d/FAKE-SAMPLE-SHEET-0000000000/edit', enabled: true, ping: [{ id: '2', name: 'Demo Person' }] },
 };
 
 export function fixtureCall(path, { method = 'GET', body } = {}) {
@@ -147,6 +148,15 @@ export function fixtureCall(path, { method = 'GET', body } = {}) {
     return { settings };
   }
   // sample decisions (local dev only)
+  if (p === '/price-list') return { url: settings.price_list.url, enabled: true, ping: settings.price_list.ping, from: 'sheet', fetched_at: new Date().toISOString(), error: null,
+    products: [{ name: 'Sample Cream', price: 69, sale25: 51.75, original: null, subscription: null }, { name: 'Demo Bundle', price: 109, sale25: 81.75, original: 118, subscription: 89 }] };
+  if (p === '/price-sweep' && method === 'POST') return { id: 'fake-sweep' };
+  if (p.startsWith('/price-sweep/')) return { id: 'fake-sweep', state: 'done', done: 3, total: 3, result: { match: 'Sample Sale', dry: true, totals: { tickets: 3, checked: 2, with_wrong_prices: 1, wrong_prices: 2, skipped: 1, errors: 0, not_read: 0 },
+    items: [
+      { id: '1', name: 'Sample Cream | Sample Sale | Meta | Hero', discipline: 'design', status: 'Quality Check', person: 'Fake Designer', monday_url: '#', pct: 25, products: ['Sample Cream'], issues: [{ where: '9x16', found: '$59', fix: '$69', note: 'the full (struck-through) price doesn’t match the price sheet', rule: 'Sample Cream: $69 · 25% off = $51.75 ($52)' }, { where: '9x16', found: '$44', fix: '$52', note: 'doesn’t match 25% off the price sheet', rule: 'Sample Cream: $69 · 25% off = $51.75 ($52)' }] },
+      { id: '2', name: 'Demo Bundle | Sample Sale | Meta | Hero', discipline: 'design', status: 'Completed', pct: 25, products: ['Demo Bundle'], issues: [] },
+      { id: '3', name: 'Demo Bundle | Sample Sale | Meta | Video', discipline: 'video', status: 'Pending', skipped: 'No Frame.io link yet' },
+    ] } };
   if (p === '/people') return { people: [{ id: '1', name: 'Sample Requester' }, { id: '2', name: 'Demo Person' }, { id: '3', name: 'Test Editor' }, { id: '4', name: 'Fake Designer' }] };
   if (p === '/autopilot/backfill') return { queued: 10, waiting: 10 };
   if (p === '/autopilot') return {

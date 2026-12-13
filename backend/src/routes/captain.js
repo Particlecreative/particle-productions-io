@@ -522,6 +522,40 @@ router.get('/people', async (req, res) => {
   } catch (err) { errorJson(res, err); }
 });
 
+// The price sheet the Captain checks prices against (HQ → Settings → Price list) — 13 Dec 2026
+router.get('/price-list', async (req, res) => {
+  try {
+    const cfg = await getConfig();
+    const r = await require('../lib/captain/prices').loadPriceList(cfg, { fresh: req.query.fresh === '1' });
+    res.json({ url: cfg.price_list?.url || null, enabled: cfg.price_list?.enabled !== false, ping: cfg.price_list?.ping || [], products: r.list, from: r.from, fetched_at: r.fetched_at || null, error: r.error || r.note || null });
+  } catch (err) { errorJson(res, err); }
+});
+
+// A price sweep over every ticket of a campaign (any status) — dry = a report only; else notes + Monday pings.
+// Runs in the background (a big campaign takes a few minutes); poll GET /price-sweep/:id.
+const sweeps = new Map();
+router.post('/price-sweep', requireAdmin, async (req, res) => {
+  try {
+    const match = String(req.body?.match || '').trim().slice(0, 80);
+    const dry = req.body?.dry !== false;
+    if (match.length < 3) return res.status(400).json({ error: 'Type at least 3 letters of the campaign (e.g. New Year 2027)' });
+    if ([...sweeps.values()].some(s => s.state === 'running' && !s.dry && !dry)) return res.status(409).json({ error: 'A sweep that posts is already running' });
+    const id = crypto.randomUUID();
+    const job = { id, match, dry, state: 'running', done: 0, total: null, started_at: new Date().toISOString(), by: actorOf(req) };
+    sweeps.set(id, job);
+    for (const [k, v] of sweeps) if (Date.now() - Date.parse(v.started_at) > 6 * 3600000) sweeps.delete(k);
+    require('../lib/captain/priceSweep').sweep({ match, dry, actor: actorOf(req), onProgress: (n, t) => { job.done = n; job.total = t; } })
+      .then(r => { job.state = 'done'; job.result = r; })
+      .catch(e => { job.state = 'error'; job.error = e.message; });
+    res.status(202).json({ id });
+  } catch (err) { errorJson(res, err); }
+});
+router.get('/price-sweep/:id', requireAdmin, (req, res) => {
+  const job = sweeps.get(String(req.params.id));
+  if (!job) return res.status(404).json({ error: 'That sweep isn’t here any more (the server restarted?) — run it again' });
+  res.json(job);
+});
+
 router.get('/settings', async (req, res) => {
   try { res.json({ settings: await getConfig(), boards: BOARDS }); } catch (err) { errorJson(res, err); }
 });

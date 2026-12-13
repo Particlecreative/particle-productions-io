@@ -28,6 +28,8 @@ const { brandOf, laneOf } = require('./brand');
 const { matchVideo } = require('./briefMatch');
 const EP = require('./endPunct');   // end punctuation — the house rule, judged by code (17 Nov 2026)
 const { briefRawOf, BRIEF_SPIRIT } = require('./briefed');
+const prices = require('./prices');   // prices vs the price sheet — code, no AI cost (13 Dec 2026)
+const { pingPrices, priceComment } = require('./priceNotes');
 
 const PREFIX = monday.PREFIX;
 const PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'qc-video.txt'), 'utf8');
@@ -76,7 +78,7 @@ function buildPrompt({ brain, item, master, brand = null }) {
 // A correction shows only the words that change (changed.js); { full: true } gives the whole lines, as comments read
 // before 23 Nov 2026 — used to recognise those earlier comments on a re-run, so nothing is posted twice.
 // comparisons ("differs from the brief / the master") keep both whole lines: they're not a word to fix
-const WHOLE_LINES = new Set(['script_mismatch', 'vo_script_mismatch', 'size_mismatch', 'brief_mismatch', 'brief_missing', 'vo_order', 'vo_unclear', 'vo_pronunciation']);
+const WHOLE_LINES = new Set(['price', 'script_mismatch', 'vo_script_mismatch', 'size_mismatch', 'brief_mismatch', 'brief_missing', 'vo_order', 'vo_unclear', 'vo_pronunciation']);
 function commentText(issue, { full = false } = {}) {
   const q = (s) => `"${String(s ?? '').trim()}"`;
   if (!full && issue?.note) issue = { ...issue, note: shortNote(issue.note) };
@@ -93,6 +95,7 @@ function commentText(issue, { full = false } = {}) {
   if (issue.type === 'vo_pronunciation') return `${PREFIX} voiceover mispronounces ${q(issue.fix || issue.found)}${issue.note ? ` — should sound like ${issue.note}` : ''} (please check)`;
   if (issue.type === 'label_mismatch') return `${PREFIX} packaging/label shows ${q(issue.found)} — should be ${q(issue.fix)}${issue.note ? ` · ${issue.note}` : ''}`;
   if (issue.type === 'claim') return `${PREFIX} please check the claim ${q(issue.found)}${issue.fix ? ` → ${q(issue.fix)}` : ''}${issue.note ? ` · ${issue.note}` : ''}`;
+  if (issue.type === 'price') return priceComment(issue);
   if (issue.type === 'caption_vs_voiceover') return `${PREFIX} caption ${q(issue.found)} doesn't match the voice — says ${q(issue.fix)}`;
   const head = issue.type?.startsWith('vo_') ? `${PREFIX} voiceover says ${q(issue.found)} → ${q(issue.fix)}` : `${PREFIX} ${q(issue.found)} → ${q(issue.fix)}`;
   return issue.severity === 'check' ? `${head} (please check${issue.note ? `: ${issue.note}` : ''})` : head;
@@ -125,6 +128,7 @@ function normIssues(issues, fps, durationSec = null) {
       duration_frames: Math.max(1, last ? Math.min(Math.round((end - start) * fps), last - frame + 1) : Math.round((end - start) * fps)),
       found: i.found ?? null, fix: i.fix ?? null, type: i.type || 'other',
       severity: i.severity === 'check' ? 'check' : 'must_fix', note: i.note ?? null,
+      ...(i.rule ? { rule: i.rule } : {}),
     };
   });
 }
@@ -203,8 +207,12 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     // End punctuation (17 Nov 2026 rule spec): code judges the closing marks on the transcribed on-screen text; the AI's
     // own "add/remove the period" notes on those lines are dropped
     const punct = EP.forVideo({ onScreen: r.on_screen_text || [], voiceover: r.voiceover || [], brief: briefRawOf(item) });
-    const ai = (r.issues || []).filter(i => !(EP.endOnly(i) && punct.covers(i.found)));
-    const issues = overEndCard(normIssues(require('./briefed').tidy([...ai, ...matched, ...punct.issues], item), fps, info.duration || (await probeDuration(tmp))), r.on_screen_text);
+    // prices vs the price sheet at the ticket's sale % (code; the read marks crossed-out text): one note per wrong price,
+    // added after the "as briefed" tidy — a brief with a wrong price is still wrong
+    const priceList = await prices.loadPriceList(cfg).catch(e => ({ list: [], error: e.message }));
+    const priced = prices.forVideo({ onScreen: r.on_screen_text || [], voiceover: r.voiceover || [], item, list: priceList.list, struckKnown: true });
+    const ai = prices.dropAiPriceNotes((r.issues || []).filter(i => !(EP.endOnly(i) && punct.covers(i.found))), priced.issues);
+    const issues = overEndCard(normIssues([...require('./briefed').tidy([...ai, ...matched, ...punct.issues], item), ...priced.issues], fps, info.duration || (await probeDuration(tmp))), r.on_screen_text);
 
     // notes the team already corrected on this ticket (a reply on his comment, or 👎 in HQ) — kept as "not a typo": they
     // don't count and aren't posted again (Tomer's team, 1 Dec 2026)
@@ -213,7 +221,8 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     for (const i of issues) await insertIssue(checkId, i);
     await updateCheck(checkId, {
       status: issues.length ? 'issues' : 'passed', issue_count: issues.length, cost_usd: r.cost_usd, duration_ms: r.ms, usage: r.usage,
-      raw: { on_screen_text: r.on_screen_text, voiceover: r.voiceover, issues: r.issues, brain_ids: brain.ids, prompt_chars: prompt.length,
+      raw: { on_screen_text: r.on_screen_text, voiceover: r.voiceover, issues: r.issues, brain_ids: brain.ids, prompt_chars: prompt.length, struck_read: true,
+        prices: { pct: priced.pct, pct_from: priced.pct_from, products: priced.products, found: priced.issues.length, list_from: priceList.from, list_at: priceList.fetched_at || null, ...(priceList.error ? { list_error: priceList.error } : {}) },
         ...(ctx.approved ? { brief_match: { approved_check: ctx.approved.check_id, lines: ctx.approved.lines.length, found: matched.length } } : {}) },
       thumb, finished_at: new Date(),
       asset: { file_id: fileId, stack_id: d.stack_id, folder_id: target.folder_id, project_id: info.project_id, name: info.name, fps, duration: info.duration, view_url: info.view_url, size: d.size, variant: d.variant, master: master ? master.label : null, brand: brand?.name || null },
@@ -248,7 +257,8 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
       await updateCheck(checkId, { posted_at: new Date() });
       await logEvent({ kind: 'post', discipline: 'video', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `Posted ${posted} Frame.io comment(s) on ${d.label} round ${round.round}${skipped ? ` (${skipped} already there — not posted again)` : ''}${repeated ? ` (${repeated} “please check” from an earlier round not repeated)` : ''}${dropped ? ` (${dropped} the team already corrected — not said again)` : ''}`, actor });
     }
-    return { label: d.label, round: round.round, status: issues.length ? 'issues' : 'passed', issue_count: issues.length, must_fix: issues.filter(i => i.severity === 'must_fix').length, check_id: checkId, on_screen_text: r.on_screen_text, size: d.size, variant: d.variant };
+    return { label: d.label, round: round.round, status: issues.length ? 'issues' : 'passed', issue_count: issues.length, must_fix: issues.filter(i => i.severity === 'must_fix').length, check_id: checkId, on_screen_text: r.on_screen_text, size: d.size, variant: d.variant,
+      price_issues: issues.filter(i => i.type === 'price' && i.feedback !== 'not_a_typo').map(i => ({ found: i.found, fix: i.fix, note: i.note, rule: i.rule || null, severity: i.severity, where: `${d.label} at ${Math.floor(i.start_s / 60)}:${String(Math.floor(i.start_s % 60)).padStart(2, '0')}` })) };
   } catch (e) {
     await updateCheck(checkId, { status: 'error', error: String(e.message).slice(0, 1000), finished_at: new Date() });
     await logEvent({ kind: 'error', discipline: 'video', board_id: base.board_id, item_id: base.item_id, check_id: checkId, message: `${d.label} round ${round.round}: ${e.message}`, actor });
@@ -351,6 +361,13 @@ async function runVideoJob(payload) {
     }
   }
 
+  // a wrong price → one Monday update tagging the editor (+ the sale's owner), even from the autopilot (quiet) — 13 Dec 2026
+  const priceIssues = results.flatMap(r => r.price_issues || []);
+  if (item && !fromLink && posting.monday && priceIssues.length) {
+    await pingPrices({ item, discipline: 'video', checkId: results.find(r => r.price_issues?.length)?.check_id || null, cfg, actor, where: 'Frame.io', issues: priceIssues })
+      .catch(e => logEvent({ kind: 'error', discipline: 'video', board_id: item.board_id, item_id: item.id, message: `Price ping failed: ${e.message}`, actor }));
+  }
+
   // One Monday summary per Monday trigger (a pasted link only borrows the task's brief)
   const done = results.filter(r => ['passed', 'issues', 'error'].includes(r.status));
   if (item && !fromLink && done.length && !payload.quiet) {   // quiet = the autopilot: no Monday updates
@@ -368,7 +385,7 @@ async function runVideoJob(payload) {
       await logEvent({ kind: 'post', discipline: 'video', board_id: item.board_id, item_id: item.id, message: `Monday summary not posted (posting: ${posting.mode})`, data: { body, would_post: true }, actor });
     }
   }
-  return { results: results.map(({ on_screen_text, ...r }) => r), posting };
+  return { results: results.map(({ on_screen_text, price_issues, ...r }) => r), posting };
 }
 
 module.exports = { runVideoJob, findItemForLink, postingFor, commentText, normIssues, overEndCard, buildPrompt, briefBlock, grabThumb };

@@ -71,6 +71,9 @@ const DEFAULTS = {
   // notes_only_for (Tomer, 1 Dec 2026: "notes only for Aviad, Anton and Tom's requests — the rest should be autopilot"):
   // on tickets these people requested he only leaves notes; notes_only = notes only on every ticket.
   autopilot: { mode: 'off', notes_only: false, notes_only_for: NOTES_ONLY_FOR, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [] },
+  // prices vs the price sheet (13 Dec 2026): url = a link-shared Google Sheet (kept in the DB, never in the repo — the repo
+  // is public); ping = who's tagged on Monday besides the designer / editor when a price is wrong (Aviad owns the sales)
+  price_list: { url: null, enabled: true, ping: [{ id: '40905843', name: 'Aviad Eilam' }] },
   worker: { concurrency: 1 },
   // Brain bootstrap: what the history import reads (read-only)
   // Brands the studio makes ads for. The Captain uses only the matching brand's Brain items (+ general house style).
@@ -108,7 +111,7 @@ async function getConfig(brandId = 'particle') {
   return merge(DEFAULTS, typeof saved === 'string' ? JSON.parse(saved) : saved);
 }
 
-const EDITABLE = ['triggers', 'done_statuses', 'scope', 'auto_versions', 'engines', 'second_opinion', 'max_reference_images', 'insights', 'posting', 'worker', 'import', 'brief', 'autopilot'];
+const EDITABLE = ['triggers', 'done_statuses', 'scope', 'auto_versions', 'engines', 'second_opinion', 'max_reference_images', 'insights', 'posting', 'worker', 'import', 'brief', 'autopilot', 'price_list'];
 async function saveConfig(patch, brandId = 'particle') {
   const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => EDITABLE.includes(k)));
   const { rows } = await db.query('SELECT captain_config FROM settings WHERE brand_id = $1', [brandId]);
@@ -122,6 +125,17 @@ async function saveConfig(patch, brandId = 'particle') {
     next.autopilot.notes_only_for = (Array.isArray(next.autopilot.notes_only_for) ? next.autopilot.notes_only_for : [])
       .filter(p => p && /^\d{1,15}$/.test(String(p.id)) && !seen.has(String(p.id)) && seen.add(String(p.id)))
       .slice(0, 40).map(p => ({ id: String(p.id), name: String(p.name || '').slice(0, 80) }));
+  }
+  if (next.price_list) {
+    const pl = next.price_list;
+    if (pl.url != null && pl.url !== '' && !/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(String(pl.url))) throw Object.assign(new Error('The price list has to be a Google Sheets link'), { status: 400 });
+    if (pl.url === '') pl.url = null;
+    if ('enabled' in pl) pl.enabled = pl.enabled !== false;
+    if ('ping' in pl) {
+      const seen = new Set();
+      pl.ping = (Array.isArray(pl.ping) ? pl.ping : []).filter(p => p && /^\d{1,15}$/.test(String(p.id)) && !seen.has(String(p.id)) && seen.add(String(p.id)))
+        .slice(0, 10).map(p => ({ id: String(p.id), name: String(p.name || '').slice(0, 80) }));
+    }
   }
   if (next.autopilot && !['Approved', 'For Approval'].includes(next.autopilot.first_clean_to)) throw Object.assign(new Error('A clean first review goes to Approved or For Approval'), { status: 400 });
   await db.query('UPDATE settings SET captain_config = $1 WHERE brand_id = $2', [JSON.stringify(next), brandId]);
