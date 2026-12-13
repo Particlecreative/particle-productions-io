@@ -9,6 +9,9 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '13 Dec 2026', items: [
+    '🔎 Find a brief fast: Medium → Briefs now filters by product, type (Something new, New hooks for a winner…), who made it, lane, Captain’s check (on Waiting for you) and when it was made — today, last 7 days, this month or dates you pick — and sorts newest, oldest, readiest or by product. Each list shows how many fit; what’s on shows as chips you can remove one by one, or Clear all.',
+  ] },
   { date: '2 Dec 2026', items: [
     '🎯 Your brands first: if you run some of the studio’s brands (say Clearstep, Levitas, Blurr and Biomella), your pages open on them — Creative Studio (Overview, Workload, By product, My requests) and the Campaign Tracker. The switch at the top of each page shows All brands and back.',
     '💬 Comment on your requests: open a ticket you asked for (Creative Studio → My requests) to see its status, updates, links and files — and now write an update, reply or like, right in CP. It posts on Monday as you.',
@@ -71,6 +74,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '13 Dec 2026', items: [
+    '🔎 Find a brief fast: Medium → Briefs now filters by product, type (Something new, New hooks for a winner…), who made it, lane, Captain’s check (on Waiting for you) and when it was made — today, last 7 days, this month or dates you pick — and sorts newest, oldest, readiest or by product. Each list shows how many fit; what’s on shows as chips you can remove one by one, or Clear all.',
     '💲 Captain Caption checks prices: every price in a video or design is compared with Particle’s price sheet at the sale’s % (from the brief — e.g. 25% off, code NEWYEAR25). The crossed-out price must be the full price (or a bundle’s compare-at price); the sale price is the full price minus the %, in cents ($51.75) or whole dollars ($52) — both are fine. A wrong price gets a note on the file and a Monday update tagging you and Aviad. If his note is wrong, reply to it and say why, like any of his notes.',
   ] },
   { date: '2 Dec 2026', items: [
@@ -419,6 +423,7 @@ const GROWTH_CATEGORY = {
           'Approve → it becomes a Monday ticket with the brief as its update, in the right campaign.',
           'The brief says “Brief by Medium for you · approved by you”. With your Monday connected, Monday shows you as its creator.',
           'Briefs tab: your briefs only. Medium never writes briefs for you on its own.',
+          'Looking for one? Filter the Briefs tab by product, type, lane or when it was made, or search its hook — the chips under the filters show what’s on.',
         ]},
         { type: 'tips', items: [
           'Market Watch and Behind the scenes are there to read — what Medium believes, its tests and its sources.',

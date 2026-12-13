@@ -434,7 +434,7 @@ router.get('/briefs', async (req, res) => {
       `SELECT id, status, source, author, lane, product, format, move, kind, ticket_name, fields->>'hook' AS hook, fields->>'why' AS why,
               (score->>'total')::int AS score, score->>'band' AS band, preflight->>'verdict' AS preflight, (preflight->>'must_fix')::int AS must_fix, preflight->'issues' AS pf_issues,
               style->'passed' AS style_passed, error, cost_usd, reviewer, review_reason, created_at, updated_at, progress, request->>'note' AS note, request->>'headline' AS req_headline
-         FROM medium_briefs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT 200`, params);
+         FROM medium_briefs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT 1000`, params);   // was 200: older briefs never reached the Briefs filters (13 Dec 2026)
     res.json({ briefs: rows.map(({ pf_issues, ...r }) => { const pf = cleanPreflight({ verdict: r.preflight, must_fix: r.must_fix, issues: pf_issues }); return pf && Array.isArray(pf_issues) ? { ...r, preflight: pf.verdict, must_fix: pf.must_fix } : r; }) });
   } catch (err) { errorJson(res, err); }
 });

@@ -90,3 +90,16 @@ html:not(.dark) .md .md-action .md-action-foot { color: #2b35e0; }
   .md .md-tabs { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
   .md .md-tabs button { padding: 10px 10px 11px; font-size: 13.5px; gap: 6px; }
 }
+
+/* Briefs: the filter bar (13 Dec 2026) — search, dropdowns that light up when set, the active filters as chips */
+.md .md-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.md .md-filter-search { flex: 1 1 220px; min-width: 200px; max-width: 320px; }
+.md .md-filter { width: auto; max-width: 220px; padding-right: 30px; cursor: pointer; }
+.md .md-filter.on { border-color: var(--trk-electric); color: var(--trk-text); font-weight: 600; background: color-mix(in srgb, var(--trk-electric) 10%, transparent); }
+.md .md-filter-sort { margin-left: auto; }
+.md .md-filter-dates { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.md .md-filter-dates input { width: 150px; color-scheme: light dark; }
+.md .md-active { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.md .md-active-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--trk-text); background: color-mix(in srgb, var(--trk-electric) 12%, transparent); transition: background 0.15s; }
+.md .md-active-chip:hover { background: color-mix(in srgb, var(--trk-electric) 22%, transparent); }
+.md .md-active-clear { padding: 4px 6px; font-size: 12px; font-weight: 600; color: var(--trk-electric); }
