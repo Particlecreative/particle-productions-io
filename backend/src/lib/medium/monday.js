@@ -16,6 +16,7 @@ const { BOARDS } = require('./config');
 const { composeBrief } = require('./style');
 const { productValues } = require('../studio/product');
 const C = require('./campaign');
+const SF = require('./storyFilm');
 
 const VIDEO_TYPE = [[/higgsfield|drama/i, 'AI Project'], [/creator edit|footage|iteration|cut/i, 'Iterations/Cuts/Edits'], [/ai creator/i, 'AI Creator'], [/cgi|motion/i, 'Motion Design'], [/ugc|creator/i, 'UGC/Creator'], [/script/i, 'Script (<1 min)']];
 const LANE_NAME = { SFY: 'Science For You', GT: 'GT', WAC: 'WAC' };
@@ -138,8 +139,8 @@ function briefHtml(b, approver, refs = [], { asUser = false, author = null, fold
   const script = String(f.script || '').trim().split('\n').map(line => {
     const t = line.trim();
     if (!t) return '';
-    if (/^(?:\d{1,3}\s*[–-]\s*\d{1,3}\s*s\b|HOOK\s*\d|V\d\b)/i.test(t)) return `<p><strong>${esc(t)}</strong></p>`;
-    const m = t.match(/^(SCRIPT|VISUALS?|VO|SUPERS?|ON[- ]SCREEN|SFX|MUSIC|CTA)\s*:\s*(.*)$/i);
+    if (/^(?:\d{1,3}\s*[–-]\s*\d{1,3}\s*s\b|HOOK\s*\d|V\d\b|BEAT\s*\d)/i.test(t)) return `<p><strong>${esc(t)}</strong></p>`;
+    const m = t.match(/^(SCRIPT|VISUALS?|VO|SUPERS?|ON[- ]SCREEN|SFX|MUSIC|CTA|LINES|DIALOGUE|END CARD(?: TEXT)?)\s*:\s*(.*)$/i);
     return m ? `<p><strong>${esc(m[1].toUpperCase())}:</strong> ${esc(m[2])}</p>` : `<p>${esc(t)}</p>`;
   }).join('');
   // the reference it's written from — where the file is, and a link to the original
@@ -155,6 +156,39 @@ function briefHtml(b, approver, refs = [], { asUser = false, author = null, fold
   };
   const shown = (refs || []).filter(r => r && r.label);
   const customer = (b.evidence?.items || []).filter(e => /survey|outersignal/i.test(String(e?.source || ''))).slice(0, 6);
+  // a Higgsfield story film reads in story order (Tomer, 13 Dec 2026: "super unclear and tangled"): the idea, the beats,
+  // who and where, then how to make it — the Ads Studio steps last, not before the story
+  const film = video && SF.isStoryFilm(b) ? SF.storyFilm(f) : null;
+  if (film) {
+    const li = (xs) => xs.map(x => `<li>${x}</li>`).join('');
+    const beat = (bt) => [
+      `<p><strong>Beat ${bt.n}${bt.time ? ` · ${esc(bt.time)}` : ''}${bt.title ? ` · ${esc(bt.title)}` : ''}</strong></p>`,
+      bt.shots.length ? `<p><em>What we see</em></p><ol>${li(bt.shots.map(s => `${s.hero ? '⭐ <strong>Hero shot:</strong> ' : ''}${esc(s.text)}`))}</ol>` : '',
+      bt.lines.length ? `<p><em>What they say</em></p><ul>${li(bt.lines.map(l => `<strong>${esc(l.who)}:</strong> “${esc(l.text)}”`))}</ul>` : '',
+      bt.notes.length ? `<p>${bt.notes.map(esc).join('<br>')}</p>` : '',
+    ].join('');
+    const people = film.cast.map(c => (c.who ? `<strong>${esc(c.who)}</strong> — ${esc(c.text)}` : esc(c.text)));
+    const making = [['Look', film.look], ['Music', film.music], ['Captions', film.captions], ...film.extra.map(x => [x.label, x.text])].filter(([, v]) => v);
+    return [
+      `<p>${header}</p>`,
+      shown.length ? section(shown.length > 1 ? 'References' : 'Reference', `<ul>${shown.map(refLine).join('')}</ul>`) : '',
+      customer.length ? section('From our customer data', `<ul>${customer.map(e => `<li>${esc(e.claim)} <em>(${esc(e.source)})</em></li>`).join('')}</ul>`) : '',
+      section('🎬 The idea', [film.opening ? `<p>${esc(film.opening)}</p>` : '', film.logline ? `<p><strong>In one line:</strong> ${esc(film.logline)}</p>` : ''].join('')),
+      section(`The story, beat by beat (${film.beats.length})`, film.beats.map(beat).join('')),
+      film.end_card_text || film.end_card ? section('End card', `<p>${esc(film.end_card_text || film.end_card)}</p>${film.end_card_text && film.end_card ? `<p><em>${esc(film.end_card)}</em></p>` : ''}`) : '',
+      film.product_moment ? section('The product moment', `<p>${esc(film.product_moment)}</p>`) : '',
+      people.length || film.location ? section('Who and where', `${people.length ? `<ul>${li(people)}</ul>` : ''}${film.location ? `<p><strong>Location:</strong> ${esc(film.location)}</p>` : ''}`) : '',
+      making.length ? section('Look and sound', making.map(([k, v]) => `<p><strong>${esc(k)}:</strong> ${esc(v)}</p>`).join('')) : '',
+      film.hooks.length > 1 ? section('Other openings to test (first 3 seconds)', `<ol>${li(film.hooks.map(esc))}</ol>`) : '',
+      film.weakest ? section('Watch out for', `<p>${esc(film.weakest)}</p>`) : '',
+      donts.length ? section('Don’ts', `<ul>${donts.map(d => `<li>${esc(d)}</li>`).join('')}</ul>`) : '',
+      film.steps.length ? section('How to make it in Higgsfield Ads Studio', `<ol>${li(film.steps.map(esc))}</ol>`) : '',
+      f.test ? section('What we’re testing', `<p>${esc(String(f.test).replace(/^test:\s*/i, ''))}</p>`) : '',
+      f.why ? `<p><em>Why: ${esc(String(f.why).replace(/^why:\s*/i, ''))}</em></p>` : '',
+      ...require('../studio/ticketFolders').folderLines(folders).map(l => `<p>${l}</p>`),
+      `<p><em>${briefSignature({ approver, author: author || b.author, asUser })}</em></p>`,
+    ].filter(Boolean).join('');
+  }
   return [
     `<p>${header}</p>`,
     shown.length ? section(shown.length > 1 ? 'References' : 'Reference', `<ul>${shown.map(refLine).join('')}</ul>`) : '',

@@ -93,6 +93,8 @@ export default function BriefDrawer({ id, onClose, notify, onChanged, isAdmin, m
   const VERSION_LABEL = { medium: b?.source === 'freeform' ? 'Medium’s version' : 'Current', first: 'First draft', mine: 'Your idea, as you wrote it', improved: `Improved${b?.versions?.improved?.round > 1 ? ` (round ${b.versions.improved.round})` : ''}` };
   const view = b?.versions && tab !== 'medium' && b.versions[tab] ? { ...b, ...b.versions[tab], score: b.versions[tab].score, preflight: b.versions[tab].preflight } : b;
   const f = view?.fields || {};
+  // a story film reads in story order — the idea, the beats, who and where, then how to make it (13 Dec 2026)
+  const film = b?.film ? (tab !== 'medium' && b.versions?.[tab] ? b.films?.[tab] : b.film) : null;
   const locked = b && (Number(b.preflight?.must_fix) > 0 || ['blocked', 'below_bar'].includes(b.score?.band) || !b.preflight || b.preflight?.verdict === 'error');
   const r = b ? readiness(view) : null;
   const canImprove = b && tab === 'medium' && b.status === 'PENDING_REVIEW' && !improving && (b.score?.fixes || []).length > 0 && (b.versions?.improved ? b.versions.improved.round < 3 && b.versions.improved.gain >= 3 : true);
@@ -196,8 +198,10 @@ export default function BriefDrawer({ id, onClose, notify, onChanged, isAdmin, m
                   </div>
                 ) : (
                   <div className="mt-4 grid gap-5">
-                    {String(f.brief || '').trim() && <Field label="Brief" value={[String(f.brief || ''), (f.donts || []).filter(Boolean).length && `Don’ts:\n${f.donts.filter(Boolean).map(d => `– ${d}`).join('\n')}`].filter(Boolean).join('\n\n')} pre />}
-                    {f.script && <Field label="Script" value={f.script} pre />}
+                    {film ? <StoryFilm film={film} donts={(f.donts || []).filter(Boolean)} /> : <>
+                      {String(f.brief || '').trim() && <Field label="Brief" value={[String(f.brief || ''), (f.donts || []).filter(Boolean).length && `Don’ts:\n${f.donts.filter(Boolean).map(d => `– ${d}`).join('\n')}`].filter(Boolean).join('\n\n')} pre />}
+                      {f.script && <Field label="Script" value={f.script} pre />}
+                    </>}
                     {f.copy && <Field label="Copy — V1 / V2 / V3" value={f.copy} pre />}
                     <div className="flex flex-wrap gap-2 text-[12px]">
                       {(f.sizes || []).length > 0 && <Chip>{f.sizes.map(x => x.replace('x', '×')).join(' · ')}</Chip>}
@@ -242,7 +246,7 @@ export default function BriefDrawer({ id, onClose, notify, onChanged, isAdmin, m
                 {view.score && (
                   <details className="md-more">
                     <summary>📊 Score breakdown <span className="md-more-hint">{view.score.total ?? 'blocked'} · {(BAND[view.score.band] || [''])[0]}</span></summary>
-                    <div className="pb-4"><ScorePanel s={view.score} /></div>
+                    <div className="pb-4"><ScorePanel s={view.score} rank={tab === 'medium' ? b.score_rank : null} /></div>
                   </details>
                 )}
                 {view.preflight && (
@@ -327,10 +331,95 @@ function TransferPanel({ t }) {
   );
 }
 
-function ScorePanel({ s }) {
+/** A Higgsfield story film, in story order: the idea, the beats (what we see, what they say), the end card, who and where,
+ *  the product moment, look and sound, other openings, the weak spot — and the Ads Studio steps folded at the end. */
+function StoryFilm({ film, donts }) {
+  const making = [['Look', film.look], ['Music', film.music], ['Captions', film.captions], ...(film.extra || []).map(x => [x.label, x.text])].filter(([, v]) => v);
+  return (
+    <div className="grid gap-5">
+      {(film.opening || film.logline) && (
+        <div>
+          <div className="md-doc-label">🎬 The idea</div>
+          {film.opening && <p className="text-[15px] leading-relaxed">{film.opening}</p>}
+          {film.logline && <p className="mt-2 text-[15px] leading-relaxed"><b>In one line:</b> {film.logline}</p>}
+        </div>
+      )}
+      <div>
+        <div className="md-doc-label">The story, beat by beat</div>
+        <ol className="grid gap-3">
+          {film.beats.map(bt => (
+            <li key={bt.n} className="rounded-2xl p-4" style={{ background: 'var(--trk-glass-hi)' }}>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-[12px] font-bold trk-dim">BEAT {bt.n}</span>
+                {bt.time && <Chip>{bt.time}</Chip>}
+                {bt.title && <span className="text-[15.5px] font-semibold">{bt.title}</span>}
+              </div>
+              {bt.shots.length > 0 && (
+                <div className="mt-2">
+                  <div className="text-[11.5px] uppercase tracking-wide trk-dim">What we see</div>
+                  <ol className="mt-1 space-y-1 text-[14px] leading-relaxed list-decimal pl-5">
+                    {bt.shots.map((sh, i) => <li key={i}>{sh.hero && <Chip tone="amber">⭐ Hero shot</Chip>} {sh.text}</li>)}
+                  </ol>
+                </div>
+              )}
+              {bt.lines.length > 0 && (
+                <div className="mt-2">
+                  <div className="text-[11.5px] uppercase tracking-wide trk-dim">What they say</div>
+                  <div className="mt-1 space-y-1 text-[14px] leading-relaxed">
+                    {bt.lines.map((l, i) => <div key={i}><b>{l.who}:</b> “{l.text}”</div>)}
+                  </div>
+                </div>
+              )}
+              {bt.notes.length > 0 && <div className="mt-2 text-[13px] trk-muted">{bt.notes.join(' · ')}</div>}
+            </li>
+          ))}
+        </ol>
+      </div>
+      {(film.end_card_text || film.end_card) && <Field label="End card" value={[film.end_card_text, film.end_card_text && film.end_card ? `(${film.end_card})` : film.end_card].filter(Boolean).join(' ')} />}
+      {film.product_moment && <Field label="The product moment" value={film.product_moment} />}
+      {(film.cast.length > 0 || film.location) && (
+        <div>
+          <div className="md-doc-label">Who and where</div>
+          <div className="grid sm:grid-cols-2 gap-2 text-[13.5px] leading-relaxed">
+            {film.cast.map((c, i) => <div key={i} className="rounded-xl p-3" style={{ background: 'var(--trk-glass)' }}>{c.who && <b>{c.who}</b>}{c.who ? ' — ' : ''}{c.text}</div>)}
+            {film.location && <div className="rounded-xl p-3 sm:col-span-2" style={{ background: 'var(--trk-glass)' }}><b>Location</b> — {film.location}</div>}
+          </div>
+        </div>
+      )}
+      {making.length > 0 && <div className="grid gap-1 text-[13.5px] leading-relaxed">{making.map(([k, v]) => <div key={k}><b>{k}:</b> <span className="trk-muted">{v}</span></div>)}</div>}
+      {film.hooks.length > 1 && (
+        <div>
+          <div className="md-doc-label">Other openings to test (first 3 seconds)</div>
+          <ol className="list-decimal pl-5 space-y-1 text-[14px]">{film.hooks.map((h, i) => <li key={i}>{h}</li>)}</ol>
+        </div>
+      )}
+      {film.weakest && <div className="rounded-2xl p-3 text-[13.5px]" style={{ background: 'rgba(255, 181, 71, 0.10)', boxShadow: 'inset 0 0 0 1px rgba(255, 181, 71, 0.35)' }}><b>Watch out for:</b> {film.weakest}</div>}
+      {donts.length > 0 && <Field label="Don’ts" value={donts.map(d => `– ${d}`).join('\n')} pre />}
+      {film.steps.length > 0 && (
+        <details className="md-more">
+          <summary>🛠️ How to make it in Higgsfield Ads Studio <span className="md-more-hint">{film.steps.length} steps</span></summary>
+          <ol className="pb-4 list-decimal pl-5 space-y-1 text-[13.5px] leading-relaxed">{film.steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ScorePanel({ s, rank }) {
+  // where the points went: each check's weight × how far it is from 100, biggest first (13 Dec 2026: "why my briefs are 67")
+  const lost = Object.entries(SUB_LABEL).map(([k, l]) => { const v = s.subs?.[k]; return typeof v?.score === 'number' ? { k, l, pts: (SUB_WEIGHT[k] || 0) * (100 - Math.max(0, Math.min(100, v.score))) / 100 } : null; })
+    .filter(Boolean).filter(x => x.pts >= 0.5).sort((a, b) => b.pts - a.pts);
+  const weight = Object.keys(SUB_LABEL).reduce((n, k) => n + (typeof s.subs?.[k]?.score === 'number' ? SUB_WEIGHT[k] || 0 : 0), 0);
   return (
     <div>
       <p className="text-[12.5px] trk-dim">Eight checks, weighted. Not calibrated yet — the weights get fitted to real results as briefs ship.</p>
+      {rank?.n > 5 && s.total != null && <p className="mt-1 text-[13px]">Better than <b>{Math.round(100 * rank.below / rank.n)}%</b> of the {rank.n} briefs scored in the last 30 days <span className="trk-dim">(the best was {rank.top}). The scorer rarely goes past the high 70s, so the number reads best next to the others.</span></p>}
+      {lost.length > 0 && weight > 0 && (
+        <div className="mt-2 text-[13px]">
+          <div className="font-semibold">Where the points went</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">{lost.map(x => <Chip key={x.k} tone={x.pts * 100 / weight >= 5 ? 'amber' : 'gray'}>{x.l} −{(x.pts * 100 / weight).toFixed(1)}</Chip>)}</div>
+        </div>
+      )}
       {(s.guardrails?.violations || []).length > 0 && (
         <ul className="mt-2 text-[13px] space-y-0.5">
           {s.guardrails.violations.map((v, i) => { const o = typeof v === 'string' ? { text: v, severity: 'block' } : v; return (

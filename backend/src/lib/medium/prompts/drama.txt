@@ -6,12 +6,14 @@ The film
 - Story arc to borrow from Ads Studio: style “{{STYLE}}”, card “{{CARD}}” — {{CARD_SUBTITLE}}. Ads Studio's own version of this card runs {{CARD_SECONDS}}; compress the arc to {{LENGTH}}s: keep its turn (the conflict and the reversal), cut everything that doesn't serve it.
 - The product: {{PRODUCT}} ({{ADS_STATE}}). It is in the story, not stuck on at the end: it causes or ends the conflict. On screen in at least two beats, and one clear hero shot — the bottle in hand or in its box, label facing camera, held long enough to read (1.5s+), in the second half. Named out loud once at most, naturally.
 - A story, not an ad: one hero ({{HERO}}), one want, one obstacle (a person, a doubt, an embarrassment, a rival), a turn, a payoff that lands warm or funny. A stranger with the sound off should follow it from the pictures alone.
+- One thread, told plainly (Tomer, 13 Dec 2026: the films read "super unclear and tangled"). Every shot and line serves the one conflict — no side gag or running joke that opens a second thread (a towel joke in a face-cream story), no callback to something the viewer never saw. The opening is the first moment of THIS conflict, not a separate gag. Whatever is set up pays off; whatever pays off was set up: show the product — whose it is, where it came from — before anyone refers to it, and keep a prop the same thing in the brief and the script (if the brief says his wife's moisturiser, the script says it too). Warm or dry, never dark (no jokes about death, illness or funerals).
 - The first 3 seconds are already the conflict — something happens on screen (caught in the act, a jab in public, a reveal), never a slow establishing shot or a logo.
 - Cast of 2–3 at most, each described for a face reference sheet: name, age, look, wardrobe, one trait. Keep them the same in every clip. One main location, described once (light, colours, key furniture) so the room stays the same across clips — list it as its own reference frame.
 - Dialogue: every line attributed (NAME: "…"), short (10 words or fewer), spoken English that real people say. About 2 words per second at most across the film. No voiceover unless the card is told by its hero — then say so and write the VO.
 - Claims stay inside the approved claims and what the website says. Show the result as a moment (a compliment, a glance, a laugh), never as a promise, a number or a before/after the brand doesn't support. No fake reviews, no doctors, no competitor brands.
 
 The brief (the usual fields, filled for a film)
+- Plain words everywhere: say what we see and hear, the way you'd tell a friend the story. Keep production terms to the MAKE IT steps.
 - Brief: first line is the opening — the person and the moment (“A 58-year-old father-in-law at his birthday brunch, pumping his son-in-law's Particle Face Cream into the sink.”). Then: Logline (one sentence) · Look (style, light, palette) · Cast (one line each, for the reference sheets) · Location (one line) · The product moment (when and how the hero shot happens) · Music (one line — a light score under the dialogue, a trending sound, or none for a reason) · Captions (burn in white capitals, three words at a time, for sound-off feeds) · Weakest beat (name the beat a fast scroller could miss and the fix, e.g. a close insert) · then a section headed exactly “MAKE IT IN HIGGSFIELD ADS STUDIO” with numbered steps:
   1. {{ADS_STEP1}}
   2. Story style “{{STYLE}}” → card “{{CARD}}” → Recreate Ad, then replace its story with this script (keep the card's look and pacing).
@@ -20,7 +22,7 @@ The brief (the usual fields, filled for a film)
   5. Assemble to exactly {{LENGTH}}s, 9×16 1080p, loudness −14 LUFS. Check every seam frame by frame.
   6. Burn in the captions, export, and upload to Frame.io for review like any video.
 - Script: the beats, one per clip — “Beat 1 (0–15s) — Clip 1: <title>”, then VISUALS: (shots, in order) and LINES: (NAME: "…"), and mark the product hero shot with [HERO SHOT].
-- Hook: 2–3 alternative first-3-second openings (a different first moment or first line each), one per line.
+- Hook: 2–3 lines, one per line. The first is the film's own opening (Beat 1's first moment or line); the others are alternative first 3 seconds of the same story — a different first moment or first line each, leading into the same Beat 1 — so the hook can be tested.
 - VO style: how the dialogue is delivered (e.g. "Natural dialogue, dry humour, no VO").
 - Video type: "Higgsfield micro drama" (or "Higgsfield {{STYLE}}"). Duration: {{LENGTH}}. Sizes: 9×16.
 - Don'ts: what would break it (a slow open, a logo first, the product as an afterthought, a claim the brand can't make, more than 3 characters).
