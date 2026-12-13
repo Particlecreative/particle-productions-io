@@ -246,15 +246,14 @@ async function submitBrief(b, { approver, approverEmail = null, cfg = {}, user =
   const boardId = BOARDS[format].board_id;
   const group = cfg.monday_groups?.[format] || 'new_group__1';   // "Form Requests" on both boards
   // user = { token, monday_user_id } when the approver connected their own Monday: the ticket and the brief are theirs
-  const as = user?.token ? { token: user.token } : {};
+  let as = user?.token ? { token: user.token } : {};
   const [labels, requesterId] = await Promise.all([boardLabels(boardId), user?.monday_user_id || mondayUserId(approverEmail)]);
   const campaign = C.campaignFor(b, { labels: labels[BOARDS[format].columns.campaign] || [] });
   const { values, skipped, campaignNew } = columnValues(b, { labels, requesterId, campaign: campaign.name });
-  const d = await mondayQuery(
-    `mutation ($b: ID!, $g: String, $n: String!, $v: JSON) { create_item(board_id: $b, group_id: $g, item_name: $n, column_values: $v, create_labels_if_missing: false) { id } }`,
-    { b: boardId, g: group, n: ticketName(b, campaign.name), v: JSON.stringify(values) }, { timeoutMs: 60000, ...as });
-  const itemId = d?.create_item?.id;
-  if (!itemId) throw new Error('Monday did not return the new item');
+  const made = await createItem({ boardId, group, name: ticketName(b, campaign.name), values, token: as.token || null });
+  const itemId = made.id;
+  if (!made.as_user) as = {};   // their Monday refused it — CP's account carries on (the brief still names them)
+  skipped.push(...made.skipped);
   // A campaign the board doesn't have yet: added on this column only (every other column stays strict)
   if (campaignNew) {
     await mondayQuery(`mutation ($i: ID!, $b: ID!, $c: String!, $v: String!) { change_simple_column_value(item_id: $i, board_id: $b, column_id: $c, value: $v, create_labels_if_missing: true) { id } }`,
@@ -276,14 +275,54 @@ async function submitBrief(b, { approver, approverEmail = null, cfg = {}, user =
   const inUpdate = new Set((up?.later || []).map(l => l.f.ref));
   const shown = refs.map(r => ({ ...r, attached: inColumn.has(r) ? 'column' : inUpdate.has(r) ? 'update' : null }));
   const u = await mondayQuery('mutation ($i: ID!, $body: String!) { create_update(item_id: $i, body: $body) { id } }',
-    { i: itemId, body: briefHtml(b, approver, shown, { asUser: !!user?.token, folders }) }, as)
+    { i: itemId, body: briefHtml(b, approver, shown, { asUser: made.as_user, folders }) }, as)
     .catch(e => { skipped.push(`brief update: ${e.message}`); return null; });
   const references = up ? await up.finish(u?.create_update?.id || null) : { attached: [], failed: [] };
   if (references.failed.length) skipped.push(`reference: ${references.failed.join('; ')}`);
-  return { item_id: String(itemId), board_id: boardId, skipped, references, campaign: campaign.name, as_user: !!user?.token,
+  return { item_id: String(itemId), board_id: boardId, skipped, references, campaign: campaign.name, as_user: made.as_user,
     folders: { dropbox: folders?.dropbox?.url || null, frame: folders?.frame?.url || null } };
+}
+
+/**
+ * Create the ticket. "User unauthorized to perform action" (13 Dec 2026: three Higgsfield story films Tomer approved —
+ * refused for CP's own admin account too, so it's a column only some people may edit, like Efi's New tickets on 2 Dec):
+ * their own Monday refused → CP's account; CP's account refused → create it bare and fill the columns one at a time,
+ * leaving out (and naming) only the column Monday refuses. Any other Monday error still fails the send.
+ * → { id, as_user, skipped: [what was left out] }
+ */
+async function createItem({ boardId, group, name, values, token = null }) {
+  const W = require('../studio/write');
+  const create = (vals, tok) => monday.mondayQuery(
+    `mutation ($b: ID!, $g: String, $n: String!, $v: JSON) { create_item(board_id: $b, group_id: $g, item_name: $n, column_values: $v, create_labels_if_missing: false) { id } }`,
+    { b: String(boardId), g: group, n: name, v: JSON.stringify(vals) }, { timeoutMs: 60000, ...(tok ? { token: tok } : {}) }).then(d => d?.create_item?.id || null);
+  if (token) {
+    try { return { id: await create(values, token), as_user: true, skipped: [] }; } catch (e) {
+      if (!W.refused(e)) throw e;
+      console.warn('[medium] their own Monday refused the ticket — CP’s account makes it:', e.message);
+    }
+  }
+  try { return { id: await create(values, null), as_user: false, skipped: [] }; } catch (e) {
+    if (!W.refused(e)) throw e;
+    console.warn('[medium] Monday refused CP’s account too — making the ticket bare and filling it column by column:', e.message);
+  }
+  const id = await create({}, null);
+  if (!id) return { id: null, as_user: false, skipped: [] };
+  const titles = await monday.mondayQuery('query ($b: [ID!]) { boards(ids: $b) { columns { id title } } }', { b: [String(boardId)] })
+    .then(d => Object.fromEntries((d?.boards?.[0]?.columns || []).map(c => [c.id, c.title]))).catch(() => ({}));
+  const skipped = [];
+  for (const [col, val] of Object.entries(values)) {
+    try {
+      await monday.mondayQuery('mutation ($b: ID!, $i: ID!, $v: JSON!) { change_multiple_column_values(board_id: $b, item_id: $i, column_values: $v, create_labels_if_missing: false) { id } }',
+        { b: String(boardId), i: String(id), v: JSON.stringify({ [col]: val }) }, { retries: 0 });
+    } catch (e) {
+      const label = titles[col] || col;
+      console.warn(`[medium] ticket ${id}: Monday refused the ${label} column (${col}): ${e.message}`);
+      skipped.push(`${label} (Monday lets only some people edit it — it’s in the brief)`);
+    }
+  }
+  return { id, as_user: false, skipped };
 }
 
 const forgetLabels = () => labelCache.clear();
 
-module.exports = { briefHtml, briefSignature, submitBrief, columnValues, ticketName, evidenceHtml, boardLabels, attachReferences, forgetLabels };
+module.exports = { createItem, briefHtml, briefSignature, submitBrief, columnValues, ticketName, evidenceHtml, boardLabels, attachReferences, forgetLabels };

@@ -751,3 +751,36 @@ test('brand websites: a store that isn\'t open yet is recognised, and its cookie
   assert.equal(S.cookieHeader(['storefront_digest=abc123; path=/; HttpOnly', '_shopify_s=xyz; Expires=Thu, 01 Jan 2027 00:00:00 GMT', 'junk']), 'storefront_digest=abc123; _shopify_s=xyz');
   assert.equal(S.cookieHeader([]), '');
 });
+
+test('Medium → Monday: a refused column is left out and named — the ticket is still made (13 Dec 2026, Higgsfield story films)', async () => {
+  const monday = require('../src/lib/monday');
+  const { createItem } = require('../src/lib/medium/monday');
+  const real = monday.mondayQuery;
+  const calls = [];
+  const no = () => Object.assign(new Error('User unauthorized to perform action'), { name: 'MondayError' });
+  try {
+    monday.mondayQuery = async (q, vars, opts = {}) => {
+      if (q.includes('create_item')) {
+        const vals = JSON.parse(vars.v);
+        calls.push(['create', opts.token || 'cp', Object.keys(vals).length]);
+        if (Object.keys(vals).length) throw no();   // a restricted column in there: refused for everyone
+        return { create_item: { id: '555' } };
+      }
+      if (q.includes('boards(ids')) return { boards: [{ columns: [{ id: 'label9', title: 'Product (old)' }, { id: 'text_a', title: 'Hook' }] }] };
+      const vals = JSON.parse(vars.v);
+      calls.push(['fill', Object.keys(vals)[0]]);
+      if (vals.label9) throw no();
+      return { change_multiple_column_values: { id: vars.i } };
+    };
+    const r = await createItem({ boardId: '1', group: 'g', name: 'T', values: { label9: { index: 105 }, text_a: 'Hi' }, token: 'their-token' });
+    assert.equal(r.id, '555');
+    assert.equal(r.as_user, false);
+    assert.deepEqual(calls, [['create', 'their-token', 2], ['create', 'cp', 2], ['create', 'cp', 0], ['fill', 'label9'], ['fill', 'text_a']]);
+    assert.equal(r.skipped.length, 1);
+    assert.match(r.skipped[0], /^Product \(old\)/);
+    // a real problem (a bad value) still fails the send
+    monday.mondayQuery = async () => { throw new Error('ColumnValueException: invalid value'); };
+    await assert.rejects(createItem({ boardId: '1', group: 'g', name: 'T', values: { a: 1 } }), /invalid value/);
+  } finally { monday.mondayQuery = real; }
+});
+
