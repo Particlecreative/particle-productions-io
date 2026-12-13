@@ -240,6 +240,25 @@ function toJpeg(buffer) {
   });
 }
 
+/** Puts photos ([{ base64, mimeType }]) into Higgsfield's storage; returns their media ids, in order. */
+async function uploadMedia(session, refs) {
+  const types = refs.map(r => ((r.mimeType || 'image/jpeg').toLowerCase() === 'image/jpg' ? 'image/jpeg' : (r.mimeType || 'image/jpeg').toLowerCase()));
+  const up = await callTool(session, 'media_upload', {
+    files: refs.map((r, i) => ({ filename: `cp-ref-${i + 1}.${REF_TYPES[types[i]] || 'jpg'}`, content_type: types[i] })),
+  });
+  const uploads = up.uploads || [];
+  if (uploads.length !== refs.length) throw new HiggsfieldError("Higgsfield didn't accept the reference photos");
+  await Promise.all(uploads.map(async (u, i) => {
+    const r = await fetch(u.upload_url, {
+      method: 'PUT', headers: { 'Content-Type': u.content_type || types[i] },
+      body: Buffer.from(refs[i].base64, 'base64'), signal: AbortSignal.timeout(60000),
+    });
+    if (!r.ok) throw new HiggsfieldError(`A reference photo didn't upload to Higgsfield (${r.status})`);
+  }));
+  await callTool(session, 'media_confirm', { type: 'image', media_ids: uploads.map(u => u.media_id) });
+  return uploads.map(u => u.media_id);
+}
+
 /**
  * One picture. Default: a 16:9 storyboard frame with Nano Banana Pro at 2k (2 credits). referenceImages: [{ base64, mimeType }]
  * — the first ones matter most. Returns { buffer, mimeType, jobId }.
@@ -252,24 +271,7 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
   const refs = referenceImages.filter(r => r?.base64 && REF_TYPES[(r.mimeType || 'image/jpeg').toLowerCase()]).slice(0, Math.max(0, Math.min(16, opts.maxRefs ?? 14)));
 
   // Reference photos go into Higgsfield's storage first — a generation takes their media ids, not the bytes
-  let medias = [];
-  if (refs.length) {
-    const types = refs.map(r => ((r.mimeType || 'image/jpeg').toLowerCase() === 'image/jpg' ? 'image/jpeg' : (r.mimeType || 'image/jpeg').toLowerCase()));
-    const up = await callTool(session, 'media_upload', {
-      files: refs.map((r, i) => ({ filename: `cp-ref-${i + 1}.${REF_TYPES[types[i]]}`, content_type: types[i] })),
-    });
-    const uploads = up.uploads || [];
-    if (uploads.length !== refs.length) throw new HiggsfieldError("Higgsfield didn't accept the reference photos");
-    await Promise.all(uploads.map(async (u, i) => {
-      const r = await fetch(u.upload_url, {
-        method: 'PUT', headers: { 'Content-Type': u.content_type || types[i] },
-        body: Buffer.from(refs[i].base64, 'base64'), signal: AbortSignal.timeout(60000),
-      });
-      if (!r.ok) throw new HiggsfieldError(`A reference photo didn't upload to Higgsfield (${r.status})`);
-    }));
-    await callTool(session, 'media_confirm', { type: 'image', media_ids: uploads.map(u => u.media_id) });
-    medias = uploads.map(u => ({ value: u.media_id, role: opts.refRole || 'image_references' }));
-  }
+  const medias = refs.length ? (await uploadMedia(session, refs)).map(id => ({ value: id, role: opts.refRole || 'image_references' })) : [];
 
   const submitted = await callTool(session, 'generate_image_batch', {
     context: opts.context || 'Storyboard frame for a commercial script in Particle CP',
@@ -303,14 +305,17 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
 }
 
 /**
- * The background taken out of a finished generation (Swipe's product cut-outs, 13 Dec 2026). jobId: a completed
- * generation's job id. Returns the cut-out as PNG bytes (transparent background).
+ * The background taken out of a picture (Swipe's product cut-outs, 13 Dec 2026). source: a completed generation's job id,
+ * or a photo of our own as { base64, mimeType } (the real product photo from its sheet). Returns PNG bytes (transparent).
  */
-async function removeBackground(jobId, { timeoutMs = 3 * 60 * 1000 } = {}) {
+async function removeBackground(source, { timeoutMs = 3 * 60 * 1000 } = {}) {
   const session = await openSession();
-  const started = await callTool(session, 'remove_background', { params: { media_id: String(jobId), media_type: 'image' } });
-  const id = started.job_id || started.jobs?.[0]?.job_id || started.id;
-  if (!id) throw toolError(String(started.error || started.text || "the cut-out wasn't accepted"));
+  // a finished generation's job id, or a photo of our own ({ base64, mimeType }) that goes up first
+  const mediaId = typeof source === 'string' ? source : (await uploadMedia(session, [source]))[0];
+  const started = await callTool(session, 'remove_background', { params: { media_id: String(mediaId), media_type: 'image' } });
+  // Higgsfield answers { results: [{ id, status: 'pending' }] } (13 Dec 2026); older shapes kept just in case
+  const id = started.results?.[0]?.id || started.job_id || started.jobs?.[0]?.job_id || started.id;
+  if (!id) throw toolError(String(started.results?.[0]?.error || started.error || started.text || "the cut-out wasn't accepted"));
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const w = await callTool(session, 'jobs_wait', { jobs: [{ index: 0, job_id: id }], timeout_seconds: 15 });

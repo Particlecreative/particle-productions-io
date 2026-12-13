@@ -393,22 +393,30 @@ async function decide(runId, conceptId, { action, layout, words, measured, check
 }
 
 // ── the product cut-outs (one per product, made once by an admin) ───────────
-async function cutoutJob({ key, choice = null, by = null }) {
+async function cutoutJob({ key, choice = null, by = null, photo_id = null }) {
   const { rows: [p] } = await db.query('SELECT key, label, sheet_jpeg FROM swipe_products WHERE key = $1', [String(key)]);
   if (!p) throw err(404, 'No such product', { noRetry: true });
-  if (!p.sheet_jpeg) throw err(400, `${p.label} has no product sheet yet (Backpanel → Pictures)`, { noRetry: true });
-  const engines = require('./engines');
-  const pick = await engines.resolveChoice(choice || engines.DEFAULT_CHOICE);
+  // Best: the real product photo (the front view, cropped from its sheet) — its label is the real one, nothing redrawn.
+  // Without one: Higgsfield redraws a packshot from the sheet first (fine print on a label can come out wrong).
+  const { rows: [src] } = photo_id ? await db.query(`SELECT mime, bytes FROM swipe_images WHERE id = $1 AND source = 'cutout_src'`, [Number(photo_id)]) : { rows: [] };
+  if (photo_id && !src) throw err(404, 'That photo is gone — upload it again', { noRetry: true });
+  if (!src && !p.sheet_jpeg) throw err(400, `${p.label} has no product sheet yet (Backpanel → Pictures)`, { noRetry: true });
   const hf = require('../higgsfield');
   await db.query(`UPDATE swipe_products SET cutout_meta = $2 WHERE key = $1`, [p.key, JSON.stringify({ status: 'making', at: new Date().toISOString(), by })]);
   try {
-    const shot = await hf.generateImage(`Studio packshot of exactly this product as shown in the attached product sheet: ONE unit, front view, standing upright, centred, filling about 80% of the picture's height, on a pure white seamless background, soft even light, no shadow, no props, nothing else in the picture. Keep the shape, proportions, cap, colours and label artwork exactly as in the sheet. ${NO_WORDS}`,
-      [{ base64: Buffer.from(p.sheet_jpeg).toString('base64'), mimeType: 'image/jpeg' }],
-      { aspect: '3:4', model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs, context: `Swipe — ${p.label} cut-out` });
-    const png = await hf.removeBackground(shot.jobId);
+    let png;
+    if (src) png = await hf.removeBackground({ base64: Buffer.from(src.bytes).toString('base64'), mimeType: src.mime || 'image/jpeg' });
+    else {
+      const engines = require('./engines');
+      const pick = await engines.resolveChoice(choice || engines.DEFAULT_CHOICE);
+      const shot = await hf.generateImage(`Studio packshot of exactly this product as shown in the attached product sheet: ONE unit, front view, standing upright, centred, filling about 80% of the picture's height, on a pure white seamless background, soft even light, no shadow, no props, nothing else in the picture. Keep the shape, proportions, cap, colours and label artwork exactly as in the sheet. ${NO_WORDS}`,
+        [{ base64: Buffer.from(p.sheet_jpeg).toString('base64'), mimeType: 'image/jpeg' }],
+        { aspect: '3:4', model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs, context: `Swipe — ${p.label} cut-out` });
+      png = await hf.removeBackground(shot.jobId);
+    }
     const size = imageSize(png) || { w: 0, h: 0 };
     const { rows: [saved] } = await db.query(`INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, source, created_by) VALUES (NULL, NULL, $1, 'image/png', $2, 'cutout', $3) RETURNING id`, [`${p.label} cut-out`, png, by]);
-    await db.query(`UPDATE swipe_products SET cutout_id = $2, cutout_meta = $3 WHERE key = $1`, [p.key, saved.id, JSON.stringify({ status: 'done', w: size.w, h: size.h, at: new Date().toISOString(), by })]);
+    await db.query(`UPDATE swipe_products SET cutout_id = $2, cutout_meta = $3 WHERE key = $1`, [p.key, saved.id, JSON.stringify({ status: 'done', w: size.w, h: size.h, from: src ? 'photo' : 'packshot', at: new Date().toISOString(), by })]);
     return { image_id: saved.id };
   } catch (e) {
     await db.query(`UPDATE swipe_products SET cutout_meta = $2 WHERE key = $1`, [p.key, JSON.stringify({ status: 'failed', error: String(e.message).slice(0, 300), at: new Date().toISOString(), by })]);

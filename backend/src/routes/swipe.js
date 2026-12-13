@@ -10,7 +10,7 @@
  *   POST /tickets/:id/drafts          the new Swipe (13 Dec 2026): read the brief → a photo per version (swipe-worker)
  *   POST /runs/:id/drafts/:cid        keep (with the measured layers from the browser) · drop · undo
  *   POST /runs/:id/drafts/:cid/photo  a new photo for one draft · POST /runs/:id/prices  the price check on edited words
- *   POST /products/:key/cutout        (admin) make a product's cut-out on Higgsfield (credits)
+ *   POST /products/:key/cutout        (admin) make a product's cut-out on Higgsfield (credits); body.photo = the real front-view photo (best)
  *   GET  /products · PUT /products/:key   how each product looks (sheets + Higgsfield elements) · pick the element
  *   ── backpanel (admin) ──
  *   GET|PUT /settings                 output rules, statuses, caps, access (never the mode)
@@ -364,7 +364,18 @@ router.get('/products/:key/sheet', wrap(async (req, res) => {
 }));
 router.post('/products/:key/cutout', admin, wrap(async (req, res) => {
   const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
-  const job = await enqueue('swipe_cutout', { key: String(req.params.key), choice, by: req.user.name || null }, { dedupeKey: `cutout:${req.params.key}`, maxAttempts: 1 });
+  // optional: the real product photo to cut out ({ photo: 'data:image/png;base64,…' } or base64 + mime) — best quality
+  let photo_id = null;
+  if (req.body?.photo) {
+    const m = String(req.body.photo).match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/s);
+    const mime = (m ? m[1] : String(req.body.mime || 'image/jpeg')).replace('image/jpg', 'image/jpeg');
+    const bytes = Buffer.from(m ? m[2] : String(req.body.photo), 'base64');
+    if (!/^image\/(png|jpeg|webp)$/.test(mime) || bytes.length < 1000 || bytes.length > 20e6) return res.status(400).json({ error: 'Send a PNG, JPEG or WebP photo of the product' });
+    const { rows: [saved] } = await db.query(`INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, source, created_by) VALUES (NULL, NULL, $1, $2, $3, 'cutout_src', $4) RETURNING id`,
+      [`${req.params.key} photo for its cut-out`, mime, bytes, req.user.name || null]);
+    photo_id = saved.id;
+  }
+  const job = await enqueue('swipe_cutout', { key: String(req.params.key), choice, photo_id, by: req.user.name || null }, { dedupeKey: `cutout:${req.params.key}`, maxAttempts: 1 });
   res.status(202).json({ queued: !!job, note: job ? 'Making the cut-out — about two minutes' : 'That cut-out is already being made' });
 }));
 router.get('/elements/:id/thumb', wrap(async (req, res) => {
