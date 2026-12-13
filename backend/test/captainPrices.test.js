@@ -174,11 +174,11 @@ test('Figma: crossed-out text from the style, per-character overrides, or a line
   assert.deepEqual([...drawn.entries()], [['t1', ['$69']]]);
 });
 
-test('the Monday ping: tags, one line per wrong price, the sheet’s rule; same prices → same key', () => {
+test('the Monday ping: one line per wrong price, the sheet’s rule; same prices → same key', () => {
   const issues = [{ found: '$59', fix: '$29', note: 'the full (struck-through) price doesn’t match the price sheet', rule: 'Gravité Deodorant: $29 · 25% off = $21.75 ($22)', where: '9x16' }, { found: '$44', fix: '$22', note: 'doesn’t match 25% off the price sheet', rule: 'Gravité Deodorant: $29 · 25% off = $21.75 ($22)', where: '9x16' }];
-  const text = pingText({ people: [{ id: '1', name: 'Dan Lowenstein' }, { id: '40905843', name: 'Aviad Eilam' }], issues, where: 'Figma' });
+  const text = pingText({ issues, where: 'Figma' });   // the tags: Monday adds them at the end (mentions_list)
   assert.equal(text, [
-    '🧑‍✈️ Captain Caption: @Dan Lowenstein @Aviad Eilam — prices to fix on this ticket (checked against the price sheet):',
+    '🧑‍✈️ Captain Caption: prices to fix on this ticket (checked against the price sheet):',
     '• 9x16: "$59" → "$29" — the full (struck-through) price doesn’t match the price sheet',
     '• 9x16: "$44" → "$22" — doesn’t match 25% off the price sheet',
     'Price sheet: Gravité Deodorant: $29 · 25% off = $21.75 ($22)',
