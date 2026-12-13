@@ -126,13 +126,26 @@ router.get('/overview', async (req, res) => {
     const ups = await require('../lib/medium/upspring').status();
     const upsAccount = await require('../lib/medium/upspringAccount').status();
     const upsRanks = await require('../lib/medium/ranks').status().catch(() => null);
+    // honest health (13 Dec 2026): Higgsfield's connection and last catalog read, story-film briefs this week, and the
+    // last Monday send — none of these call out, they read what's stored
+    const [hfConn, hfState, sends] = await Promise.all([
+      require('../lib/higgsfield').isConnected().catch(() => false),
+      db.query(`SELECT medium_config->'higgsfield_state'->>'read_at' AS read_at, medium_config->'higgsfield_state'->>'error' AS error FROM settings WHERE brand_id = 'particle'`).then(r => r.rows[0] || {}).catch(() => ({})),
+      db.query(`SELECT COUNT(*) FILTER (WHERE status = 'SUBMITTED' AND updated_at > NOW() - INTERVAL '7 days')::int AS sent_7d,
+          COUNT(*) FILTER (WHERE status = 'APPROVED' AND error IS NOT NULL AND updated_at > NOW() - INTERVAL '7 days')::int AS failed_7d,
+          COUNT(*) FILTER (WHERE move = 'HIGGSFIELD_DRAMA' AND created_at > NOW() - INTERVAL '7 days')::int AS films_7d,
+          MAX(updated_at) FILTER (WHERE status = 'SUBMITTED') AS last_sent FROM medium_briefs`).then(r => r.rows[0] || {}).catch(() => ({})),
+    ]);
     const market = (await db.query(`SELECT run_at, data->'summary' AS summary, (SELECT COUNT(*)::int FROM jsonb_array_elements(data->'ads') e WHERE (e->>'new')::boolean) AS new_ads,
         jsonb_array_length(COALESCE(data->'brands', '[]'::jsonb)) AS brands FROM medium_market_runs ORDER BY run_at DESC LIMIT 1`).catch(() => ({ rows: [] }))).rows[0] || null;
     res.json({
       counts: counts.rows, beliefs: beliefs.rows, tests: tests.rows, donors: donors.rows, recent: recent.rows,
       sources: {
         afterlife, upspring: { connected: !!ups.connected, reason: ups.reason || null, snapshot: !!cfg.upspring_snapshot }, upspring_account: { ...upsAccount, ranks: upsRanks, account_read_at: cfg.state?.account_read_at || null }, corpus: corpusRow.rows[0],
-        monday: { submit: !!cfg.monday_submit }, worker: { alive: !!(worker?.at && Date.now() - new Date(worker.at).getTime() < 120000) },
+        monday: { submit: !!cfg.monday_submit, sent_7d: sends.sent_7d || 0, failed_7d: sends.failed_7d || 0, last_sent: sends.last_sent || null },
+        worker: { alive: !!(worker?.at && Date.now() - new Date(worker.at).getTime() < 120000), at: worker?.at || null },
+        higgsfield: { connected: !!hfConn, read_at: hfState.read_at || null, error: hfState.error || null, daily: !!cfg.higgsfield?.enabled, films_7d: sends.films_7d || 0 },
+        corpus_auto_at: cfg.state?.corpus_at || null,
       },
       language_bank: cfg.language_bank || [], language: cfg.state?.language || null, holidays: calendar.upcoming(new Date(), 3),
       autopilot: { ...(cfg.autopilot || {}), last_run: cfg.state?.autopilot_at || null }, outcomes_at: cfg.state?.outcomes_at || null, monday_submit: !!cfg.monday_submit,
@@ -450,7 +463,15 @@ router.get('/briefs/:id', async (req, res) => {
     const references = await require('../lib/medium/templateRef').withTemplate(b, { upspringLink: (await getConfig().catch(() => ({}))).upspring_link });
     // the campaign it goes into on Monday (and the board's campaigns to pick another) — never fails the brief
     const campaign = await campaignInfo(b).catch(() => null);
-    res.json({ brief: { ...b, brief_text: require('../lib/medium/style').composeBrief(b.fields || {}) }, examples, references, campaign });
+    // a story film, read into beats (13 Dec 2026: "super unclear and tangled") — the current version and each other version
+    const SF = require('../lib/medium/storyFilm');
+    const film = SF.isStoryFilm(b) ? SF.storyFilm(b.fields || {}) : null;
+    const films = film ? Object.fromEntries(Object.entries(b.versions || {}).filter(([, v]) => v?.fields).map(([k, v]) => [k, SF.storyFilm(v.fields)])) : {};
+    // where this score sits among the last 30 days of briefs ("why are my briefs 67?" — the scorer rarely goes past 77)
+    const total = Number(b.score?.total);
+    const rank = Number.isFinite(total) ? (await db.query(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE (score->>'total')::int < $1)::int AS below, MAX((score->>'total')::int) AS top
+        FROM medium_briefs WHERE score ? 'total' AND (score->>'total') IS NOT NULL AND created_at > NOW() - INTERVAL '30 days'`, [total]).catch(() => ({ rows: [] }))).rows[0] || null : null;
+    res.json({ brief: { ...b, brief_text: require('../lib/medium/style').composeBrief(b.fields || {}), film, films, score_rank: rank?.n ? { n: rank.n, below: rank.below, top: rank.top } : null }, examples, references, campaign });
   } catch (err) { errorJson(res, err); }
 });
 

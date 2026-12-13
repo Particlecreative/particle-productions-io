@@ -85,7 +85,7 @@ async function buildContext(req, cfg) {
   const kind = kindFor(req.move, format, req.kind);
   // a brief can be for another studio brand (Higgsfield films, 16 Nov 2026): its Brain, facts and website, not Particle's
   const brandName = req.brand || 'Particle';
-  const [brain, facts, examples, templates, donors, winners] = await Promise.all([
+  let [brain, facts, examples, templates, donors, winners] = await Promise.all([
     loadBrain({ discipline: format, product: req.product, campaign: req.campaign, brand: brandName, lane: lane.name }),
     loadFacts({ brand: brandName, lane: lane.name }),
     corpus.pickExemplars({ format, kind, lane: lane.name, product: req.product, template: req.template, n: 3 }).catch(() => []),
@@ -94,6 +94,12 @@ async function buildContext(req, cfg) {
     brandName === 'Particle' ? ranks.winners({ lane: lane.name, product: req.product, format, limit: 5 }).catch(e => ({ available: false, reason: e.message }))
       : Promise.resolve({ available: false, reason: `the Upspring ranking covers Particle only, not ${brandName}` }),
   ]);
+  // no ranked ads of this format for the product yet (Face Cream had only statics, so every Face Cream film went out with
+  // "Upspring winners: not available (undefined)", 13 Dec 2026) → the lane's best of the same format from other products
+  if (winners.available && !(winners.winners || []).length && req.product) {
+    const other = await ranks.winners({ lane: lane.name, format, limit: 5 }).catch(() => null);
+    if (other?.available && (other.winners || []).length) winners = { ...other, other_products: true, for_product: req.product };
+  }
   const claims = facts.claims.filter(c => !c.scope?.product || [].concat(c.scope.product).some(p => String(p).toLowerCase() === String(req.product || '').toLowerCase()));
   const offer = req.campaign ? facts.offers.find(o => String(o.title).toLowerCase() === String(req.campaign).toLowerCase()) : null;
   const notes = productNotes(cfg, req.product);
@@ -101,8 +107,9 @@ async function buildContext(req, cfg) {
   const brand = [mustKnow, brainText(brain), claims.length ? `Approved claims for ${req.product}:\n${claims.map(c => `- ${c.title}`).join('\n')}` : `No approved claims sheet for ${req.product || 'this product'} yet — make the claims the brand already makes on its website (the website block above) in the same strength, and only those the brand rules support.`,
     offer ? `Offer calendar — ${offer.title}: ${offer.content}` : null].filter(Boolean).join('\n\n');
   const ev = [];
-  if (winners.available && (winners.winners || []).length) ev.push(`Upspring winners — Particle's own ads ranked on ROAS within their lane (last 90 days):\n${winners.winners.slice(0, 5).map(w => `- ${w.label} — ${w.product || ''} · ${w.percentile != null ? `${w.percentile}th pct` : ''} · spend $${Math.round(w.spend || 0).toLocaleString()} · ROAS ${w.roas != null ? Number(w.roas).toFixed(2) : '?'}${w.on_image ? ` · on-image headline “${w.on_image}”` : ''}${w.headlines?.[0] ? ` · Meta headline “${w.headlines[0]}”` : ''} (Upspring)`).join('\n')}`);
-  else ev.push(`Upspring winners: not available (${winners.reason}). Don't invent numbers — write [Upspring] where a number would go and base the Why on the corpus or the account read.`);
+  const fmtName = format === 'design' ? 'static' : 'video';
+  if (winners.available && (winners.winners || []).length) ev.push(`${winners.other_products ? `Upspring winners — no ${fmtName} ad for ${winners.for_product} is ranked yet, so these are the lane's best ${fmtName} ads from other products. Borrow their pattern (hook, structure, proof device), never their product claims` : 'Upspring winners — Particle\'s own ads ranked on ROAS within their lane'} (last 90 days):\n${winners.winners.slice(0, 5).map(w => `- ${w.label} — ${w.product || ''} · ${w.percentile != null ? `${w.percentile}th pct` : ''} · spend $${Math.round(w.spend || 0).toLocaleString()} · ROAS ${w.roas != null ? Number(w.roas).toFixed(2) : '?'}${w.on_image ? ` · on-image headline “${w.on_image}”` : ''}${w.headlines?.[0] ? ` · Meta headline “${w.headlines[0]}”` : ''} (Upspring)`).join('\n')}`);
+  else ev.push(`Upspring winners: ${winners.available ? `none ranked for ${req.product || 'this product'} as ${fmtName} yet` : `not available (${winners.reason || 'unknown'})`}. Don't invent numbers — write [Upspring] where a number would go and base the Why on the corpus or the account read.`);
   if (cfg.upspring_snapshot) ev.push(`Upspring account read (as of the last sync):\n${String(cfg.upspring_snapshot).slice(0, 5000)}`);
   else ev.push('Upspring account read: not pasted in yet.');
   if (cfg.state?.market_norms) ev.push(String(cfg.state.market_norms).slice(0, 2000));
@@ -118,7 +125,7 @@ async function buildContext(req, cfg) {
     if (signal) ev.push(signal);
   }
   if ((cfg.language_bank || []).length) ev.push(`Customer language bank — how customers talk. Borrow their words and themes for hooks and supers where they fit naturally. Phrases that report a result someone noticed ("my wife said I look younger") are testimonial lines — give them to the AI Creator (Higgsfield) or real creator delivering the testimonial, keeping the result within the approved claims.\n${cfg.language_bank.slice(0, 20).map(p => `- “${p}”`).join('\n')}`);
-  return { lane, format, kind, brain, facts, claims, examples, templates, donors, winners, brand, surveys: surveys.used, evidence: ev.join('\n\n') };
+  return { lane, format, kind, move: req.move || null, brain, facts, claims, examples, templates, donors, winners, brand, surveys: surveys.used, evidence: ev.join('\n\n') };
 }
 
 /** The Higgsfield story-film instructions for one brief (pure — tested). h = request.higgsfield (+ recipe). */
@@ -265,10 +272,59 @@ function gate(g = {}) {
   return { passed: !violations.some(v => v.severity === 'block'), violations, blocks: violations.filter(v => v.severity === 'block').map(v => v.text), warnings: violations.filter(v => v.severity === 'warn').map(v => v.text) };
 }
 
+/** Evidence, judged by code from what the brief stands on — it replaces a flat 70 for "cites Upspring at all" (30 if not),
+ *  which every brief got whatever it rested on (243 of 243 briefs in 30 days scored exactly 70, 13 Dec 2026). Pure — tested.
+ *  Points: names one of the ranked winners it was given 35 (25 when those are other products' ads) · numbers or patterns
+ *  from the Upspring account read 15 · customers' own words 25 when they match the language bank or survey answers it
+ *  was given, 10 when quoted but unmatched · brand facts (brand doc, Captain Brain) 15 · our own past work (corpus,
+ *  AfterLife) 10. Capped at 100. */
+function evidenceScore(out = {}, ctx = {}, cfg = {}) {
+  const items = (out.evidence || []).filter(e => e && (e.claim || e.source)).map(e => ({ claim: String(e.claim || ''), source: String(e.source || '') }));
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const got = [];
+  let pts = 0;
+  // a ranked winner is "named" when a line carries 3+ of its label's own words (or 2 plus a percentile / ROAS) — writers
+  // shorten the long Upspring names ("Honest Wife Confession video: ROAS 1.70")
+  const GENERIC = new Set(['video', 'image', 'static', 'headline', 'text', 'elpage', 'pdp', 'the', 'and', 'with', 'of', 'a', 'v', 'page', 'lp', 'meta']);
+  const own = (label) => [...new Set(norm(label).split(' ').filter(t => t.length > 1 && !GENERIC.has(t) && !/^v?\d+$/.test(t)))];
+  const winners = (ctx.winners?.available && ctx.winners.winners) || [];
+  const namesIt = (e, w) => { const c = new Set(norm(e.claim).split(' ')); const hits = own(w.label).filter(t => c.has(t)).length; return hits >= 3 || (hits >= 2 && /\d+(st|nd|rd|th) pct|roas|percentile/i.test(e.claim)); };
+  const namedIn = items.find(e => winners.some(w => namesIt(e, w)));
+  const named = namedIn && winners.find(w => namesIt(namedIn, w));
+  if (named) { const p = ctx.winners.other_products ? 25 : 35; pts += p; got.push(`names a ranked winner (${String(named.label).slice(0, 60)})${ctx.winners.other_products ? ' from another product' : ''} +${p}`); }
+  if (items.some(e => e !== namedIn && /upspring/i.test(e.source) && /\d|pattern|winner|winning|driver|underused|comments?/i.test(e.claim))) { pts += 15; got.push('uses the Upspring account read +15'); }
+  // customers' own words: a phrase from the language bank or the survey answers it was given, found in a line about
+  // customers or in the hook / dialogue; a quote that matches neither counts for less (it can't be checked)
+  const bank = [...(cfg.language_bank || []), ...(ctx.surveys || []).map(x => (typeof x === 'string' ? x : x?.text || x?.answer || x?.quote || ''))].map(norm).filter(x => x.split(' ').length >= 3);
+  const custItems = items.filter(e => /customer|comment|review|said|buyer|survey|verified|people (say|write)/i.test(e.claim) || /survey|outersignal|language|review/i.test(e.source));
+  const custText = custItems.map(e => norm(e.claim)).join(' | ');
+  const lines = norm([out.fields?.hook, out.fields?.script, out.fields?.copy].filter(Boolean).join(' '));
+  const matched = bank.find(p => custText.includes(p) || (p.split(' ').length >= 4 && lines.includes(p)));
+  if (matched) { pts += 25; got.push(`uses customers' own words (“${matched.slice(0, 50)}”) +25`); }
+  else if (custItems.some(e => /["“”‘’']([^"“”‘’']{8,})["“”‘’']/.test(e.claim))) { pts += 10; got.push('quotes customers, but not words from the language bank or surveys +10'); }
+  if (items.some(e => /brand doc|captain brain|claims?|website/i.test(e.source))) { pts += 15; got.push('brand facts +15'); }
+  if (items.some(e => /corpus|afterlife|monday/i.test(e.source))) { pts += 10; got.push('our own past briefs +10'); }
+  const score = Math.min(100, pts);
+  return { score, why: got.length ? got.join(' · ') : 'Rests on nothing we can check — no winner, account read, customer words or brand facts cited' };
+}
+
+/** What the scorer must not mark down because the format itself dictates it (pure — tested). A story film's length, its
+ *  "no before/after, no doctors" rule and its test line all come from the story-film prompt, yet the scorer docked every
+ *  film for "60s is far over our <30s winners", "no B&A or expert" and "single-cell test" (13 Dec 2026). */
+function formatNote(ctx = {}) {
+  if (ctx.move !== 'HIGGSFIELD_DRAMA') return '';
+  return `FORMAT NOTE — this is a Higgsfield story film, a deliberate format test. Its length (about 60s), its cast and its test line ("story film vs our UGC/testimonial median") are set by the format; never mark them down — a shorter cut-down can go in the fixes. Before/after, doctors and fake reviews are not allowed in this format, so:
+- proof: judge the story's on-screen payoff — is the result shown as a believable moment (a compliment, a glance, a reaction) tied to this product's real benefit, and is the hero shot clear?
+- pattern_fit: judge whether the story's pain, angle and language sit on the account read's winning lines (the buyer's real moment, partner approval, the words customers use) — not whether story films have won before.
+- hook_strength: the first 3 seconds must be the conflict itself, readable with the sound off.
+- maker_ready: also mark down a tangled story — a side gag that opens a second thread, a prop or person referred to before it is shown, or the brief and script disagreeing.
+`;
+}
+
 /** Guardrails gate + sub-scores + critics + fixes. Total is the weighted mean of the sub-scores that can be measured. */
 async function score(out, ctx, cfg, { selfId = null } = {}) {
   const prompt = fill(SCORER, {
-    LANE: laneBlock(ctx.lane, ctx.format), BRAND: ctx.brand, EVIDENCE: ctx.evidence,
+    LANE: laneBlock(ctx.lane, ctx.format), BRAND: ctx.brand, EVIDENCE: ctx.evidence, FORMAT_NOTE: formatNote(ctx),
     BRIEF: [`Ticket: ${out.ticket_name}`, `Hook: ${out.fields.hook}`, composeBrief(out.fields), out.fields.script ? `Script:\n${out.fields.script}` : null, out.fields.copy ? `Copy:\n${out.fields.copy}` : null].filter(Boolean).join('\n\n'),
   });
   const r = await claude.ask({ content: [{ type: 'text', text: prompt }], schema: SCORER_SCHEMA, model: cfg.models?.scorer || 'claude-sonnet-5-5', effort: 'low', maxTokens: 6000, what: 'score' });
@@ -279,7 +335,7 @@ async function score(out, ctx, cfg, { selfId = null } = {}) {
     pattern_fit: j.subs.pattern_fit.score >= 0 && cfg.upspring_snapshot ? j.subs.pattern_fit : { score: null, why: '[Upspring] — needs the account read' },
     hook_strength: j.subs.hook_strength, proof: j.subs.proof, freshness: fresh, message_match: j.subs.message_match, maker_ready: j.subs.maker_ready, test_design: j.subs.test_design,
   };
-  if (ctx.winners.available) subs.evidence = { score: (out.evidence || []).some(e => /upspring|afterlife/i.test(e.source)) ? 70 : 30, why: 'Cites Upspring winners' };
+  if (ctx.winners.available) subs.evidence = evidenceScore(out, ctx, cfg);
   let sum = 0, w = 0;
   for (const [k, v] of Object.entries(subs)) if (v && typeof v.score === 'number') { sum += WEIGHTS[k] * Math.max(0, Math.min(100, v.score)); w += WEIGHTS[k]; }
   const guardrails = gate(j.guardrails);
@@ -633,4 +689,4 @@ async function runFreeform({ brief_id }) {
   }
 }
 
-module.exports = { dramaBlock, STAGES, ensureProgress, needsAutoFix, isBetter, improveBlock, runGenerate, runFreeform, runImprove, canImprove, relines, preflight, score, gate, freshnessScore, tokenSet, buildContext, writerPrompt, normalizeOut, kindFor, laneFirstFor, setRow, toParam, composeBrief, WEIGHTS };
+module.exports = { evidenceScore, formatNote, dramaBlock, STAGES, ensureProgress, needsAutoFix, isBetter, improveBlock, runGenerate, runFreeform, runImprove, canImprove, relines, preflight, score, gate, freshnessScore, tokenSet, buildContext, writerPrompt, normalizeOut, kindFor, laneFirstFor, setRow, toParam, composeBrief, WEIGHTS };

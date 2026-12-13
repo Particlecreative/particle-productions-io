@@ -14,6 +14,7 @@ STEP 2 — SUB-SCORES, 0–100 each, one short reason each:
 - test_design: one variable, a decision rule, a sensible number of cells.
 - pattern_fit: does the angle sit on a winning or underused line of the account read below? -1 when there is no account read.
 
+{{FORMAT_NOTE}}
 STEP 3 — CRITICS, two sentences each, in role, grounded in the evidence:
 - buyer: a skeptical man 55–65 in this lane's audience — would he believe it and click?
 - media_buyer: is it distinct from what is live and launchable?

@@ -143,6 +143,12 @@ async function tick() {
       out.account_read = await enqueue('medium_account_read', {}, { dedupeKey: 'medium_account_read', priority: 4, maxAttempts: 1 }).catch(e => ({ error: e.message }));
     }
   }
+  // the corpus (the team's own Monday briefs Medium writes like): re-read every Sunday from 05:00, before the 07:00
+  // autopilot. It was only ever read by hand and sat a month stale (last read 11 Nov, seen 13 Dec 2026). Monday reads, no AI.
+  if (now.weekday === 0 && now.hour >= 5 && String(state.corpus_at || '').slice(0, 10) !== now.date) {
+    await stamp('corpus_at');
+    out.corpus = await enqueue('medium_ingest', { actor: 'Medium (weekly)' }, { dedupeKey: 'medium_ingest', priority: 4, maxAttempts: 2 }).catch(e => ({ error: e.message }));
+  }
   // brand websites → the Brain: read new ones now, re-read each weekly (one brand per tick, at night after the first read)
   try {
     const site = require('../captain/site');

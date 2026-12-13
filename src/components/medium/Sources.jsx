@@ -78,6 +78,8 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
   if (!c || !cfg) return <div className="p-8 text-center trk-muted"><Loader2 className="inline animate-spin" size={16} /></div>;
   const s = c.stats || {};
   const used = (s.formats || []).reduce((a, r) => a + r.used, 0);
+  // the corpus showed green a month after its last read (13 Dec 2026) — older than 2 weeks is amber now
+  const corpusStale = !s.at || Date.now() - new Date(s.at).getTime() > 14 * 86400000;
   const src = overview?.sources || {};
   const acc = ups?.account || {}, rk = ups?.ranks || {};
   return (
@@ -117,11 +119,17 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
         <Source title="Upspring ranks" ok={src.upspring_account?.connected} detail={src.upspring_account?.connected ? `Particle’s own ads ranked on ROAS per lane (last 90 days)${src.upspring_account?.ranks?.creatives ? ` · ${src.upspring_account.ranks.creatives} ads` : ''}` : 'Connect Upspring above'} />
         <Source title="Upspring explains" ok={!!overview?.language?.at && !!src.upspring?.snapshot} warn={!!src.upspring_account?.connected || !!src.upspring?.snapshot}
           detail={overview?.language?.at && src.upspring?.snapshot ? `Synced from Particle’s Upspring account ${relTime(src.upspring_account.account_read_at)} — refreshed every Sunday` : src.upspring_account?.connected ? 'Syncing from Upspring for the first time — a few minutes' : src.upspring?.snapshot ? 'Pasted by hand — connect Upspring above to sync it' : 'Connect Upspring above'} />
-        <Source title={`${(c.requesters || []).join(', ')}’s briefs = how to write`} ok={used > 0} detail={used ? `${used} briefs since ${c.since} · imported ${relTime(s.at)}` : 'Not imported yet'} />
+        <Source title={`${(c.requesters || []).join(', ')}’s briefs = how to write`} ok={used > 0 && !corpusStale} warn={used > 0} detail={used ? `${used} briefs since ${c.since} · read from Monday ${relTime(s.at)}${corpusStale ? ' — newer briefs aren’t in yet. It re-reads every Sunday; an admin can re-read now below.' : ' · re-read every Sunday'}` : 'Not imported yet'} />
         <Source title="Language bank = what to say" ok={(cfg.language_bank || []).length > 0} warn={!overview?.language}
           detail={overview?.language ? `${(cfg.language_bank || []).length} phrases from ${overview.language.comments_read} real comments on ${overview.language.ads_read} ads · ${relTime(overview.language.at)}` : `${(cfg.language_bank || []).length} phrases (typed by hand — syncs from ad comments once Upspring is connected)`} />
         <Source title="Market watch = what to borrow" ok={!!overview?.market} warn={!!src.upspring?.connected}
           detail={overview?.market ? <a className="underline-offset-2 hover:underline" href="/medium?tab=market">{overview.market.brands} brands · {overview.market.new_ads} new ads · read {relTime(overview.market.run_at)} — open Market Watch</a> : src.upspring?.connected ? 'The first market read is on its way' : 'Needs the Upspring key on the server'} />
+        <Source title="Higgsfield = story films" ok={!!src.higgsfield?.connected && !src.higgsfield?.error} warn={!!src.higgsfield?.connected}
+          detail={!src.higgsfield ? '—' : !src.higgsfield.connected ? 'Not connected — story films can’t be written' : src.higgsfield.error ? `Connected, but the last Ads Studio read failed: ${src.higgsfield.error}` : `Connected · Ads Studio read ${relTime(src.higgsfield.read_at)} · ${src.higgsfield.films_7d} films written this week${src.higgsfield.daily ? ' · daily films on' : ' · daily films off'}`} />
+        <Source title="Monday = where approved briefs go" ok={!!src.monday?.submit && !src.monday?.failed_7d} warn={!!src.monday?.submit}
+          detail={!src.monday?.submit ? 'Sending is off — approved briefs wait in CP' : `${src.monday.sent_7d || 0} sent this week${src.monday.last_sent ? ` · last ${relTime(src.monday.last_sent)}` : ''}${src.monday.failed_7d ? ` · ${src.monday.failed_7d} approved but not sent — open them in Briefs to see why` : ''}`} />
+        <Source title="The worker = writes in the background" ok={!!src.worker?.alive}
+          detail={src.worker?.alive ? 'Running — briefs, scores and the weekly reads happen here' : `Not answering${src.worker?.at ? ` since ${relTime(src.worker.at)}` : ''} — new briefs won’t be written until it’s back`} />
         <Source title="Brand rules = what to obey" ok detail={<a className="underline-offset-2 hover:underline" href="/captain?tab=brain">Captain Caption’s Brain — the same rules check every brief <ExternalLink size={11} className="inline" /></a>} />
       </div>
 
