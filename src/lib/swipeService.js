@@ -42,6 +42,12 @@ export const swipeApi = {
   setDestination: (id, body) => call(`/tickets/${id}/destination`, { method: 'PUT', body }),
   resetDestination: (id) => call(`/tickets/${id}/destination`, { method: 'DELETE' }),
   deal: (id, body = {}) => call(`/tickets/${id}/deal`, { method: 'POST', body }),
+  // the new Swipe (13 Dec 2026): drafts — read the brief, a photo per version, laid out and checked on screen
+  drafts: (id, body = {}) => call(`/tickets/${id}/drafts`, { method: 'POST', body }),
+  decideDraft: (runId, draftId, body) => call(`/runs/${runId}/drafts/${draftId}`, { method: 'POST', body }),
+  draftPhoto: (runId, draftId, body = {}) => call(`/runs/${runId}/drafts/${draftId}/photo`, { method: 'POST', body }),
+  draftPrices: (runId, words) => call(`/runs/${runId}/prices`, { method: 'POST', body: { words } }),
+  makeCutout: (key, body = {}) => call(`/products/${encodeURIComponent(key)}/cutout`, { method: 'POST', body }),
   addReference: (id, body) => call(`/tickets/${id}/references`, { method: 'POST', body }),
   removeReference: (id, refId) => call(`/tickets/${id}/references/${refId}`, { method: 'DELETE' }),
   run: (id) => call(`/runs/${id}`),

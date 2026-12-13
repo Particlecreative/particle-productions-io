@@ -302,8 +302,32 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
   }
 }
 
+/**
+ * The background taken out of a finished generation (Swipe's product cut-outs, 13 Dec 2026). jobId: a completed
+ * generation's job id. Returns the cut-out as PNG bytes (transparent background).
+ */
+async function removeBackground(jobId, { timeoutMs = 3 * 60 * 1000 } = {}) {
+  const session = await openSession();
+  const started = await callTool(session, 'remove_background', { params: { media_id: String(jobId), media_type: 'image' } });
+  const id = started.job_id || started.jobs?.[0]?.job_id || started.id;
+  if (!id) throw toolError(String(started.error || started.text || "the cut-out wasn't accepted"));
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const w = await callTool(session, 'jobs_wait', { jobs: [{ index: 0, job_id: id }], timeout_seconds: 15 });
+    const job = w.jobs?.[0];
+    if (job?.status === 'completed' && job.result_url) {
+      const r = await fetch(job.result_url, { signal: AbortSignal.timeout(60000) });
+      if (!r.ok) throw new HiggsfieldError(`The cut-out couldn't be downloaded from Higgsfield (${r.status})`);
+      return Buffer.from(await r.arrayBuffer());
+    }
+    if (w.all_terminal || ['failed', 'nsfw', 'canceled'].includes(job?.status)) throw new HiggsfieldError(`Higgsfield couldn't cut it out (${job?.error || job?.status || 'failed'})`, { status: 422 });
+    if (Date.now() > deadline) throw new HiggsfieldError('Higgsfield is taking too long with the cut-out — try again', { status: 504 });
+    if (!w.timed_out) await sleep(Math.min(Math.max(w.poll_after_seconds || 5, 2), 15) * 1000);
+  }
+}
+
 module.exports = {
-  isConnected, status, startConnect, finishConnect, disconnect, generateImage, HiggsfieldError,
+  isConnected, status, startConnect, finishConnect, disconnect, generateImage, removeBackground, HiggsfieldError,
   openSession, callTool,   // Medium reads the Ads Studio catalog (free — nothing is generated)
   _setStore: (s) => { store = s; }, // tests only
 };

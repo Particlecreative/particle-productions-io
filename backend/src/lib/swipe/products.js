@@ -158,7 +158,7 @@ async function refresh(cfg) {
 
 async function list() {
   await ensure();
-  const { rows } = await db.query('SELECT key, label, sheet, sheet_jpeg IS NOT NULL AS has_sheet, elements, element_id, updated_at FROM swipe_products ORDER BY label');
+  const { rows } = await db.query('SELECT key, label, sheet, sheet_jpeg IS NOT NULL AS has_sheet, elements, element_id, cutout_id, cutout_meta, updated_at FROM swipe_products ORDER BY label');
   return rows.map(r => ({ ...r, auto_element: autoElement(r.elements)?.id || null }));
 }
 

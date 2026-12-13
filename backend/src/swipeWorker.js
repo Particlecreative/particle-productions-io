@@ -36,6 +36,11 @@ startWorker({
       }
       return out;
     },
+    // the new Swipe (13 Dec 2026): read the brief → a photo per version; a new photo for one draft; a product's cut-out
+    swipe_drafts: (p) => require('./lib/swipe/drafts').draftJob(p),
+    swipe_draft_photo: (p) => require('./lib/swipe/drafts').photoFor(Number(p.run_id), Number(p.concept_id), { prompt: p.prompt, choice: p.choice, by: p.by })
+      .catch((e) => { throw Object.assign(e, { noRetry: true }); }),
+    swipe_cutout: (p) => require('./lib/swipe/drafts').cutoutJob(p),
     swipe_build: (p) => require('./lib/swipe/build').buildJob(p),
     // the cards drawn as finished ads, on the engine the person picked
     swipe_render: (p) => require('./lib/swipe/render').renderJob(p),

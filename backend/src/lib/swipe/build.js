@@ -26,6 +26,22 @@ function neighbours(nodes, slot, { max = 24 } = {}) {
   return near.sort((a, b) => Math.abs(a.x - slot.x) - Math.abs(b.x - slot.x)).slice(0, max);
 }
 
+/**
+ * Kept drafts → frames: each frame gets its draft's measured layers for that size, exactly as the ticket screen showed
+ * them (13 Dec 2026). A size the draft wasn't measured at is left out and said. (pure)
+ */
+function draftFrames(slots, concepts) {
+  const frames = [];
+  for (const f of slots) {
+    const c = concepts[f.v - 1];
+    if (!c) continue;
+    const layers = c.card.measured?.[f.size];
+    if (!layers) { frames.push({ name: f.name, size: f.size, v: f.v, x: f.x, y: f.y, w: f.w, h: f.h, concept: `V${c.card.v}`, kind: 'design', layers: [], issues: [{ text: `not laid out at ${f.size} — keep it again on the ticket screen` }] }); continue; }
+    frames.push({ name: f.name, size: f.size, v: f.v, x: f.x, y: f.y, w: f.w, h: f.h, concept: `V${c.card.v} · ${c.card.words?.hl || ''}`.slice(0, 120), kind: 'design', layers, issues: [] });
+  }
+  return { frames };
+}
+
 /** Shipped concepts → the plan the plugin draws. */
 async function prepareBuild(runId, user) {
   const tickets = require('./tickets');
@@ -49,12 +65,14 @@ async function prepareBuild(runId, user) {
 
   const lane = ticket.lane || 'Particle';
   // the designers' own fonts and layer names, read from the newest hand-made frames on this page
-  const house = await require('./house').houseStyle({ route: dest.route });
+  const house = run.kind === 'drafts' ? (run.result?.house || null) : await require('./house').houseStyle({ route: dest.route });
   const frames = [];
+  const drafted = run.kind === 'drafts' ? draftFrames(dest.frames, concepts) : null;
+  if (drafted) frames.push(...drafted.frames);
   // "our own" cards: the designer's frame copied layer by layer (clone.js), with the new copy and photo
   const clone = require('./clone');
   const tpls = {}; const refUrls = {}; const svgs = {}; const cloneImages = new Set();
-  for (const f of dest.frames) {
+  for (const f of drafted ? [] : dest.frames) {
     const c = concepts[f.v - 1];
     if (!c) continue;
     if (c.card.house_ready && c.card.house?.section_id) {
@@ -86,11 +104,11 @@ async function prepareBuild(runId, user) {
     snapshot: snapshot.map(({ url, ...s }, i) => ({ ...s, img: url ? i : null })),
     section: { name: dest.section_name, x: dest.slot.x, y: dest.slot.y, w: dest.layout.width, h: dest.layout.height },
     frames,
-    images: [...new Set([...frames.flatMap(f => f.layers.filter(l => l.image).map(l => l.image)), ...cloneImages])],
+    images: [...new Set([...frames.flatMap(f => f.layers.filter(l => l.image != null).map(l => Number(l.image))), ...cloneImages])],
     refs: Object.keys(refUrls), svgs,
     replace_node_id: prev?.section_node_id || null,
   };
-  const issues = frames.flatMap(f => f.issues.map(i => `${f.name}: ${i.layer} sits ${i.px}px into the ${i.side} safe zone`));
+  const issues = frames.flatMap(f => f.issues.map(i => (i.text ? `${f.name}: ${i.text}` : `${f.name}: ${i.layer} sits ${i.px}px into the ${i.side} safe zone`)));
   await db.query(`UPDATE swipe_runs SET status = 'BUILDING', target = $2, result = $3 WHERE id = $1`,
     [runId, JSON.stringify({ ...run.target, route: dest.route, slot: dest.slot, section_name: dest.section_name }), JSON.stringify({ plan, urls: snapshot.map(s => s.url), refs: refUrls, queued_at: new Date().toISOString(), queued_by: user?.name || null, progress: { done: 0, total: frames.length } })]);
   if (house?.roles?.headline) await step(runId, `Fonts from this page’s own ads (${house.frames} frames): headline ${house.roles.headline.family} ${house.roles.headline.style}${house.roles.body ? `, body ${house.roles.body.family} ${house.roles.body.style}` : ''}${Object.keys(house.layer_names || {}).length ? ` · layer names ${Object.values(house.layer_names).slice(0, 4).join(', ')}` : ''}`);
@@ -124,6 +142,8 @@ async function newKey(user) {
 async function buildJob({ run_id, images = true, choice = null, by = null }) {
   const runId = Number(run_id);
   try {
+    const { rows: [kindRow] } = await db.query('SELECT kind FROM swipe_runs WHERE id = $1', [runId]);
+    if (kindRow?.kind === 'drafts') return await prepareBuild(runId, { name: by });   // kept drafts are already measured
     // cards drawn as pictures: the clean plate (Background) and the layout map (the layers), three at a time
     const { rows: drawn } = await db.query(`SELECT id, card FROM swipe_concepts WHERE run_id = $1 AND decision = 'ship' AND card ? 'render_id' AND card->>'render_id' IS NOT NULL ORDER BY decided_at, position`, [runId]);
     const todo = drawn.filter(c => !c.card.clean_id || !c.card.map);
@@ -216,7 +236,12 @@ async function image({ key, run_id, i, image_id, ref }) {
   }
   if (image_id != null) {
     const img = await require('./images').bytes(image_id);
-    if (!img || Number(img.run_id) !== Number(run_id)) throw err(404, 'No such image');
+    let mine = img && Number(img.run_id) === Number(run_id);
+    if (img && !mine) {   // a product cut-out: shared by every run, handed out only when the plan uses it
+      const { rows: [r] } = await db.query('SELECT result FROM swipe_runs WHERE id = $1', [Number(run_id)]);
+      mine = (r?.result?.plan?.images || []).map(Number).includes(Number(image_id));
+    }
+    if (!mine) throw err(404, 'No such image');
     return Buffer.from(img.bytes);
   }
   const { rows: [r] } = await db.query('SELECT result FROM swipe_runs WHERE id = $1', [Number(run_id)]);
@@ -279,4 +304,4 @@ async function fail({ key, run_id, error }) {
   return { ok: true };
 }
 
-module.exports = { neighbours, prepareBuild, buildJob, queueImageSwap, next, image, progress, done, opDone, fail, newKey, checkKey, hashKey };
+module.exports = { neighbours, draftFrames, prepareBuild, buildJob, queueImageSwap, next, image, progress, done, opDone, fail, newKey, checkKey, hashKey };

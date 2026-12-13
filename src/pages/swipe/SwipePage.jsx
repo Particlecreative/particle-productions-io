@@ -6,7 +6,7 @@ import { useBrand } from '../../context/BrandContext';
 import { swipeApi } from '../../lib/swipeService';
 import Tickets from '../../components/swipe/Tickets';
 import Ticket from '../../components/swipe/Ticket';
-import Run from '../../components/swipe/Run';
+import RunRoute from '../../components/swipe/Drafts';
 import Library from '../../components/swipe/Library';
 import Admin from '../../components/swipe/Admin';
 import '../../components/swipe/swipe.css';
@@ -66,7 +66,7 @@ export default function SwipePage() {
           <Routes>
             <Route index element={<Tickets overview={overview} notify={notify} />} />
             <Route path="t/:id" element={<Ticket overview={overview} notify={notify} isAdmin={isAdmin} />} />
-            <Route path="t/:id/run/:runId" element={<Run overview={overview} notify={notify} />} />
+            <Route path="t/:id/run/:runId" element={<RunRoute overview={overview} notify={notify} />} />
             <Route path="library" element={<Library notify={notify} />} />
             <Route path="admin/*" element={isAdmin ? <Admin overview={overview} reload={load} notify={notify} /> : <div className="sw-note">The backpanel is for Admins.</div>} />
           </Routes>

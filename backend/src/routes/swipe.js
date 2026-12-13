@@ -7,6 +7,10 @@
  *   GET  /library · /thumbs           archetypes learned from 2026 · section thumbnails (Figma renders, cached)
  *   GET  /engines · /engines/quote    Higgsfield's picture engines (refreshed daily) · a live price for one choice
  *   POST /runs/:id/render             draw cards as finished ads on the chosen engine (swipe-worker)
+ *   POST /tickets/:id/drafts          the new Swipe (13 Dec 2026): read the brief → a photo per version (swipe-worker)
+ *   POST /runs/:id/drafts/:cid        keep (with the measured layers from the browser) · drop · undo
+ *   POST /runs/:id/drafts/:cid/photo  a new photo for one draft · POST /runs/:id/prices  the price check on edited words
+ *   POST /products/:key/cutout        (admin) make a product's cut-out on Higgsfield (credits)
  *   GET  /products · PUT /products/:key   how each product looks (sheets + Higgsfield elements) · pick the element
  *   ── backpanel (admin) ──
  *   GET|PUT /settings                 output rules, statuses, caps, access (never the mode)
@@ -151,6 +155,15 @@ router.delete('/tickets/:id/destination', admin, wrap(async (req, res) => {
 const runOut = async (id) => {
   const { rows: [run] } = await db.query('SELECT * FROM swipe_runs WHERE id = $1', [Number(id)]);
   if (!run) return null;
+  if (run.kind === 'drafts') {
+    const plan = run.result?.plan;
+    return {
+      ...run, result: undefined, ...(await require('../lib/swipe/drafts').draftsOut(run)),
+      build: plan ? { file_key: plan.file_key, file_name: plan.file_name, page_name: plan.page_name, section: plan.section,
+        frames: plan.frames.map(f => ({ name: f.name, v: f.v, size: f.size, w: f.w, h: f.h })),
+        progress: run.result.progress || null, claimed_at: run.result.claimed_at || null, built: run.result.built || null } : null,
+    };
+  }
   const { rows: raw } = await db.query('SELECT id, position, archetype, headline, card, decision, kill_reason, decided_by, decided_at FROM swipe_concepts WHERE run_id = $1 ORDER BY position', [run.id]);
   // each card carries a low-fi render of its 4:5 frame — the same layout the plugin draws
   const { frameLayers } = require('../lib/swipe/layout');
@@ -198,6 +211,45 @@ router.post('/tickets/:id/deal', wrap(async (req, res) => {
   await enqueue('swipe_deal', { run_id: run.id, choice, by: req.user.name || null });
   res.status(202).json(await runOut(run.id));
 }));
+// ── the new Swipe: drafts (Tomer, 13 Dec 2026) — Claude reads the brief, Higgsfield makes a photo per version (no words
+// in it), the ticket screen lays each draft out at every size and checks it, a person keeps the good ones, and the
+// measured layers go to Figma 1:1. The page is only needed at "Send to Figma".
+router.post('/tickets/:id/drafts', wrap(async (req, res) => {
+  if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
+  const cfg = req.swipe;
+  const t = await tickets.ticket(req.params.id);
+  const d = t.destination || {};
+  const sizes = (d.sizes || []).length ? d.sizes : Object.keys(cfg.sizes || {}).filter(k => cfg.sizes[k]);
+  const zones = Object.fromEntries(sizes.map(s => [s, cfg.safe_zones?.[s] || {}]));
+  const ticket = { ...t, destination: undefined, runs: undefined, evidence: undefined };
+  const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
+  const by = req.user.name || req.user.email || null;
+  const { rows: [run] } = await db.query(
+    `INSERT INTO swipe_runs (monday_item_id, mode, started_by, status, ticket, target, kind) VALUES ($1, 'rehearsal', $2, 'QUEUED', $3, $4, 'drafts') RETURNING id`,
+    [t.id, by, JSON.stringify(ticket), JSON.stringify({ route: d.route || null, slot: d.slot || null, section_name: d.section_name || null, sizes, zones, choice })]);
+  await enqueue('swipe_drafts', { run_id: run.id, choice, by }, { maxAttempts: 1 });
+  res.status(202).json(await runOut(run.id));
+}));
+router.post('/runs/:id/drafts/:cid', wrap(async (req, res) => {
+  await require('../lib/swipe/drafts').decide(Number(req.params.id), Number(req.params.cid), req.body || {}, req.user);
+  res.json(await runOut(req.params.id));
+}));
+router.post('/runs/:id/drafts/:cid/photo', wrap(async (req, res) => {
+  const runId = Number(req.params.id); const cid = Number(req.params.cid);
+  const { rows: [c] } = await db.query(`SELECT id, card FROM swipe_concepts WHERE id = $1 AND run_id = $2`, [cid, runId]);
+  if (!c) return res.status(404).json({ error: 'That draft isn’t in this run' });
+  if (['queued', 'drawing'].includes(c.card.photo_status)) return res.status(409).json({ error: 'That photo is already being made' });
+  const prompt = req.body?.prompt ? String(req.body.prompt).trim().slice(0, 900) : null;
+  const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
+  await db.query('UPDATE swipe_concepts SET card = card || $2::jsonb WHERE id = $1', [cid, JSON.stringify({ photo_status: 'queued', photo_error: null })]);
+  await enqueue('swipe_draft_photo', { run_id: runId, concept_id: cid, prompt, choice, by: req.user.name || null }, { dedupeKey: `photo:${cid}`, maxAttempts: 1 });
+  res.status(202).json(await runOut(runId));
+}));
+router.post('/runs/:id/prices', wrap(async (req, res) => {
+  const { rows: [run] } = await db.query('SELECT ticket FROM swipe_runs WHERE id = $1', [Number(req.params.id)]);
+  if (!run) return res.status(404).json({ error: 'No such run' });
+  res.json(await require('../lib/swipe/drafts').priceCheck(run.ticket || {}, req.body?.words || {}));
+}));
 router.get('/runs/:id', wrap(async (req, res) => {
   const r = await runOut(req.params.id);
   if (!r) return res.status(404).json({ error: 'No such run' });
@@ -211,7 +263,11 @@ router.post('/runs/:id/decide', wrap(async (req, res) => {
 router.post('/runs/:id/build', wrap(async (req, res) => {
   const r = await runOut(req.params.id);
   if (!r) return res.status(404).json({ error: 'No such run' });
-  if (!r.concepts.some(c => c.decision === 'ship')) return res.status(400).json({ error: 'Ship at least one card first' });
+  if (!(r.concepts || r.drafts || []).some(c => c.decision === 'ship')) return res.status(400).json({ error: r.kind === 'drafts' ? 'Keep at least one draft first' : 'Ship at least one card first' });
+  if (r.kind === 'drafts' && !r.target?.route) {
+    const t = await tickets.ticket(r.monday_item_id);
+    if (!t.destination?.route || t.destination.route.inbox) return res.status(400).json({ error: 'Pick the page it goes on first (on the ticket screen)' });
+  }
   if (['BUILDING'].includes(r.status) && !r.build?.built) return res.status(409).json({ error: 'It’s already building' });
   await db.query(`UPDATE swipe_runs SET status = 'BUILDING', error = NULL, ended_at = NULL, result = COALESCE(result, '{}'::jsonb) - 'plan' - 'built' - 'claimed_at' - 'ops' WHERE id = $1`, [r.id]);
   // every card gets its Higgsfield picture (Tomer, 1 Dec 2026: "using Higgsfield is a must") — on the engine picked on the run
@@ -305,6 +361,11 @@ router.get('/products/:key/sheet', wrap(async (req, res) => {
   const b = await require('../lib/swipe/products').sheetJpeg(req.params.key);
   if (!b) return res.status(404).json({ error: 'No sheet' });
   res.set('Content-Type', 'image/jpeg').set('Cache-Control', 'private, max-age=3600').send(Buffer.from(b));
+}));
+router.post('/products/:key/cutout', admin, wrap(async (req, res) => {
+  const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
+  const job = await enqueue('swipe_cutout', { key: String(req.params.key), choice, by: req.user.name || null }, { dedupeKey: `cutout:${req.params.key}`, maxAttempts: 1 });
+  res.status(202).json({ queued: !!job, note: job ? 'Making the cut-out — about two minutes' : 'That cut-out is already being made' });
 }));
 router.get('/elements/:id/thumb', wrap(async (req, res) => {
   const t = await require('../lib/swipe/products').elementThumb(req.params.id);

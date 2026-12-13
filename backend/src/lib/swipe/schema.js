@@ -218,6 +218,10 @@ CREATE TABLE IF NOT EXISTS swipe_products (
   element_id  TEXT,                                -- the one Swipe uses ('' = none, NULL = automatic)
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- the new Swipe (13 Dec 2026): drafts runs (photo + measured layout) and one cut-out per product
+ALTER TABLE swipe_runs ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'deal';   -- deal (the old cards) | drafts
+ALTER TABLE swipe_products ADD COLUMN IF NOT EXISTS cutout_id INT;                  -- swipe_images id (source 'cutout', a PNG)
+ALTER TABLE swipe_products ADD COLUMN IF NOT EXISTS cutout_meta JSONB;              -- { status, w, h, at, by, error }
 CREATE TABLE IF NOT EXISTS swipe_element_thumbs (
   id     TEXT PRIMARY KEY,
   mime   TEXT NOT NULL,

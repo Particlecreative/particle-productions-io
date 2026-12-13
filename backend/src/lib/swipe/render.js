@@ -279,4 +279,4 @@ async function newScene(runId, conceptId, prompt, choiceIn, { by = null } = {}) 
   return { image_id: saved.id };
 }
 
-module.exports = { renderPrompt, CLEAN_PROMPT, pastLooks, drawCard, houseCard, renderJob, cleanCard, newScene, BRAND, aspectOf };
+module.exports = { renderPrompt, CLEAN_PROMPT, pastLooks, drawCard, houseCard, renderJob, cleanCard, newScene, BRAND, aspectOf, generate };

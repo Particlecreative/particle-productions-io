@@ -219,6 +219,52 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     if (method === 'PUT') { const k = decodeURIComponent(p.split('/')[2]); state.products = state.products.map(x => (x.key === k ? { ...x, element_id: body.element_id === 'auto' ? null : body.element_id } : x)); return { products: state.products }; }
     return { products: state.products, sheets_url: 'https://www.dropbox.com/scl/fo/FAKE/sheets?dl=0', meta: { refreshed_at: new Date(Date.now() - 4 * 3600e3).toISOString(), notes: ['10 product sheets', '61 Higgsfield elements read, 4 show a product'] }, refreshing: false };
   }
+  // ── the new Swipe: drafts (13 Dec 2026). Photos come from public/swipe-dev/ (local only, never committed).
+  const dv = (x) => JSON.parse(JSON.stringify(x));   // a fresh copy, so the screen sees each change
+  const xm = p.match(/^\/tickets\/(\d+)\/drafts$/);
+  if (xm && method === 'POST') {
+    const id = Object.keys(runs).length + 1;
+    const t = TICKETS.find(x => x.id === xm[1]) || TICKETS[0];
+    const dest = destination(t);
+    const r = { id, kind: 'drafts', monday_item_id: t.id, mode: state.mode, status: 'READING', started_by: 'Tomer Demo', started_at: new Date().toISOString(), ticket: { name: t.name, lane: t.lane || 'Particle', products: t.products, campaigns: t.campaigns, requested_by: t.requested_by }, credits: {}, steps: [], drafts: [], brief: null, house: null,
+      sizes: SIZES, zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, lane: t.lane || 'Particle', cutouts: [{ key: 'facecream', label: 'Face Cream', image: null, src: '/swipe-dev/fc_cutout.png', w: 186, h: 817 }],
+      target: { route: dest.route.inbox ? null : dest.route, choice: body?.choice || null }, build: null };
+    stepNow(r, 'Reading the brief');
+    runs[id] = r;
+    const P = (src, sx, sy, sw, sh, keep = []) => ({ src: `/swipe-dev/${src}`, w: 752, h: 1344, subject: { x: sx / 752, y: sy / 1344, w: sw / 752, h: sh / 1344 }, keep: keep.map(([x, y, w, h]) => ({ x: x / 752, y: y / 1344, w: w / 752, h: h / 1344 })), text_found: false });
+    const photos = [P('studio.jpg', 532, 298, 146, 643, [[528, 290, 156, 655], [547, 1027, 205, 317]]), P('porch.jpg', 40, 685, 409, 323), P('wall.jpg', 71, 749, 547, 426, [[71, 745, 551, 432]])];
+    setTimeout(() => {
+      r.brief = { eyebrow: 'Particle Face Cream', cta: 'Shop Now', cta_from_brief: false, trust: 'Rated 4.8 · 30-day money-back guarantee', offer: '', look: 'Warm, discreet, at home — the plain box arriving, the cream on a shelf', notes: ['No subtitle in the brief — Swipe wrote one from the brief’s own words'] };
+      r.drafts = [
+        [1, 'Skip The Skincare Aisle', 'Delivered to your door in a plain box', 'side', 'top'],
+        [2, 'No Drugstore. No Questions.', 'Order online, it shows up like any other package', 'panel', 'band'],
+        [3, 'Nobody Needs To Know', 'The face cream made for men’s skin, shipped plain', 'top', 'poster'],
+      ].map(([v, hl, sub, layout, alt], i) => ({ id: id * 100 + i, position: i, decision: null, v, layout, alt_layout: alt, words: { eyebrow: r.brief.eyebrow, hl, sub, cta: r.brief.cta, trust: r.brief.trust, offer: '' }, from_brief: { hl: true, sub: false, cta: false }, why: ['the plain wall leaves room for a big headline', 'the real bottle beside the words', 'the box at the door, words above it'][i], photo: 'A plain brown box on a porch step, soft morning light', photo_status: 'drawing', photo_img: null, price_check: { ok: true, none: true } }));
+      r.status = 'PHOTOS'; stepNow(r, '3 versions — headlines word for word from the brief'); stepNow(r, 'Making 3 photos on Higgsfield (Nano Banana Pro) — no words in them, composed for each layout');
+    }, 900);
+    setTimeout(() => { r.drafts.forEach((d, i) => { d.photo_status = 'done'; d.photo_img = photos[i]; }); r.status = 'READY'; stepNow(r, 'Drafts ready — every one is laid out and checked on your screen'); }, 2600);
+    return dv(r);
+  }
+  const xr = p.match(/^\/runs\/(\d+)(?:\/drafts\/(\d+)(\/photo)?|\/(prices|build))?$/);
+  if (xr && runs[xr[1]]?.kind === 'drafts') {
+    const r = runs[xr[1]];
+    if (xr[4] === 'prices') return { ok: true, none: true };
+    if (xr[4] === 'build') {
+      r.status = 'BUILDING'; r.build = { file_name: 'Captain Caption Test', page_name: r.target.route?.page_label, claimed_at: null, built: null };
+      setTimeout(() => { r.build.claimed_at = new Date().toISOString(); }, 1500);
+      setTimeout(() => { r.status = 'DONE'; r.build.built = { frames: [] }; }, 4000);
+      return dv(r);
+    }
+    if (xr[2]) {
+      const d = r.drafts.find(x => x.id === Number(xr[2]));
+      if (xr[3]) { d.photo_status = 'drawing'; const was = d.photo_img; d.photo_img = null; setTimeout(() => { d.photo_status = 'done'; d.photo_img = was; }, 1800); return dv(r); }
+      if (body.action === 'keep' && !body.checks_ok) throw Object.assign(new Error('Only a draft that passes every check can be kept'), { status: 400 });
+      d.decision = body.action === 'keep' ? 'ship' : body.action === 'drop' ? 'kill' : null;
+      if (body.action === 'keep') { d.words = body.words; d.layout = body.layout; d.kept = true; d.measured = body.measured; }
+      return dv(r);
+    }
+    return dv(r);
+  }
   const rm = p.match(/^\/runs\/(\d+)(\/decide|\/build|\/thumbs|\/render|\/concepts\/(\d+)\/image)?$/);
   if (rm) {
     const r = runs[rm[1]];

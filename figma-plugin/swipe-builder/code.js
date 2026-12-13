@@ -1,4 +1,5 @@
 // SWIPE 🃏 builder — draws CP Panel's build plans in this Figma file (Tomer's spec, 30 Nov 2026).
+// 13 Dec 2026: drafts from the new Swipe arrive as measured layers (kind 'design') and are drawn exactly as measured.
 // It only ever draws the list of layers in a plan; nothing from the model runs as code. It refuses a plan for another
 // file, only removes nodes it made itself (plugin data "swipe"), and locks the snapshots of the real page.
 figma.showUI(__html__, { width: 380, height: 460, themeColors: true });
@@ -228,6 +229,75 @@ async function drawClone(fr, f) {
   if (inner) { inner.name = 'Design'; inner.rescale(f.w / f.clone_size.w); }
 }
 
+// ── the new Swipe's drafts (13 Dec 2026): the layers the ticket screen measured, drawn 1:1 ──
+const rgba = (h, a) => Object.assign({}, hex(h), { a: a });
+const GRAD = { down: [[0, 1, 0], [-1, 0, 1]], up: [[0, -1, 1], [1, 0, 0]], right: [[1, 0, 0], [0, 1, 0]], left: [[-1, 0, 1], [0, 1, 0]] };
+/** Text set line by line, as measured. The real font can be a touch wider than the browser's stand-in: then it shrinks
+ *  to the measured width — it never wraps into new lines. */
+async function drawLines(parent, l) {
+  const t = figma.createText();
+  parent.appendChild(t);
+  t.fontName = await resolveFont({ family: l.font && l.font.family, style: l.font && l.font.style, weight: l.font && l.font.weight });
+  t.characters = (l.lines || []).join('\n') || ' ';
+  let size = Math.max(4, l.size || 24); let lh = Math.max(4, l.lineHeight || size * 1.2); let tr = l.tracking || 0;
+  const apply = () => { t.fontSize = size; t.lineHeight = { unit: 'PIXELS', value: lh }; t.letterSpacing = { unit: 'PIXELS', value: tr }; };
+  apply();
+  if (l.upper) { try { t.textCase = 'UPPER'; } catch (e) { /* */ } }
+  t.fills = solid(l.color || '#000000');
+  t.textAlignHorizontal = l.align === 'CENTER' ? 'CENTER' : 'LEFT';
+  t.textAutoResize = 'WIDTH_AND_HEIGHT';
+  for (let n = 0; n < 40 && l.w && t.width > l.w * 1.02 + 1 && size > 6; n++) { size *= 0.97; lh *= 0.97; tr *= 0.97; apply(); }
+  t.x = l.align === 'CENTER' ? l.x + (l.w - t.width) / 2 : l.x; t.y = l.y;
+  t.name = l.name || 'Text';
+  return t;
+}
+async function drawDesign(fr, layers) {
+  fr.fills = [];
+  for (const l of layers || []) {
+    let node = null;
+    const w = Math.max(1, l.w || 1); const h = Math.max(1, l.h || 1);
+    if (l.kind === 'fill' || l.kind === 'image' || l.kind === 'gradient') {
+      node = figma.createRectangle(); fr.appendChild(node); node.resize(w, h);
+      if (l.kind === 'fill') node.fills = solid(l.color);
+      else if (l.kind === 'gradient') {
+        const c = l.color || '#000000';
+        node.fills = [{ type: 'GRADIENT_LINEAR', gradientTransform: GRAD[l.dir] || GRAD.down, gradientStops: (l.stops || [[0, 1], [1, 0]]).map(s => ({ position: Math.max(0, Math.min(1, s[0])), color: rgba(c, Math.max(0, Math.min(1, s[1]))) })) }];
+      } else {
+        const hash = images.get('img:' + l.image);
+        if (!hash) node.fills = solid('#D9D9D9');
+        else if (l.crop && l.crop.dw && l.crop.dh) node.fills = [{ type: 'IMAGE', scaleMode: 'CROP', imageHash: hash, imageTransform: [[w / l.crop.dw, 0, -l.crop.ox / l.crop.dw], [0, h / l.crop.dh, -l.crop.oy / l.crop.dh]] }];
+        else node.fills = [{ type: 'IMAGE', scaleMode: 'FIT', imageHash: hash }];
+        node.setPluginData('swipe-role', l.name === 'Product' ? 'product' : 'bg-image');
+      }
+    } else if (l.kind === 'shadow') {
+      node = figma.createEllipse(); fr.appendChild(node); node.resize(w, h);
+      node.fills = [{ type: 'GRADIENT_RADIAL', gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: rgba('#030B2E', 0.28) }, { position: 1, color: rgba('#030B2E', 0) }] }];
+    } else if (l.kind === 'text') {
+      await drawLines(fr, l);
+      continue;
+    } else if (l.kind === 'pill') {
+      const r = figma.createRectangle(); fr.appendChild(r); r.resize(w, h); r.cornerRadius = l.radius || h / 2; r.fills = solid(l.fill); r.x = l.x; r.y = l.y; r.name = 'Button';
+      const t = await drawLines(fr, Object.assign({}, l.text, { x: 0, y: 0, w: w * 0.9, name: (l.name || 'CTA') + ' text', align: 'LEFT' }));
+      t.x = l.x + (w - t.width) / 2; t.y = l.y + (h - t.height) / 2;
+      const g = figma.group([r, t], fr); g.name = l.name || 'CTA';
+      continue;
+    } else if (l.kind === 'stars') {
+      const kids = []; const gap = h * 0.18;
+      for (let i = 0; i < (l.n || 5); i++) {
+        const st = figma.createStar(); fr.appendChild(st); st.pointCount = 5; st.innerRadius = 0.38; st.resize(h, h);
+        st.x = l.x + i * (h + gap); st.y = l.y; st.fills = solid(l.color || '#F5EDA0'); st.name = 'Star'; kids.push(st);
+      }
+      const g = figma.group(kids, fr); g.name = l.name || 'Stars';
+      continue;
+    } else if (l.kind === 'safe') {
+      await draw(fr, { kind: 'safe', name: 'Safe zone', x: 0, y: 0, w: l.w, h: l.h, safe: l.safe });
+      continue;
+    }
+    if (!node) continue;
+    node.name = l.name || 'Layer'; node.x = l.x; node.y = l.y;
+  }
+}
+
 function checkFile(p) {
   if (figma.fileKey && figma.fileKey !== p.file_key) throw new Error(`This plan is for “${p.file_name}”, not this file`);
   if (!figma.fileKey && figma.root.name !== p.file_name) throw new Error(`This plan is for “${p.file_name}” — open that file and run the plugin there`);
@@ -268,6 +338,7 @@ async function build(plan, bytes) {
     fr.name = f.name; fr.resize(f.w, f.h); fr.x = f.x; fr.y = f.y; fr.clipsContent = true; fr.fills = [];
     fr.setPluginData('swipe', 'frame'); fr.setPluginData('v', String(f.v));
     if (f.clone) { fr.setPluginData('swipe-kind', 'house'); await drawClone(fr, f); }
+    else if (f.kind === 'design') { fr.setPluginData('swipe-kind', 'design'); await drawDesign(fr, f.layers); }
     else for (const l of f.layers) await draw(fr, l);
     out.push({ id: fr.id, v: f.v, size: f.size });
     send({ type: 'progress', run_id: plan.run_id, done: i + 1, total: plan.frames.length });

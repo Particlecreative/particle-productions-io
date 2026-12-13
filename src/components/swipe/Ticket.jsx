@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Layers, AlertTriangle, ImageOff } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Loader2, RotateCcw, AlertTriangle, ImageOff } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
 import { useSwipeNav } from './nav';
 import MiniMap from './MiniMap';
@@ -26,10 +26,11 @@ export default function Ticket({ notify, isAdmin }) {
   const [pages, setPages] = useState(null);
   const row = state?.row;
   const [dealing, setDealing] = useState(false);
-  const [choice, setChoice] = useState(null);   // the picture engine — picked here, before the deal (Tomer, 1 Dec 2026)
-  const deal = async (pick) => {
+  const [choice, setChoice] = useState(null);   // the photo engine — picked here (Tomer, 1 Dec 2026)
+  // the new Swipe (13 Dec 2026): drafts replace the card deal — Claude reads the brief, Higgsfield makes a photo per version
+  const makeDrafts = async (pick) => {
     setDealing(true);
-    try { const r = await swipeApi.deal(id, { choice: pick }); go(`/swipe/t/${id}/run/${r.id}`); } catch (e) { notify(e.message, true); setDealing(false); }
+    try { const r = await swipeApi.drafts(id, { choice: pick }); go(`/swipe/t/${id}/run/${r.id}`); } catch (e) { notify(e.message, true); setDealing(false); }
   };
 
   useEffect(() => { setT(null); swipeApi.ticket(id).then(setT).catch(setError); }, [id]);
@@ -58,9 +59,9 @@ export default function Ticket({ notify, isAdmin }) {
         </div>
         <span className="ml-auto flex items-center gap-2">
           {t?.url && <a className="sw-btn ghost small" href={t.url} target="_blank" rel="noopener noreferrer">Monday <ExternalLink size={12} /></a>}
-          <span className="flex flex-col items-end gap-1" title={d?.route?.inbox ? 'Pick a page first' : 'Claude deals 4–8 concept cards; each is drawn as a finished ad on this engine'}>
-            <EnginePicker compact value={choice} onChange={setChoice} count={6} goLabel="Deal & draw" busy={dealing} disabled={!t || !d?.route || d.route.inbox} notify={notify} admin={isAdmin} onGo={(pick) => deal(pick)} />
-            <span className="sw-note text-[11px]">Claude deals 4–8 cards, each drawn on this engine · the price is for about 6</span>
+          <span className="flex flex-col items-end gap-1" title="Claude reads the brief, Higgsfield makes one photo per version with no words in it, and every draft is laid out and checked at every size">
+            <EnginePicker compact value={choice} onChange={setChoice} count={Math.min(6, (t?.supporting || '').match(/^\s*V\d+\s*[:\-–]/gim)?.length || Number(t?.versions) || 3)} goLabel="Make drafts" busy={dealing} disabled={!t} notify={notify} admin={isAdmin} onGo={(pick) => makeDrafts(pick)} />
+            <span className="sw-note text-[11px]">One photo per version on this engine · the words come from the brief</span>
           </span>
         </span>
       </div>
@@ -86,9 +87,9 @@ export default function Ticket({ notify, isAdmin }) {
             {t.brief?.text && (<><div className="sw-label">First update{t.brief.by ? ` · ${t.brief.by}` : ''}</div><div className="sw-copy text-[14px]">{t.brief.text}</div></>)}
             {t.runs?.length > 0 && (
               <>
-                <div className="sw-label">Earlier deals</div>
+                <div className="sw-label">Earlier runs</div>
                 <ul className="flex flex-col gap-1 text-[13px]">
-                  {t.runs.map(r => <li key={r.id}><button type="button" className="hover:underline" onClick={() => go(`/swipe/t/${id}/run/${r.id}`)}>{new Date(r.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {r.status.toLowerCase()} · {r.started_by || '—'}</button></li>)}
+                  {t.runs.map(r => <li key={r.id}><button type="button" className="hover:underline" onClick={() => go(`/swipe/t/${id}/run/${r.id}`)}>{new Date(r.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {r.kind === 'drafts' ? 'drafts' : 'old cards'} · {r.status.toLowerCase()} · {r.started_by || '—'}</button></li>)}
                 </ul>
               </>
             )}
@@ -96,23 +97,9 @@ export default function Ticket({ notify, isAdmin }) {
 
           {/* the evidence */}
           <section className="sw-panel sw-col">
-            <h3 className="sw-h2">Evidence</h3>
-            <div className="sw-label">References</div>
+            <h3 className="sw-h2">References</h3>
             <References t={t} onChange={setT} notify={notify} />
-            {t.evidence?.match ? (
-              <>
-                <div className="sw-label">2026 archetype it matches</div>
-                <div className="flex items-center gap-3">
-                  <Print w={1200} h={1200} size={56}><div className="w-full h-full flex items-center justify-center"><Layers size={16} style={{ color: 'var(--sw-faint)' }} /></div></Print>
-                  <div className="min-w-0">
-                    <div className="sw-display text-[24px]" style={{ color: 'var(--sw-ink)' }}>{t.evidence.match.name}</div>
-                    {t.evidence.match.example && <div className="sw-note truncate" title={t.evidence.match.example.name}>{t.evidence.match.example.page} · {t.evidence.match.example.name}</div>}
-                  </div>
-                </div>
-              </>
-            ) : <div className="sw-note">No archetype matched by name yet — the deal will propose some.</div>}
-            <div className="sw-label">Upspring winners</div>
-            <div className="sw-note">Swipe pulls 3–6 winners (Particle’s own first, then competitors) when it deals concepts.</div>
+            <div className="sw-note">Swipe reads up to 3 of these with the brief; a draft can follow one for its photo’s composition and mood (never its words or logo).</div>
           </section>
 
           {/* the destination */}

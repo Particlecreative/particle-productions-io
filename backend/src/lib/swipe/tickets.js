@@ -235,7 +235,7 @@ async function ticket(itemId) {
   const mentioned = mentionedFiles(t.supporting, t.concept, first?.text_body).filter(n => !assets.some(a => String(a.name).toLowerCase() === n.toLowerCase()));
   const dest = await destination(t, { cfg, withMap: true });
   const evidence = { match: await archetypeMatch(dest, t).catch(() => null) };
-  const { rows: runs } = await db.query('SELECT id, mode, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
+  const { rows: runs } = await db.query('SELECT id, mode, kind, status, started_by, started_at, ended_at FROM swipe_runs WHERE monday_item_id = $1 ORDER BY started_at DESC LIMIT 10', [t.id]);
   return { ...t, brief: first ? { text: first.text_body, by: first.creator?.name || null, at: first.created_at } : null, references: assets, upspring, linked, added: added.filter(r => !r.upspring_id).map(({ bytes, ...r }) => r), missing_files: assets.length ? [] : mentioned, destination: dest, evidence, runs, mode: cfg.mode };
 }
 
