@@ -128,6 +128,7 @@ function ensureStyle() {
 .swd-ad .cta{flex:none;line-height:1;border-radius:999px;white-space:nowrap}
 .swd-ad .trust{display:flex;align-items:center;white-space:nowrap;line-height:1.2;max-width:100%}
 .swd-ad .trust .tt{white-space:inherit}
+.swd-ad .trust svg.stars{flex:none}
 .swd-ad .bandrow{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:center}
 .swd-ad .qa{position:absolute;left:0;top:0;pointer-events:none;display:none}
 .swd-show-checks .swd-ad .qa{display:block}
@@ -141,6 +142,8 @@ function ensureStyle() {
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** Words as spans, so the lines the browser makes can be read back word by word. */
 const spans = (s) => String(s ?? '').split(/(\s+)/).map(p => (/^\s+$/.test(p) ? ' ' : p ? `<span class="w">${esc(p)}</span>` : '')).join('');
+/** The headline's words; a brief's " / " is where it breaks the line, so it breaks there instead of printing the slash. */
+const hlSpans = (s) => String(s ?? '').split(/\s+\/\s+/).map(spans).join(' <br>');
 const RATING = /\b(rated|stars?|reviews?)\b|★/i;
 const starSvg = (n, size, color) => `<svg class="stars" width="${n * size + (n - 1) * size * 0.18}" height="${size}" viewBox="0 0 ${n * 100 + (n - 1) * 18} 100" aria-hidden="true">${
   Array.from({ length: n }, (_, i) => `<polygon fill="${color}" transform="translate(${i * 118},0)" points="${STAR}"/>`).join('')}</svg>`;
@@ -177,7 +180,7 @@ function adHTML(spec, words, F, P, u) {
   const parts = [];
   if (words.offer) parts.push(`<div class="badge" data-role="badge" style="${font(F.cta)};font-size:${Math.round(32 * u)}px;padding:${Math.round(16 * u)}px ${Math.round(30 * u)}px;margin-bottom:${g(26)}px;background:${C.badgeBg};--c:${C.badgeFg};color:var(--c)">${spans(words.offer)}</div>`);
   if (words.eyebrow) parts.push(`<div class="eyebrow" data-role="eyebrow" style="${font(F.cta)};font-size:${Math.round(28 * u)}px;letter-spacing:0.18em;margin-bottom:${g(22)}px;--c:${C.eyebrow};color:var(--c)">${spans(words.eyebrow)}</div>`);
-  parts.push(`<h2 class="hl" data-role="hl" style="${font(F.headline)};line-height:0.88;letter-spacing:${(F.headline.tracking || 0) / 100 || -0.005}em;${F.headline.upper ? 'text-transform:uppercase;' : ''}--c:${C.hl};color:var(--c)">${spans(words.hl)}</h2>`);
+  parts.push(`<h2 class="hl" data-role="hl" style="${font(F.headline)};line-height:0.88;letter-spacing:${(F.headline.tracking || 0) / 100 || -0.005}em;${F.headline.upper ? 'text-transform:uppercase;' : ''}--c:${C.hl};color:var(--c)">${hlSpans(words.hl)}</h2>`);
   parts.push(`<div class="rule" data-role="rule" style="width:${Math.round(120 * u)}px;height:${Math.max(6, Math.round(10 * u))}px;margin:${g(28)}px 0 ${g(24)}px;background:${C.rule}"></div>`);
   if (words.sub) parts.push(`<p class="sub" data-role="sub" style="${font(F.body)};line-height:1.2;margin-bottom:${g(34)}px;--c:${C.sub};color:var(--c)">${spans(words.sub)}</p>`);
   if (words.cta) parts.push(`<div class="cta" data-role="cta" style="${font(F.cta)};font-size:${Math.round(34 * u)}px;padding:${g(26)}px ${Math.round(58 * u)}px;background:${C.ctaBg};--c:${C.ctaFg};color:var(--c)${F.cta.upper ? ';text-transform:uppercase;letter-spacing:0.06em' : ''}">${spans(words.cta)}</div>`);
@@ -248,7 +251,7 @@ function fitType(ad, spec, log) {
   return { hs, ss: sub ? ss : null, fits };
 }
 
-const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const norm = (s) => String(s || '').replace(/\s+\/\s+/g, ' ').replace(/\s+/g, ' ').trim(); // a brief's " / " is a line break, not a word
 
 function check(ad, spec, words, type, k) {
   const R = ad.getBoundingClientRect();

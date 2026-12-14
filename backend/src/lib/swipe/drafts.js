@@ -74,7 +74,7 @@ const SYSTEM = `You are Swipe, the static-ad partner for Particle's in-house des
 You read ONE design ticket and prepare its drafts: the words of each version, a master layout and a photograph for each. Code then sets the type, measures it and checks it — you never draw.
 
 Rules:
-- Words come from the ticket. When it lists V1, V2, V3… lines, each version's headline is that line word for word (only obvious typos fixed). One version per V-line, in order.
+- Words come from the ticket. When it lists V1, V2, V3… lines, each version's headline is that line word for word (only obvious typos fixed), without its label ("Headline:", "Top line:") or layout notes. One version per V-line, in order. " / " in a line is a line break: keep it.
 - Never invent claims, numbers, prices, discounts, guarantees, ratings, reviews or testimonials. offer and trust are "" unless the ticket states them.
 - Subtitle: the brief's own supporting line when it has one; else one short line made only from facts the brief states (set sub_from_brief false); "" when nothing fits.
 - Headlines are set huge in a heavy condensed face: a long headline will be refused by the checks, so never lengthen one.
@@ -88,6 +88,15 @@ function versionCount(t, copy) {
   return Math.max(1, Math.min(6, copy.length || Number(t.versions) || 3));
 }
 
+/** "GRAVITÉ / Made for men / adored by women" on a card → the product's name is already on the ad: the words after it. (pure) */
+function leadOff(text, names) {
+  const parts = String(text || '').split(/\s+\/\s+/);
+  const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const known = names.map(norm).filter(Boolean);
+  if (parts.length > 1 && known.some(k => k === norm(parts[0]) || k.endsWith(` ${norm(parts[0])}`))) parts.shift();
+  return parts.join(' / ');
+}
+
 /** Claude's read → safe draft words; the brief's V-lines always win. (pure) */
 function shapeBrief(out, t, copy) {
   const lane = t.lane || 'Particle';
@@ -99,8 +108,8 @@ function shapeBrief(out, t, copy) {
     const v = copy[i]?.v || i + 1;
     const layout = LAYOUT_KEYS.includes(c.layout) ? c.layout : LAYOUT_KEYS[i % 3];
     versions.push({
-      v, hl: clean(copy[i]?.text || c.hl, 160), hl_from_brief: !!copy[i],
-      sub: clean(c.sub, 200), sub_from_brief: !!c.sub_from_brief,
+      v, hl: clean(copy[i] ? leadOff(copy[i].text, [out?.eyebrow, ...(t.products || [])]) : c.hl, 160), hl_from_brief: !!copy[i],
+      sub: clean(copy[i]?.sub || c.sub, 200), sub_from_brief: !!copy[i]?.sub || !!c.sub_from_brief,
       layout, alt_layout: LAYOUT_KEYS.includes(c.alt_layout) && c.alt_layout !== layout ? c.alt_layout : LAYOUT_KEYS.find(k => k !== layout),
       photo: clean(c.photo, 900) || clean(out?.look, 400), use_reference: !!c.use_reference, why: clean(c.why, 240),
     });

@@ -21,6 +21,27 @@ test('the brief’s V-lines are the headlines, word for word, whatever Claude wr
   assert.equal(D.shapeBrief(out, { lane: 'SFY' }, copy).cta, 'Read More');
 });
 
+test('the brief\'s V-lines without their labels, notes or the product\'s name (blind test, 14 Dec 2026)', () => {
+  const { copyFromTicket } = require('../src/lib/swipe/deal');
+  const brief = [
+    'V1 — Headline: WHAT MEN DO ABOUT EYE BAGS. Left column, under the cold-water photo (X): Sleep it off · Cold water · Stay out of the photo.',
+    'V2 — Top line: “I thought eye creams were a scam. Then I watched my under-eyes tighten in 90 seconds.”',
+    'V3 quote box: “I like it. Even better, my wife likes it.” — J. Veal, Lawton, OK',
+    'V4 card: GRAVITÉ / Made for men / adored by women',
+    'V5 Headline: Now My Wife Can\'t Stop Looking At Me', 'V5 Subtitle: The 6-in-1 face cream for men',
+    'V6: Results: in 90 seconds',
+  ].join('\n');
+  const copy = copyFromTicket(brief);
+  assert.deepEqual(copy.map(c => c.text), ['WHAT MEN DO ABOUT EYE BAGS.', 'I thought eye creams were a scam. Then I watched my under-eyes tighten in 90 seconds.',
+    '“I like it. Even better, my wife likes it.”', 'GRAVITÉ / Made for men / adored by women', 'Now My Wife Can\'t Stop Looking At Me', 'Results: in 90 seconds']);
+  assert.equal(copy[2].sub, '— J. Veal, Lawton, OK');
+  assert.equal(copy[4].sub, 'The 6-in-1 face cream for men');
+  const b = D.shapeBrief({ eyebrow: 'Gravité', versions: [{ sub: 'Claude’s line' }] }, { lane: 'Particle', products: ['Gravité'] }, copy);
+  assert.equal(b.versions[3].hl, 'Made for men / adored by women');   // the name is on the ad already; " / " stays a line break
+  assert.equal(b.versions[4].sub, 'The 6-in-1 face cream for men');
+  assert.equal(b.versions[4].sub_from_brief, true);
+});
+
 test('no V-lines → the Versions column decides how many, capped at 6', () => {
   assert.equal(D.versionCount({ versions: 4 }, []), 4);
   assert.equal(D.versionCount({ versions: 12 }, []), 6);

@@ -12,16 +12,44 @@ const { TEMPLATES } = require('./layout');
 const MODEL = 'claude-opus-5-5';
 const KILL_REASONS = ['off-brand', 'weak hook', 'wrong product', 'seen it'];
 
-/** "V1 Headline: F*ck You, Thinning Crown." / "V2: …" → [{ v, text }] from the ticket's own text. (pure) */
+// A label the brief puts before a version's words ("V1 Headline:", "V1 — Top line:", "V2 quote box:"). Only these words count
+// as a label, so a headline with its own colon ("Results: in 90 seconds") keeps it.
+const LABEL = '(?:main |big |top |hero )?(?:headline|header|hook|copy|title|line|text|quote(?: box)?|card|caption|overlay|tagline|slogan|testimonial|review|sub(?:title|line|head|headline)?|supporting(?: line| text)?|body(?: copy)?|small line)';
+const LABELLED = new RegExp(`^(${LABEL})\\s*[:\\-–—]\\s*(.+)$`, 'i');
+const SUB = /^(?:sub(?:title|line|head|headline)?|supporting(?: line| text)?|body(?: copy)?|small line)$/i;
+
+/** Layout notes after the words ("WHAT MEN DO ABOUT EYE BAGS. Left column, under the photo (X): …") → just the words. (pure) */
+function dropNotes(s) {
+  const colon = s.search(/[^\d\s]\s*:\s/);
+  if (colon < 0) return s;
+  const ends = [...s.slice(0, colon).matchAll(/[.!?…][”’"']?(?=\s)/g)];
+  if (!ends.length) return s;
+  const cut = ends[ends.length - 1].index + ends[ends.length - 1][0].length;
+  return s.length - cut >= 40 ? s.slice(0, cut).trim() : s;
+}
+
+/** "V1 Headline: F*ck You, Thinning Crown." / "V2: …" / "V1 — Top line: …" / "V1 Subtitle: …" → [{ v, text, sub? }] from the
+ *  ticket's own text: the label and any layout notes left out, a quote's own marks kept, its "— name" kept apart. (pure) */
 function copyFromTicket(...texts) {
-  const out = new Map();
+  const out = new Map(); const subs = new Map();
   for (const t of texts) {
     for (const line of String(t || '').split(/\r?\n/)) {
-      const m = line.match(/^\s*(?:[-•*]\s*)?V\s*0?(\d{1,2})\s*(?:headline|hook|copy|title)?\s*[:\-–—.)]\s*(.+?)\s*$/i);
-      if (m && !out.has(Number(m[1])) && m[2].length > 1) out.set(Number(m[1]), m[2].replace(/^["“]|["”]$/g, ''));
+      const m = line.match(new RegExp(`^\\s*(?:[-•*]\\s*)?V\\s*0?(\\d{1,2})\\s*(${LABEL})?\\s*[:\\-–—.)]\\s*(.+?)\\s*$`, 'i'));
+      if (!m) continue;
+      const v = Number(m[1]); let label = (m[2] || '').trim(); let text = m[3];
+      const inner = !label && text.match(LABELLED);
+      if (inner) { label = inner[1]; text = inner[2]; }
+      text = dropNotes(text.trim());
+      if (/quote|testimonial|review/i.test(label) || /^[“"][^”"]+[”"]\s*[—–-]\s*\S/.test(text)) {
+        const q = text.match(/^([“"][^”"]+[”"])\s*[—–-]\s*(.+)$/);
+        if (q) { text = q[1]; if (!subs.has(v)) subs.set(v, `— ${q[2]}`); }
+      } else text = text.replace(/^["“]|["”]$/g, '');
+      if (text.length < 2) continue;
+      if (SUB.test(label)) { if (!subs.has(v)) subs.set(v, text); continue; }
+      if (!out.has(v)) out.set(v, text);
     }
   }
-  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([v, text]) => ({ v, text }));
+  return [...out.entries()].sort((a, b) => a[0] - b[0]).map(([v, text]) => (subs.has(v) ? { v, text, sub: subs.get(v) } : { v, text }));
 }
 
 const LAYOUT_SPEC = {

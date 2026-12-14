@@ -282,10 +282,11 @@ async function drawDesign(fr, layers) {
       const g = figma.group([r, t], fr); g.name = l.name || 'CTA';
       continue;
     } else if (l.kind === 'stars') {
-      const kids = []; const gap = h * 0.18;
-      for (let i = 0; i < (l.n || 5); i++) {
-        const st = figma.createStar(); fr.appendChild(st); st.pointCount = 5; st.innerRadius = 0.38; st.resize(h, h);
-        st.x = l.x + i * (h + gap); st.y = l.y; st.fills = solid(l.color || '#F5EDA0'); st.name = 'Star'; kids.push(st);
+      // the stars fit the measured box: never wider than it (they ran into the words when the browser had squeezed them)
+      const kids = []; const n = l.n || 5; const s = Math.max(1, Math.min(h, w / (n + (n - 1) * 0.18))); const gap = s * 0.18;
+      for (let i = 0; i < n; i++) {
+        const st = figma.createStar(); fr.appendChild(st); st.pointCount = 5; st.innerRadius = 0.38; st.resize(s, s);
+        st.x = l.x + i * (s + gap); st.y = l.y + (h - s) / 2; st.fills = solid(l.color || '#F5EDA0'); st.name = 'Star'; kids.push(st);
       }
       const g = figma.group(kids, fr); g.name = l.name || 'Stars';
       continue;
