@@ -10,14 +10,16 @@ const db = require('../../db');
 const TTL = 5 * 60 * 1000;
 let cache = { at: 0, ids: null };
 
-/** Monday ids of the CP accounts with the Creative role. An empty set when it can't be read (then roles are guessed as before). */
+/** Monday ids of the CP accounts with the Creative role. An empty set when it can't be read (then roles are guessed as before).
+ * user_monday.user_id is text and users.id is a uuid, hence u.id::text (without it the lookup failed on the live data). */
 async function creativeIds() {
   if (cache.ids && Date.now() - cache.at < TTL) return cache.ids;
   try {
-    const { rows } = await db.query(`SELECT DISTINCT um.monday_user_id::text AS id FROM users u JOIN user_monday um ON um.user_id = u.id
+    const { rows } = await db.query(`SELECT DISTINCT um.monday_user_id::text AS id FROM users u JOIN user_monday um ON um.user_id = u.id::text
       WHERE u.role = 'Creative' AND u.active IS NOT FALSE AND u.deleted_at IS NULL AND um.monday_user_id IS NOT NULL`);
     cache = { at: Date.now(), ids: new Set(rows.map(r => String(r.id))) };
-  } catch {
+  } catch (e) {
+    console.warn('[studio/team] creative team lookup failed, roles are guessed:', e.message);
     cache = { at: Date.now(), ids: new Set() };
   }
   return cache.ids;
