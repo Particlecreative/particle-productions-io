@@ -10,6 +10,7 @@
 const monday = require('../monday');
 const W = require('../creative/week');
 const { getCreativeConfig } = require('../creative/config');
+const { creativeIds, roleFor } = require('./team');
 const { classifyDeliveries, sundayReview } = require('../creative/classify');
 const { normalizeItem, trackedInWindow, knownProductsOf } = require('../creative/snapshot');
 const { statusSpans, activeSpans, splitEffort, workSlices, taskLife, statusSince } = require('./effort');
@@ -279,7 +280,8 @@ async function buildStudio({ brandId = 'particle', from, to, now = Date.now(), f
     }
   }));
 
-  // People: assignees by board (role = board they work on most) + requesters
+  // People: assignees + requesters. Only the creative team (Creative accounts + the team setting) are designers / editors;
+  // anyone else put on a ticket is 'other' (Tomer, 14 Dec 2026 — lib/studio/team.js)
   const roleCount = {};
   const reqIds = new Set();
   for (const it of Object.values(items)) {
@@ -301,6 +303,7 @@ async function buildStudio({ brandId = 'particle', from, to, now = Date.now(), f
     const raw = t?.display_name || u?.name || `User ${uid}`;
     return /@/.test(raw) ? raw.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : raw;
   };
+  const team = await creativeIds();
   const people = {};
   for (const [uid, rc] of Object.entries(roleCount)) {
     const t = config.team?.[uid] || {};
@@ -312,7 +315,7 @@ async function buildStudio({ brandId = 'particle', from, to, now = Date.now(), f
       name: nameOf(uid),
       photo: userMap[uid]?.photo_small || userMap[uid]?.photo_thumb_small || null,
       email: userMap[uid]?.email || null,
-      role: t.role || ((rc.video || 0) > (rc.design || 0) ? 'video' : 'design'),
+      role: roleFor(uid, rc, t, team),
       counts: rc,
     };
   }

@@ -61,7 +61,7 @@ export default function StudioAssistant({ data }) {
           timeline: it.timeline || null, deadline: it.deadline || null, status: label(it.status), open: it.open !== false,
           product: label(it.product), requester: (it.requested_by || []).map(nameOf).filter(Boolean).join(', '), priority: label(it.priority).replace(/[^\w\s-]/g, '').trim(),
         })),
-        people: Object.values(data.people || {}).map(p => ({ id: String(p.id), name: p.name, division: p.division, out: (p.out || []).map(o => ({ start: o.start, end: o.end })) })),
+        people: Object.values(data.people || {}).filter(p => p.role === 'design' || p.role === 'video').map(p => ({ id: String(p.id), name: p.name, division: p.division, out: (p.out || []).map(o => ({ start: o.start, end: o.end })) })),
         statuses: Object.fromEntries(Object.entries(data.boards || {}).map(([b, v]) => [b, (v.statuses || []).map(s => s.label)])),
       },
     };

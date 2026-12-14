@@ -211,6 +211,7 @@ async function run(payload, { brandId = 'particle' } = {}) {
   if (!it.timeline) return done;
 
   for (const pid of it.people) {
+    if (data.people?.[pid] && !['design', 'video'].includes(data.people[pid].role)) continue;   // not on the creative team (team.js)
     const role = data.people?.[pid]?.role || it.board;
     const cap = C.perDay(data.capacity_week, role);
     const r = makeRoom({ person: pid, items, cap, today, days: C.workdays(it.timeline.from, it.timeline.to), settings: s, protect: new Set([String(it.id)]), out: data.people?.[pid]?.out || [] });

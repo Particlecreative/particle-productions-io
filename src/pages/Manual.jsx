@@ -76,6 +76,10 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '14 Dec 2026', items: [
+    '👥 The Studio knows who the creative team is: only people with the Creative role in CP (and editors the team setting adds) count as designers and video editors. Someone else put on a ticket — a manager, a requester — keeps their name on the ticket but no longer shows as a designer in Workload, Creative Control or Time tracking, gets no capacity, and is never offered work by Auto-plan, the suggestions or Ask the Studio. Creative Weekly gives person slides to the team only.',
+    '🃏 Swipe drafts read the brief’s V-lines cleanly: labels like “Headline:” or “Top line:” and layout notes stay out of the ad, “V1 Subtitle:” becomes the subtitle, and a “ / ” in a line is where the headline breaks.',
+  ] },
   { date: '13 Dec 2026', items: [
     '🎬 Higgsfield story films read like a story now: in Medium and in the Monday update the film opens with the idea in one line, then each beat in order — what we see (the hero shot starred) and what they say — then the end card, the product moment, who and where, look and sound, and the weak spot to watch. The Ads Studio how-to steps come last (folded in Medium). New films are also told to keep to one thread: no side gags, nothing referred to before it’s shown, the brief and the script saying the same thing.',
     '📊 Clearer scores: a brief’s Evidence score now says what it rests on — a named winning ad, the Upspring account read, customers’ own words, brand facts, our past briefs — instead of a flat 70 for every brief. Story films are no longer marked down for what the format itself asks for (60 seconds, no before/after or doctors, the story-film test). The score breakdown shows where the points went and how the brief ranks against the last 30 days — the scorer rarely goes past the high 70s, so a 70 is a good brief. Scores already given stay as they are until a brief is checked again.',

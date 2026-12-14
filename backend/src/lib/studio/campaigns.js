@@ -6,6 +6,7 @@ const monday = require('../monday');
 const { getCreativeConfig } = require('../creative/config');
 const { normalizeItem, knownProductsOf } = require('../creative/snapshot');
 const { boardStatuses } = require('./data');
+const { creativeIds, roleFor } = require('./team');
 
 // Timers, files and brief text aren't shown here — leaving them out keeps ~800 items quick
 const SKIP = new Set(['working_time', 'files', 'concept', 'hook', 'finished_files']);
@@ -71,11 +72,12 @@ async function buildCampaigns({ brandId = 'particle', now = Date.now(), force = 
     return /@/.test(raw) ? raw.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase()) : raw;
   };
   const photoOf = (uid) => userMap[uid]?.photo_small || userMap[uid]?.photo_thumb_small || null;
+  const team = await creativeIds();
   const people = {};
   for (const [uid, rc] of Object.entries(roleCount)) {
     const t = config.team?.[uid] || {};
     if (t.hidden) continue;
-    people[uid] = { id: uid, name: nameOf(uid), photo: photoOf(uid), role: t.role || ((rc.video || 0) > (rc.design || 0) ? 'video' : 'design'), counts: rc };
+    people[uid] = { id: uid, name: nameOf(uid), photo: photoOf(uid), role: roleFor(uid, rc, t, team), counts: rc };
   }
   const requesters = {};
   for (const uid of reqIds) requesters[uid] = { id: uid, name: nameOf(uid), photo: photoOf(uid) };

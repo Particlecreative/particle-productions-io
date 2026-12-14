@@ -635,6 +635,8 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
   let users = [];
   try { users = await monday.usersByIds(Object.keys(roleCount)); } catch (e) { warnings.push(`People lookup failed (${e.message})`); }
   const userMap = Object.fromEntries(users.map(u => [String(u.id), u]));
+  // only the creative team gets a designer / editor role (and a person slide) — lib/studio/team.js
+  const team = await require('../studio/team').creativeIds();
   const people = {};
   for (const [uid, rc] of Object.entries(roleCount)) {
     const u = userMap[uid] || {};
@@ -648,7 +650,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
       name: t.display_name || sp?.name || u.name || `User ${uid}`,
       title: u.title || '',
       photo: u.photo_small || u.photo_thumb_small || sp?.photo || null,
-      role: t.role || sp?.role || (rc.video >= rc.design ? (rc.video ? 'video' : 'design') : 'design'),
+      role: t.role || sp?.role || (team.size && !team.has(String(uid)) ? 'other' : (rc.video >= rc.design ? (rc.video ? 'video' : 'design') : 'design')),
       order: t.order ?? null,
       enabled: u.enabled !== false,
     };

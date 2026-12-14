@@ -167,7 +167,7 @@ export default function TimeTracking({ data, items, allItems, range, f, setF }) 
   const cols = useMemo(() => days(range.from, range.to), [range]);
   const showDays = cols.length <= 14;
   const people = Object.values(data.people)
-    .filter(p => (!f.people.length || f.people.includes(p.id)) && (allItems.some(i => i.people.includes(p.id)) || p.effort_s || p.clocked_s))
+    .filter(p => (p.role === 'design' || p.role === 'video') && (!f.people.length || f.people.includes(p.id)) && (allItems.some(i => i.people.includes(p.id)) || p.effort_s || p.clocked_s))
     .sort((a, b) => (a.role === b.role ? (b.effort_s || 0) - (a.effort_s || 0) : a.role === 'design' ? -1 : 1));
   const toggle = (id) => setOpen(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Work done this period on tasks whose timeline is another week
