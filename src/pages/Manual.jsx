@@ -78,6 +78,7 @@ const GROWTH_WHATS_NEW = [
 const CREATIVE_WHATS_NEW = [
   { date: '14 Dec 2026', items: [
     '👥 The Studio knows who the creative team is: only people with the Creative role in CP (and editors the team setting adds) count as designers and video editors. Someone else put on a ticket — a manager, a requester — keeps their name on the ticket but no longer shows as a designer in Workload, Creative Control or Time tracking, gets no capacity, and is never offered work by Auto-plan, the suggestions or Ask the Studio. Creative Weekly gives person slides to the team only.',
+    '✨ “Ask the Studio” steps aside while a task, a list, the ticket form or a confirm is open, so it no longer covers buttons like Archive; it comes back, chat and all, when you close it.',
     '🃏 Swipe drafts read the brief’s V-lines cleanly: labels like “Headline:” or “Top line:” and layout notes stay out of the ad, “V1 Subtitle:” becomes the subtitle, and a “ / ” in a line is where the headline breaks.',
   ] },
   { date: '13 Dec 2026', items: [

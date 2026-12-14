@@ -43,6 +43,18 @@ export default function StudioAssistant({ data }) {
   const inputRef = useRef(null);
   const toggle = (v) => { setOpen(v); try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
 
+  // Pop-ups come first (Tomer, 14 Dec 2026: the button sat on the task drawer's Archive and on its "archive?" confirm).
+  // While any full-screen layer is showing (a task, a task list, the ticket form, a confirm, a menu), the button and
+  // the chat step aside; they come back, chat and all, when it closes.
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    let raf = 0;
+    const check = () => { raf = 0; setCovered([...document.querySelectorAll('.fixed.inset-0')].some(el => el.getClientRects().length > 0)); };
+    const mo = new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(check); });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    check();
+    return () => { mo.disconnect(); if (raf) cancelAnimationFrame(raf); };
+  }, []);
   useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 50); }, [open]);
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }); }, [msgs, busy]);
 
@@ -224,6 +236,7 @@ export default function StudioAssistant({ data }) {
     </div>
   );
 
+  if (covered) return null;
   return createPortal(open ? panel : launcher, document.body);
 }
 
