@@ -114,6 +114,7 @@ app.use('/api/captain', require('./routes/captain'));   // Captain Caption 🧑�
 app.use('/api/medium', require('./routes/medium'));     // MEDIUM 🔮 creative strategist (writing runs in the captain-worker)
 app.use('/api/swipe-bridge', require('./routes/swipeBridge')); // the Swipe builder Figma plugin (its own key, no sign-in)
 app.use('/api/swipe', require('./routes/swipe'));       // SWIPE 🃏 Meta ad design generator (crawls + builds run in the swipe-worker)
+app.use('/api/brain', require('./routes/brain'));       // Particle Brain → CP, read-only: its own key, REST + MCP (15 Dec 2026)
 app.use('/api/me', require('./routes/me'));             // your own Monday connection, page views (Team activity)
 app.use('/api/growth', require('./routes/growth'));     // Growth Studio: the Ads Library hand-off to AfterLife
 app.use('/api/activity', require('./routes/activity')); // (admins) Team activity

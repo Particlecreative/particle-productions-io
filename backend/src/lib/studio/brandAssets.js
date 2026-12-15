@@ -274,8 +274,8 @@ async function maybeReindex(brandId, sources) {
 // ── Brand token ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const secret = () => `${process.env.CREATIVE_MEDIA_SECRET || process.env.JWT_SECRET || 'dev'}:brand-kit`;
 const sign = (body) => crypto.createHmac('sha256', secret()).update(body).digest('base64url').slice(0, 32);
-function brandToken(brandId, now = Date.now()) {
-  const e = now + TOKEN_TTL_MS;
+function brandToken(brandId, now = Date.now(), ttlMs = TOKEN_TTL_MS) {
+  const e = now + ttlMs;   // the page: 12 h; links handed to Particle Brain: 7 days (lib/brain/links.js)
   const body = Buffer.from(JSON.stringify({ b: String(brandId), e })).toString('base64url');
   return { token: `${body}.${sign(body)}`, expires_at: new Date(e).toISOString() };
 }

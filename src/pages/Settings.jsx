@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { getSettings, updateSettings, getImprovementTickets, createImprovementTicket, updateImprovementTicket, deleteImprovementTicket, generateId, getBrands, createBrand, updateBrand, deleteBrand, getProductions, bulkCreateLineItems, bulkCreateCastMembers, getDriveAuthUrl, getDriveStatus } from '../lib/dataService';
 import { LIST_META, getListItemColor } from '../lib/listService';
 import clsx from 'clsx';
+import BrainAccess from '../components/settings/BrainAccess';
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Single editable list card
@@ -1427,6 +1428,9 @@ export default function Settings() {
       {/* ── Integrations tab ──────────────────────────────────────────────────── */}
       {tab === 'integrations' && isSuperAdmin && (
         <div className="max-w-xl space-y-5">
+          {/* Particle Brain reads CP (15 Dec 2026) */}
+          <BrainAccess />
+
           {/* Studio connections live inside the Studio page */}
           <section className="brand-card">
             <div className="flex items-center gap-2 mb-1">
