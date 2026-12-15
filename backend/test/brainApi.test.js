@@ -100,7 +100,7 @@ test('Tools: "fc commercials", the latest logo, fonts, product images, one produ
   assert.deepEqual(s.commercials.commercials.map(c => c.title), ['Infomercial 120s']);
   assert.equal(s.commercials.commercials[0].files[0].url, 'https://www.dropbox.com/scl/fi/1');
 
-  const logo = await D.TOOLS.search.run('particle', { query: 'link to latest logo' });
+  const logo = await D.TOOLS.search.run('particle', { query: 'link to latest logo' }, { keyId: 3 });
   assert.equal(logo.brand_files.files[0].name, 'Particle_Logo_Primary.svg');   // the old one goes last
   assert.ok(!logo.brand_files.files.some(f => f.name === 'CTA_logo_url.mp4'));   // a video called "logo" is not the logo
   const words = await D.TOOLS.search.run('particle', { query: 'infomercial' });
@@ -108,15 +108,19 @@ test('Tools: "fc commercials", the latest logo, fonts, product images, one produ
   assert.equal(words.commercials.commercials[0].title, 'Infomercial 120s');
   const few = await D.TOOLS.search.run('particle', { query: 'commercials', limit: 1 });
   assert.match(few.note, /2 commercials \(list_tv_commercials limit=200\)/);
-  assert.match(logo.brand_files.files[0].download_url, /\/api\/studio\/brand\/f\/aaaaaaaaaaaaaaaaaaa2\/download\?bt=/);
+  assert.match(logo.brand_files.files[0].download_url, /\/api\/brain\/b\/aaaaaaaaaaaaaaaaaaa2\/download\?k=3&s=[\w-]{32}$/);
+  assert.equal(logo.brand_files.links_expire, undefined);                         // links don't expire
+  const again = await D.TOOLS.find_brand_files.run('particle', { kind: 'logo' }, { keyId: 3 });
+  assert.equal(again.files.find(f => f.name === 'Particle_Logo_Primary.svg').view_url, logo.brand_files.files[0].view_url);   // same file, same link
 
   const fonts = await D.TOOLS.search.run('particle', { query: 'what are our fonts' });
   assert.equal(fonts.brand_kit.typefaces[0].name, 'Neue Haas Grotesk Display');
   assert.equal(fonts.brand_kit.font_files[0].styles[0].style, 'Roman');
 
-  const pics = await D.TOOLS.get_product_images.run('particle', { product: 'fc' });
+  const pics = await D.TOOLS.get_product_images.run('particle', { product: 'fc' }, { keyId: 3 });
   assert.equal(pics.products.length, 1);
-  assert.match(pics.products[0].cutout.url, /\/api\/brain\/f\/cutout\/facecream\?e=\d+&s=/);
+  assert.match(pics.products[0].cutout.url, /\/api\/brain\/f\/cutout\/facecream\?k=3&s=[\w-]{32}$/);
+  assert.equal(pics.links_expire, undefined);
   assert.equal(pics.products[0].photos[0].name, 'fc_front.png');
 
   const p = await D.TOOLS.get_production.run('particle', { id: 'prd26-80' });
@@ -167,7 +171,7 @@ test('MCP: initialize, tools/list, tools/call, notifications, errors', async () 
   assert.deepEqual(await MCP.respond({ jsonrpc: '2.0', method: 'notifications/initialized' }, {}), { status: 202, body: null });
 });
 
-test('Keys: header only, a minute\'s budget, and signed picture links that expire', () => {
+test('Keys: header only, a minute\'s budget; file links never expire, always the same, signed for one key', () => {
   const key = `pcp_${'x'.repeat(32)}`;
   assert.equal(A.keyFrom({ headers: { authorization: `Bearer ${key}` } }), key);
   assert.equal(A.keyFrom({ headers: { 'x-api-key': key } }), key);
@@ -178,21 +182,32 @@ test('Keys: header only, a minute\'s budget, and signed picture links that expir
   assert.equal(allowed, A.RATE_PER_MIN);
   assert.equal(A.allow(7, 62000), true);                                     // the next minute
 
-  const url = new URL(Lk.productImageUrl('cutout', 'facecream'));
+  const url = new URL(Lk.productImageUrl('cutout', 'facecream', 3));
+  assert.equal(Lk.productImageUrl('cutout', 'facecream', 3), url.href);          // the same link every time (no date in it)
   const [kind, key2] = url.pathname.split('/').slice(-2);
-  assert.equal(Lk.verifyProductImage(kind, key2, url.searchParams.get('e'), url.searchParams.get('s')), true);
-  assert.equal(Lk.verifyProductImage('sheet', key2, url.searchParams.get('e'), url.searchParams.get('s')), false);  // another picture
-  assert.equal(Lk.verifyProductImage(kind, 'gravite', url.searchParams.get('e'), url.searchParams.get('s')), false);
-  const old = new URL(Lk.productImageUrl('cutout', 'facecream', Date.now() - 8 * 24 * 3600e3));
-  assert.equal(Lk.verifyProductImage('cutout', 'facecream', old.searchParams.get('e'), old.searchParams.get('s')), false);
-  assert.equal(Lk.productImageUrl('cutout', '../etc'), null);
+  const sg = url.searchParams.get('s');
+  assert.equal(Lk.verifyLink(kind, key2, url.searchParams.get('k'), sg), 3);
+  assert.equal(Lk.verifyLink('sheet', key2, '3', sg), null);                     // another picture
+  assert.equal(Lk.verifyLink(kind, 'gravite', '3', sg), null);
+  assert.equal(Lk.verifyLink(kind, key2, '4', sg), null);                        // signed for key 3 only
+  const brand = new URL(Lk.brandFileLinker(3)('aaaaaaaaaaaaaaaaaaa2').download);
+  assert.equal(Lk.verifyLink('brand', 'aaaaaaaaaaaaaaaaaaa2', brand.searchParams.get('k'), brand.searchParams.get('s')), 3);
+  assert.equal(Lk.verifyLink('brand', 'bbbbbbbbbbbbbbbbbbb2', '3', brand.searchParams.get('s')), null);
+  assert.equal(Lk.productImageUrl('cutout', '../etc', 3), null);
+  assert.equal(Lk.productImageUrl('cutout', 'facecream'), null);                 // no key, no link
+  assert.equal(Lk.brandFileLinker(null)('aaaaaaaaaaaaaaaaaaa2').view, null);
 });
 
 test('HTTP: no key → 401; a real key → MCP answers; an unknown or revoked key → 401; every call logged', async () => {
   const good = `pcp_${'g'.repeat(32)}`;
   const logged = [];
   const keep = db.query;
+  let revoked = false;
+  A._active.clear();
   db.query = async (sql, params = []) => {
+    if (/SELECT id, brand_id FROM brain_api_keys WHERE id = \$1 AND revoked_at IS NULL/.test(sql)) return { rows: params[0] === 3 && !revoked ? [{ id: 3, brand_id: 'particle' }] : [] };
+    if (/UPDATE brain_api_keys SET revoked_at/.test(sql)) { revoked = true; return { rows: [{ id: 3 }] }; }
+    if (/SELECT sheet_jpeg/.test(sql)) return { rows: params[0] === 'facecream' ? [{ bytes: Buffer.from('JPEGBYTES'), label: 'Face Cream' }] : [] };
     if (/SELECT id, label, brand_id, key_hash FROM brain_api_keys/.test(sql)) {
       return { rows: params[0] === A.hashKey(good) ? [{ id: 3, label: 'Brain', brand_id: 'particle', key_hash: A.hashKey(good) }] : [] };
     }
@@ -216,8 +231,15 @@ test('HTTP: no key → 401; a real key → MCP answers; an unknown or revoked ke
     const note = await fetch(`${base}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${good}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
     assert.equal(note.status, 202);
     assert.equal((await fetch(`${base}/mcp`, { headers: { Authorization: `Bearer ${good}` } })).status, 405);
-    const pic = await fetch(`${base}/f/cutout/facecream?e=1&s=x`);
-    assert.equal(pic.status, 403);
+    const pic = await fetch(`${base}/f/cutout/facecream?k=3&s=x`);
+    assert.equal(pic.status, 403);                                                  // a made-up signature
+    const sheetUrl = Lk.productImageUrl('sheet', 'facecream', 3).replace(/^https?:\/\/[^/]+\/api\/brain/, base);
+    const sheet = await fetch(sheetUrl);
+    assert.equal(sheet.status, 200);
+    assert.equal(await sheet.text(), 'JPEGBYTES');
+    assert.equal(sheet.headers.get('cache-control'), 'no-cache');                  // always the picture as it is now
+    assert.equal(await A.revokeKey(3, { name: 'Tomer' }), true);
+    assert.equal((await fetch(sheetUrl)).status, 403);                              // revoked → its links stop at once
     await new Promise(r => setTimeout(r, 20));
     assert.ok(logged.some(p => p[2] === 'auth' && p[4] === 401));
   } finally {

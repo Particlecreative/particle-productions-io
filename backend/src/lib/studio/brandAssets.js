@@ -274,8 +274,8 @@ async function maybeReindex(brandId, sources) {
 // ── Brand token ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const secret = () => `${process.env.CREATIVE_MEDIA_SECRET || process.env.JWT_SECRET || 'dev'}:brand-kit`;
 const sign = (body) => crypto.createHmac('sha256', secret()).update(body).digest('base64url').slice(0, 32);
-function brandToken(brandId, now = Date.now(), ttlMs = TOKEN_TTL_MS) {
-  const e = now + ttlMs;   // the page: 12 h; links handed to Particle Brain: 7 days (lib/brain/links.js)
+function brandToken(brandId, now = Date.now()) {
+  const e = now + TOKEN_TTL_MS;
   const body = Buffer.from(JSON.stringify({ b: String(brandId), e })).toString('base64url');
   return { token: `${body}.${sign(body)}`, expires_at: new Date(e).toISOString() };
 }
@@ -392,7 +392,7 @@ const asciiName = (n) => String(n).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/
 const disposition = (kind, name) => `${kind}; filename="${asciiName(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
 /** Pipes a Dropbox shared-link file to the response (Range passes through, so videos seek). */
-async function pipe(file, req, res, { download = false } = {}) {
+async function pipe(file, req, res, { download = false, cache = 'private, max-age=3600' } = {}) {
   const { Readable } = require('stream');
   const src = await dbx.sharedLinkFileUrl(file.url, file.path);
   if (!src) return res.status(503).end();
@@ -404,7 +404,7 @@ async function pipe(file, req, res, { download = false } = {}) {
   res.set('Content-Type', mimeOf(file.ext));
   res.set('Content-Disposition', disposition(download ? 'attachment' : 'inline', file.name));
   res.set('X-Content-Type-Options', 'nosniff');
-  res.set('Cache-Control', 'private, max-age=3600');
+  res.set('Cache-Control', cache);   // Particle Brain's links: no-cache (always the file as it is now)
   if (file.ext === 'svg') res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
   for (const h of ['content-length', 'content-range', 'accept-ranges']) { const v = up.headers.get(h); if (v) res.set(h, v); }
   if (!up.body) return res.end();

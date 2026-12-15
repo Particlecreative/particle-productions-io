@@ -11,7 +11,8 @@
  *   GET  /api/brain/v1/brand-kit             ?product=
  *   GET  /api/brain/v1/brand-files           ?q= &product= &kind= &section= &include_working= &limit=
  *   GET  /api/brain/v1/product-images        ?product=
- *   GET  /api/brain/f/:kind/:key?e&s         a product picture (signed link, 7 days — no key)
+ *   GET  /api/brain/f/:kind/:key?k&s         a product picture   } links from the answers: no expiry, always the file as
+ *   GET  /api/brain/b/:fileId/:variant?k&s   a brand kit file    } it is now; they stop when their key is revoked
  * Keys (super admins, CP login): GET/POST /api/brain/keys · DELETE /api/brain/keys/:id · GET /api/brain/log
  */
 const express = require('express');
@@ -23,11 +24,19 @@ const { verifyJWT, requireSuperAdmin } = require('../middleware/auth');
 const router = express.Router();
 const data = () => require('../lib/brain/data');
 
-// ── Product pictures by signed link (no key: the signature is the permission) ───────────────────────────────────────
+// ── File links from the answers (no key header: the signature is the permission, while its key is active) ─────────
+// Never expire; always the file as it is now (no-cache: browsers check again each time — express's ETag makes a
+// repeat of an unchanged product picture a 304). Revoking the key in Settings stops them.
+async function linkKey(req, res, what, ref) {
+  const keyId = L.verifyLink(what, ref, req.query.k, req.query.s);
+  const key = keyId && await A.activeKey(keyId);
+  if (!key) res.status(403).end();
+  return key || null;
+}
 router.get('/f/:kind/:key', async (req, res) => {
   const { kind, key } = req.params;
-  if (!L.verifyProductImage(kind, key, req.query.e, req.query.s)) return res.status(403).end();
   try {
+    if (!await linkKey(req, res, kind, key)) return;
     let row = null;
     if (kind === 'sheet') {
       const { rows } = await db.query('SELECT sheet_jpeg AS bytes, label FROM swipe_products WHERE key = $1', [key]);
@@ -39,11 +48,31 @@ router.get('/f/:kind/:key', async (req, res) => {
     }
     if (!row) return res.status(404).end();
     const ascii = row.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-    res.set('Content-Type', row.mime).set('Cache-Control', 'private, max-age=3600').set('X-Content-Type-Options', 'nosniff')
+    res.set('Content-Type', row.mime).set('Cache-Control', 'no-cache').set('X-Content-Type-Options', 'nosniff')
       .set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(row.name)}`)
       .send(row.bytes);
   } catch (e) {
     console.warn('[brain file]', e.message);
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+router.get('/b/:fileId/:variant', async (req, res) => {
+  const { fileId, variant } = req.params;
+  if (!['view', 'download', 'thumb'].includes(variant)) return res.status(404).end();
+  try {
+    const key = await linkKey(req, res, 'brand', fileId);
+    if (!key) return;
+    const BA = require('../lib/studio/brandAssets');
+    const file = await BA.fileFor(key.brandId, fileId);
+    if (!file) return res.status(404).end();
+    if (variant === 'thumb') {
+      const out = await BA.thumb(file);
+      if (!out) return res.status(404).end();
+      return res.set('Content-Type', out.type).set('Cache-Control', 'no-cache').send(out.bytes);
+    }
+    await BA.pipe(file, req, res, { download: variant === 'download', cache: 'no-cache' });
+  } catch (e) {
+    console.warn('[brain brand file]', e.message);
     if (!res.headersSent) res.status(502).end();
   }
 });
@@ -91,6 +120,7 @@ router.post('/mcp', keyAuth, async (req, res) => {
   const key = req.brainKey;
   const { status, body } = await require('../lib/brain/mcp').respond(req.body, {
     brandId: key.brandId,
+    keyId: key.id,
     onCall: (c) => A.log({ keyId: key.id, via: 'mcp', ...c }),
   });
   if (!body) return res.status(status).end();
@@ -116,7 +146,7 @@ for (const [path, tool, argsOf] of ROUTES) {
     const args = Object.fromEntries(Object.entries(argsOf(q, req.params)).filter(([, v]) => v !== undefined && v !== ''));
     const t0 = Date.now();
     try {
-      const out = await data().TOOLS[tool].run(req.brainKey.brandId, args);
+      const out = await data().TOOLS[tool].run(req.brainKey.brandId, args, { keyId: req.brainKey.id });
       A.log({ keyId: req.brainKey.id, via: 'rest', tool, args, status: 200, results: data().countOf(out), ms: Date.now() - t0 });
       res.json(out);
     } catch (err) {

@@ -72,7 +72,7 @@ export default function BrainAccess() {
       </div>
       <p className="text-xs text-gray-400 mb-4">
         Lets Particle Brain read CP to answer questions like “what are our fonts”, “link to the latest logo” or “all Face Cream commercials”:
-        productions, TV commercials and their files, the brand kit and product pictures. It only reads — and never sees budgets, payments, suppliers or contracts.
+        productions, TV commercials and their files, the brand kit and product pictures. It only reads — and never sees budgets, payments, suppliers or contracts. The file links in its answers don't expire and always open the current file; revoking a key stops its links.
       </p>
 
       {err && <div className="text-[12px] text-red-600 mb-3">{err}</div>}
@@ -125,7 +125,7 @@ export default function BrainAccess() {
                 <span className="ml-auto text-gray-500">revoked {when(k.revoked_at)}</span>
               ) : confirm === k.id ? (
                 <span className="ml-auto flex items-center gap-1.5">
-                  <span className="text-gray-600">Brain stops reading CP with this key.</span>
+                  <span className="text-gray-600">Brain stops reading CP with this key, and the file links it gave out stop working.</span>
                   <button type="button" disabled={busy} onClick={() => revoke(k.id)} className="font-semibold px-2.5 py-1 rounded-lg text-white bg-red-600">Revoke</button>
                   <button type="button" onClick={() => setConfirm(null)} className="font-semibold px-2 py-1 rounded-lg text-gray-500 hover:bg-gray-100">Cancel</button>
                 </span>

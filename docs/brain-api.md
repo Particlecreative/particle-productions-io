@@ -72,5 +72,6 @@ curl -s https://<cp host>/api/brain/mcp \
 ## Links in the answers
 
 - **TV commercial files and production links** are the team's own Dropbox, Google Drive, Box or Frame.io links. Only people with access to those can open them.
-- **Brand-kit files and product pictures** open for anyone who has the link, and expire after **7 days**. Ask again for fresh ones.
+- **Brand-kit files and product pictures** open for anyone who has the link. They **never expire** and always open the file **as it is now**: replace a logo in its Dropbox folder, or make a new product cut-out, and the same link shows the new one. The same file always gets the same link, so Brain can keep links and share them.
+- Each of those links belongs to the key that asked for it. **Revoking the key** in CP stops all of its links at once.
 - **`cp_url`** links point into CP (a production, a script) and need a CP login.

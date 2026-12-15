@@ -62,7 +62,23 @@ async function revokeKey(id, user) {
   await ensure();
   const { rows } = await db.query(`UPDATE brain_api_keys SET revoked_at = NOW(), revoked_by = $2 WHERE id = $1 AND revoked_at IS NULL
     RETURNING id`, [Number(id) || 0, user?.name || user?.email || null]);
+  active.delete(Number(id));   // its file links stop now, not in a minute
   return rows.length > 0;
+}
+
+/** A file link's key (by id) when it's still active → { id, brandId }, else null. Cached a minute: a page of thumbnails
+ *  is many requests. Revoking clears it at once (revokeKey). */
+const active = new Map();
+async function activeKey(id, now = Date.now()) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  const hit = active.get(n);
+  if (hit && now - hit.at < 60e3) return hit.key;
+  await ensure();
+  const { rows } = await db.query('SELECT id, brand_id FROM brain_api_keys WHERE id = $1 AND revoked_at IS NULL', [n]);
+  const key = rows[0] ? { id: rows[0].id, brandId: rows[0].brand_id } : null;
+  active.set(n, { at: now, key });
+  return key;
 }
 
 /** The key's row when it's real and not revoked, else null. Constant-time compare on the stored hash. */
@@ -105,4 +121,4 @@ async function recentLog(limit = 50) {
   return rows;
 }
 
-module.exports = { ensure, keyFrom, createKey, listKeys, revokeKey, verify, allow, log, recentLog, hashKey, looksLikeKey, RATE_PER_MIN, _windows: windows };
+module.exports = { ensure, keyFrom, createKey, listKeys, revokeKey, activeKey, verify, allow, log, recentLog, hashKey, looksLikeKey, RATE_PER_MIN, _windows: windows, _active: active };

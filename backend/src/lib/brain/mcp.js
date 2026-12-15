@@ -11,7 +11,7 @@ const SERVER = { name: 'particle-cp', title: 'Particle CP (productions, TV comme
 const INSTRUCTIONS = [
   'Read-only access to Particle\'s Creative Production panel (CP): productions, the TV Library\'s commercials and their files, the brand kit (palette, typefaces, logos, fonts, copy rules) and product pictures.',
   'Start with `search` for plain questions ("fc commercials", "latest logo", "what are our fonts"); product short names work (fc = Face Cream, ags = Anti-Gray Serum). `list_products` lists the names.',
-  'TV file links are the team\'s own Dropbox / Google Drive / Box links (people need access to them). Brand-kit and product-picture links open for anyone with the link and expire after 7 days — fetch again for fresh ones. CP links (cp_url) need a CP login.',
+  'TV file links are the team\'s own Dropbox / Google Drive / Box links (people need access to them). Brand-kit and product-picture links open for anyone with the link, never expire and always open the file as it is now — they can be kept and shared. CP links (cp_url) need a CP login.',
   'There is no money here: no budgets, payments, suppliers or contracts.',
 ].join('\n');
 
@@ -41,7 +41,7 @@ function cleanArgs(name, args) {
 }
 
 /**
- * One JSON-RPC message → the reply object, or null for a notification. ctx: { brandId, onCall({ tool, args, status, results, ms }) }.
+ * One JSON-RPC message → the reply object, or null for a notification. ctx: { brandId, keyId, onCall({ tool, args, status, results, ms }) }.
  */
 async function handle(msg, ctx) {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg?.id, -32600, 'Invalid Request');
@@ -66,7 +66,7 @@ async function handle(msg, ctx) {
       const args = cleanArgs(name, params.arguments);
       const t0 = Date.now();
       try {
-        const result = await TOOLS[name].run(ctx.brandId, args);
+        const result = await TOOLS[name].run(ctx.brandId, args, { keyId: ctx.keyId });
         ctx.onCall?.({ tool: name, args, status: 200, results: countOf(result), ms: Date.now() - t0 });
         return ok(id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: false });
       } catch (e) {

@@ -1,11 +1,12 @@
 /**
  * What Particle Brain may read from CP (15 Dec 2026), one function per tool — the REST routes (/api/brain/v1/…) and the
- * MCP server (/api/brain/mcp) both call TOOLS[name].run(brandId, args).
+ * MCP server (/api/brain/mcp) both call TOOLS[name].run(brandId, args, { keyId }) — file links are signed for that key.
  *   productions   id, name, product, type, stage, producer, dates, links, scripts, its TV files — never money
  *                 (budgets, payments, suppliers, contracts, invoices), never notes
  *   commercials   the TV Library: each commercial with its files (Dropbox / Drive / Box links), markets, codes, on air
  *   brand kit     palette, typefaces, logo rules, taglines, brand book, per-product fonts / colours / links, copy rules,
- *                 and every indexed brand file (logos, fonts, packshots…) with 7-day view / download links
+ *                 and every indexed brand file (logos, fonts, packshots…) with view / download links that never expire
+ *                 and always open the current file (lib/brain/links.js)
  *   product images  per product: the real-photo cut-out (transparent PNG) and the product sheet, plus brand-kit pictures
  * Sources load once a minute per brand (in memory); the brand files' index is the brand kit's own (refreshed daily).
  */
@@ -228,11 +229,11 @@ async function listCommercials(brandId, a = {}) {
   return { total: list.length, files: list.reduce((n, c) => n + c.files.length, 0), commercials: list.slice(0, limit) };
 }
 
-async function getBrandKit(brandId, a = {}) {
+async function getBrandKit(brandId, a = {}, ctx = {}) {
   const { kit, assets } = await loadBrand(brandId);
   const idx = await products(brandId);
   const want = a.product ? idx.keyOf(a.product) : null;
-  const link = L.brandFileLinker(brandId);
+  const link = L.brandFileLinker(ctx.keyId);
   const src = new Map((assets.sources || []).map(s => [s.id, s]));
   const files = assets.files || [];
   const g = kit.kit.guide || {};
@@ -253,11 +254,11 @@ async function getBrandKit(brandId, a = {}) {
     font_files: [...fams.entries()].map(([family, styles]) => ({ family, styles: styles.slice(0, 20) })),
     logos,
     copy_rules: { approved_terms: (kit.copy?.terms || []).slice(0, 80).map(t => t.text), rules: (kit.copy?.rules || []).slice(0, 40).map(r => r.text) },
-    links_expire: link.expires_at, updated_at: kit.updated_at || null,
+    updated_at: kit.updated_at || null,
   };
 }
 
-async function findBrandFiles(brandId, a = {}) {
+async function findBrandFiles(brandId, a = {}, ctx = {}) {
   const { assets } = await loadBrand(brandId);
   const idx = await products(brandId);
   const q = parseQuery(str(a.query), idx);
@@ -266,7 +267,7 @@ async function findBrandFiles(brandId, a = {}) {
   const kind = str(a.kind, 20).toLowerCase();
   const section = str(a.section, 20).toLowerCase();
   const working = bool(a.include_working) === true;
-  const link = L.brandFileLinker(brandId);
+  const link = L.brandFileLinker(ctx.keyId);
   const src = new Map((assets.sources || []).map(s => [s.id, s]));
   const list = (assets.files || []).filter(f =>
     (working || f.ready)
@@ -277,16 +278,16 @@ async function findBrandFiles(brandId, a = {}) {
     // A logo question: the brand kit's Logos folders first (a video called "CTA_logo" is not the logo)
     .sort((x, y) => (kind === 'logo' ? (src.get(y.src)?.section === 'logos') - (src.get(x.src)?.section === 'logos') : 0) || fileOrder(x, y));
   const limit = clampInt(a.limit, 30, 200);
-  return { total: list.length, links_expire: link.expires_at, files: list.slice(0, limit).map(f => brandFileOut(f, src.get(f.src), link)) };
+  return { total: list.length, files: list.slice(0, limit).map(f => brandFileOut(f, src.get(f.src), link)) };
 }
 
-async function productImages(brandId, a = {}) {
+async function productImages(brandId, a = {}, ctx = {}) {
   const idx = await products(brandId);
   const want = a.product ? idx.keyOf(a.product) : null;
   if (a.product && !want) return { products: [], note: `No product called "${str(a.product, 60)}". Call list_products for the names.` };
   const swipe = (brandId === 'particle' ? await loadSwipe() : []).filter(s => !want || idx.matches(s.label, want, { loose: true }));
   const { assets } = await loadBrand(brandId);
-  const link = L.brandFileLinker(brandId);
+  const link = L.brandFileLinker(ctx.keyId);
   const src = new Map((assets.sources || []).map(s => [s.id, s]));
   const perPhotoLimit = clampInt(a.photos, 8, 40);
   const pics = (assets.files || []).filter(f => f.ready && ['image', 'vector'].includes(f.kind) && f.product
@@ -295,8 +296,8 @@ async function productImages(brandId, a = {}) {
   for (const s of swipe) {
     byProduct.set(norm(s.label), {
       product: s.label,
-      cutout: s.cutout_id && s.cutout_status === 'done' ? { url: L.productImageUrl('cutout', s.key), what: 'Transparent PNG cut out of the real product photo', from: s.cutout_from || null } : null,
-      product_sheet: s.has_sheet ? { url: L.productImageUrl('sheet', s.key), what: 'The product sheet (every view of the pack), JPEG' } : null,
+      cutout: s.cutout_id && s.cutout_status === 'done' ? { url: L.productImageUrl('cutout', s.key, ctx.keyId), what: 'Transparent PNG cut out of the real product photo', from: s.cutout_from || null } : null,
+      product_sheet: s.has_sheet ? { url: L.productImageUrl('sheet', s.key, ctx.keyId), what: 'The product sheet (every view of the pack), JPEG' } : null,
       photos: [],
     });
   }
@@ -306,10 +307,10 @@ async function productImages(brandId, a = {}) {
     const e = byProduct.get(k);
     if (e.photos.length < perPhotoLimit) e.photos.push(brandFileOut(f, src.get(f.src), link));
   }
-  return { links_expire: new Date(Date.now() + L.LINK_TTL_MS).toISOString(), products: [...byProduct.values()].sort((x, y) => x.product.localeCompare(y.product)) };
+  return { products: [...byProduct.values()].sort((x, y) => x.product.localeCompare(y.product)) };
 }
 
-async function search(brandId, a = {}) {
+async function search(brandId, a = {}, ctx = {}) {
   const query = str(a.query, 300);
   if (!query) return { note: 'Give a query, e.g. "fc commercials", "latest logo", "Gravité 2026 productions".' };
   const idx = await products(brandId);
@@ -324,13 +325,13 @@ async function search(brandId, a = {}) {
   if (types.includes('brand')) {
     const fontAsk = q.words.some(w => ['font', 'typeface'].includes(w));
     const logoAsk = q.words.includes('logo');
-    jobs.push(findBrandFiles(brandId, { query: [q.product, text].filter(Boolean).join(' '), kind: fontAsk ? 'font' : logoAsk ? 'logo' : '', limit }).then(r => { out.brand_files = r; }));
+    jobs.push(findBrandFiles(brandId, { query: [q.product, text].filter(Boolean).join(' '), kind: fontAsk ? 'font' : logoAsk ? 'logo' : '', limit }, ctx).then(r => { out.brand_files = r; }));
     if (fontAsk || q.words.some(w => ['colour', 'color', 'palette'].includes(w)) || !q.words.length) {
-      jobs.push(getBrandKit(brandId, { product: q.product, logos: 4 }).then(r => { out.brand_kit = { palette: r.palette, typefaces: r.typefaces, products: r.products, font_files: r.font_files }; }));
+      jobs.push(getBrandKit(brandId, { product: q.product, logos: 4 }, ctx).then(r => { out.brand_kit = { palette: r.palette, typefaces: r.typefaces, products: r.products, font_files: r.font_files }; }));
     }
   }
   // Pictures only when asked for, or for a named product (they don't match words)
-  if (q.types.includes('images') || (types.includes('images') && q.product)) jobs.push(productImages(brandId, { product: q.product, photos: 4 }).then(r => { out.product_images = r; }));
+  if (q.types.includes('images') || (types.includes('images') && q.product)) jobs.push(productImages(brandId, { product: q.product, photos: 4 }, ctx).then(r => { out.product_images = r; }));
   await Promise.all(jobs);
   // Only the first few of each: say how to get them all
   const more = [];
@@ -381,12 +382,12 @@ const TOOLS = {
     run: getBrandKit,
   },
   find_brand_files: {
-    description: 'Files in the brand kit\'s Dropbox folders (logos, fonts, packshots, backgrounds, motion, social…), newest first, with view / download links valid 7 days. kind: image, vector, pdf, video, audio, font, logo, archive… section: logos, products, motion, backgrounds, social, fonts, photos, other.',
+    description: 'Files in the brand kit\'s Dropbox folders (logos, fonts, packshots, backgrounds, motion, social…), newest first, with view / download links that never expire and always open the current file. kind: image, vector, pdf, video, audio, font, logo, archive… section: logos, products, motion, backgrounds, social, fonts, photos, other.',
     input: S({ query: P.query, product: P.product, kind: { type: 'string' }, section: { type: 'string' }, include_working: { type: 'boolean', description: 'Also working / source files (After Effects projects, textures…)' }, limit: P.limit }),
     run: findBrandFiles,
   },
   get_product_images: {
-    description: 'Product pictures per product: the cut-out (transparent PNG from the real product photo), the product sheet (every view of the pack), and packshots / photos from the brand kit — all with links valid 7 days.',
+    description: 'Product pictures per product: the cut-out (transparent PNG from the real product photo), the product sheet (every view of the pack), and packshots / photos from the brand kit — all with links that never expire and always open the current picture.',
     input: S({ product: P.product, photos: { type: 'integer', minimum: 1, maximum: 40, description: 'Brand-kit photos per product (default 8)' } }),
     run: productImages,
   },
