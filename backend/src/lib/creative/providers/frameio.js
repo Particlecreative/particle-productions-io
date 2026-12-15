@@ -203,6 +203,15 @@ function mediaUrl(entity, variant) {
   return pick(ml.high_quality) || pick(ml.original) || pick(ml.efficient) || null;
 }
 
+/**
+ * Newest upload first (Tomer, 15 Dec 2026: "the v2 here is really V1 in Frame, and reversed"). Frame.io bumps a file's
+ * updated_at when it gets comments or is stacked: stacking V2 onto V1 stamped both, V1 10 ms later, so V1 sorted as the
+ * newest — CP labelled it v2 and showed it as the latest cut. created_at is the upload, the order Frame.io numbers
+ * versions in (the Captain's rounds already go by it). Ties keep Frame.io's own order (sort is stable).
+ */
+const uploadedAt = (f) => String(f?.created_at || f?.updated_at || '');
+const newestUpload = (a, b) => uploadedAt(b).localeCompare(uploadedAt(a));
+
 function entryFromFile(f) {
   const mt = String(f.media_type || f.filetype || '').toLowerCase();
   const kind = mt.startsWith('video') ? 'video' : mt.startsWith('image') ? 'image' : mt.includes('pdf') ? 'pdf' : 'other';
@@ -213,6 +222,7 @@ function entryFromFile(f) {
     kind,
     size: f.file_size || null,
     modified: f.updated_at || f.created_at || null,
+    uploaded: f.created_at || null,
     version: f.version_number || null,
     status: f.status || null,
     preferred: true,
@@ -234,7 +244,7 @@ async function listChildren(accountId, folderId) {
 async function latestInStack(accountId, stackId) {
   const d = await api(`/accounts/${accountId}/version_stacks/${stackId}/children?page_size=50`);
   const files = (d?.data || []).filter(x => x.type === 'file' || x.media_type);
-  files.sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+  files.sort(newestUpload);
   return files[0] || null;
 }
 
@@ -242,7 +252,7 @@ async function latestInStack(accountId, stackId) {
 async function allInStack(accountId, stackId) {
   const d = await api(`/accounts/${accountId}/version_stacks/${stackId}/children?page_size=50`);
   const files = (d?.data || []).filter(x => x.type === 'file' || x.media_type);
-  files.sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+  files.sort(newestUpload);
   return files;
 }
 
@@ -284,7 +294,7 @@ async function listing(link, { allVersions = false } = {}) {
       else if (a.type === 'file' || a.media_type) files.push(a.media_type ? a : (await tryFile(id)) || a);
       else { const f = await tryFile(id); if (f) files.push(f); }
     }
-    files.sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+    files.sort(newestUpload);
     return { entries: files.slice(0, 24).map(entryFromFile), resolved };
   }
   if (!p.id) return { entries: [], unresolvable: true, resolved };
@@ -317,7 +327,7 @@ async function listing(link, { allVersions = false } = {}) {
       }
     }
   }
-  files.sort((a, b) => String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at)));
+  files.sort(newestUpload);
   return { entries: files.slice(0, 24).map(entryFromFile), resolved };
 }
 

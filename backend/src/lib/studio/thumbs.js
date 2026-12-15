@@ -190,8 +190,10 @@ async function versions(task) {
   const frameio = require('../creative/providers/frameio');
   let entries = [];
   try { entries = (await frameio.listing(u, { allVersions: true })).entries || []; } catch { return []; }
-  return entries.filter(e => e.kind === 'video' || e.kind === 'image').slice(0, 12).map((e, i, all) => ({
-    name: e.name, version: e.version || (all.length - i), modified: e.modified || null, kind: e.kind,
+  // Newest upload first; numbered from the oldest (v1 = the first upload), also when there are more than 12
+  const cuts = entries.filter(e => e.kind === 'video' || e.kind === 'image');
+  return cuts.slice(0, 12).map((e, i) => ({
+    name: e.name, version: e.version || (cuts.length - i), modified: e.uploaded || e.modified || null, kind: e.kind,
     thumb: signedFileUrl(task.id, e.key, 'thumb'), play: e.kind === 'video' ? signedFileUrl(task.id, e.key, 'play') : null,
   }));
 }

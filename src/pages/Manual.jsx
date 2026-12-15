@@ -76,6 +76,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '15 Dec 2026', items: [
+    '🎞️ A task’s Frame.io versions are in upload order: v1 is the first cut you uploaded and the newest is first and highest, as in Frame.io. A cut that gets comments, or is stacked under a new one, no longer jumps ahead — before, V1 could show as “v2” and as the latest cut in Your delivery and the task picture.',
+  ] },
   { date: '14 Dec 2026', items: [
     '👥 The Studio knows who the creative team is: only people with the Creative role in CP (and editors the team setting adds) count as designers and video editors. Someone else put on a ticket — a manager, a requester — keeps their name on the ticket but no longer shows as a designer in Workload, Creative Control or Time tracking, gets no capacity, and is never offered work by Auto-plan, the suggestions or Ask the Studio. Creative Weekly gives person slides to the team only.',
     '✨ “Ask the Studio” steps aside while a task, a list, the ticket form or a confirm is open, so it no longer covers buttons like Archive; it comes back, chat and all, when you close it.',
