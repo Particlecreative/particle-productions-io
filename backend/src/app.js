@@ -166,6 +166,11 @@ cron.schedule('0 21 * * *', async () => {
 cron.schedule('*/15 * * * *', () => {
   require('./lib/librarySheet').syncAll().catch(err => console.error('[CRON] Library sheet sync failed:', err.message));
 }, { timezone: 'Asia/Jerusalem' });
+// …and each commercial's digital versions, from the Video Projects board's "Digital Versions" tickets (hourly)
+cron.schedule('7 * * * *', () => {
+  require('./lib/libraryDigital').syncDigital().then(r => { if (!r.ok) console.error('[CRON] Library digital sync failed:', r.error); })
+    .catch(err => console.error('[CRON] Library digital sync failed:', err.message));
+}, { timezone: 'Asia/Jerusalem' });
 
 // ── Casting automation cron (8 AM Israel time) ───
 cron.schedule('0 8 * * *', async () => {

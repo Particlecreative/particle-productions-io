@@ -10,6 +10,7 @@ import clsx from 'clsx';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '16 Dec 2026', items: [
+    '📺 TV Library, simpler: click a commercial — its page plays it and lists every file with a labelled button: the TV version for each market (promo code, landing page, Download, Copy link) and its digital versions for Meta & YouTube, by size (9:16, 4:5, 16:9 — Watch, Download, plus the Dropbox folder, Frame.io and Monday ticket). The digital versions come straight from the “Digital Versions” tickets on the Video Projects board; each row shows which sizes a commercial has, and a “Digital versions” filter finds the ones still missing.',
     '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
   ] },
   { date: '13 Dec 2026', items: [
@@ -80,6 +81,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '16 Dec 2026', items: [
+    '📺 TV Library, simpler: click a commercial — its page plays it and lists every file with a labelled button: the TV version for each market (promo code, landing page, Download, Copy link) and its digital versions for Meta & YouTube, by size (9:16, 4:5, 16:9 — Watch, Download, plus the Dropbox folder, Frame.io and Monday ticket). The digital versions come straight from the “Digital Versions” tickets on the Video Projects board; each row shows which sizes a commercial has, and a “Digital versions” filter finds the ones still missing.',
     '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
   ] },
   { date: '15 Dec 2026', items: [
@@ -303,7 +305,7 @@ const CREATIVE_CATEGORY = {
           'Briefs Creator (Medium) — write briefs in the team’s style; you see your own.',
           'Productions — what’s being made and when (shoots, deliveries, on-air). TV Library and Ads Library — past work and fresh ads.',
           'On Air — what runs on Meta (live since, ended on, yours first) and on TV (spots, first airing, what’s booked). Rest on a video to play it; click for full size (with safe zones). On “Mine” your own creatives show thumb-stop, hold and CTR for the last 28 days. No money.',
-          'TV Library — rest on a commercial’s picture to play it, click to watch it full size.',
+          'TV Library — click a commercial: watch it, then download the TV version for a market or a digital version by size (9:16, 4:5, 16:9). Rest on a commercial’s picture to preview it.',
           'My reel — everything you delivered lately, by month, with the finals; filter Video / Design or a product.',
           'Brand kit — every logo, 3D render, motion template, background and font from the studio’s Dropbox, with previews. Search (press /), pick a tab, filter by product or file type; click a card to see it full size, tick several for one .zip. Guidelines has the colour codes (HEX / RGB / CMYK / Pantone — click to copy), the typefaces, the logo rules and the brand book’s pages; Copy rules has what Captain Caption checks. The studio adds the Dropbox folders (Manage the kit) and the kit re-reads them every day.',
           'My AfterLife — your own AfterLife page; “Open in a new tab” for the full screen.',
@@ -381,7 +383,7 @@ const GROWTH_CATEGORY = {
           'On Air — what’s running on TV right now.',
           'Ads Library — AfterLife’s Fresh to test: finished creative that never ran on Meta.',
           'TV Productions — what’s being made, who’s editing it and what’s coming (no budgets).',
-          'TV Library — every TV commercial’s final files.',
+          'TV Library — every TV commercial: click one to watch it and get its TV and digital versions.',
         ]},
         { type: 'guide', title: 'First thing: connect your Monday', steps: [
           'The first time you sign in, CP asks you to connect your Monday — click “Connect Monday” (or paste your personal token: Monday → your picture → Developers → My access tokens).',
@@ -539,7 +541,9 @@ const GROWTH_CATEGORY = {
           'Filter by product, producer, editor / designer or stage, or search. No budgets or payments are shown to the growth team.',
         ]},
         { type: 'guide', title: 'TV Library', steps: [
-          'Every TV commercial’s final files — pick a product, narrow by market, length or what’s on air, then click a market to download.',
+          'Every TV commercial — pick a product (or search a name, promo code or landing page); Show / Market / Length / Digital versions narrow it further.',
+          'Click a commercial to open its page: watch it, then TV versions (one per market — promo code, landing page, Download, Copy link) and digital versions for Meta & YouTube by size (Watch, Download, and the Dropbox folder, Frame.io and Monday ticket).',
+          'Digital versions come from the “Digital Versions” tickets on the Video Projects board (their Dropbox column), checked every hour. A row’s “Digital” label lists the sizes it has; “No digital yet” means no ticket is linked to it.',
           'The green “On air” dot follows the agency’s daily report (On Air → TV).',
         ]},
       ],

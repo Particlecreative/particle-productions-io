@@ -13,6 +13,18 @@ const sheetRow = (product, title, group, markets, extra = {}) => markets.map(([m
   specs: { duration: Number((title.match(/(\d+)s/) || [])[1]) || undefined, group }, file_name: `${title.replace(/\s+/g, '_')}_${market}.mov`, ...extra,
 }));
 
+// A Monday "Digital Versions" ticket's folder: one video per size (source 'monday')
+const digitalFiles = (ticketId, variant, groups, over = {}, sizes = ['9:16', '4:5', '16:9']) => sizes.map(a => item({
+  category: 'digital', source: 'monday', title: variant, ext: 'mp4', file_kind: 'video', size_bytes: 9.5e7 + Math.round(Math.random() * 4e7),
+  url: 'https://www.dropbox.com/scl/fo/demo/folder?rlkey=x', entry_key: `${ticketId}-${a}`, file_name: `${variant.replace(/\s+/g, '')}_${a.replace(':', 'x')}_V1.mp4`,
+  specs: { aspect: a, variant, ticket: ticketId, for_groups: groups }, added_by: 'Monday sync', ...over,
+}));
+const ticket = (tid, name, product, match, files, over = {}) => ({
+  id: tid, name, product, status: 'Completed', sizes: '4x5, 9x16, 16x9', monday_url: 'https://particle-for-men.monday.com/boards/5433027071',
+  folder_url: 'https://www.dropbox.com/scl/fo/demo/folder?rlkey=x', frame_url: 'https://next.frame.io/project/demo', ticket_created_at: ago(40), ticket_updated_at: ago(20),
+  match: { suggestions: [], ...match }, locked: false, locked_by: null, listed_at: ago(0.03), files, error: null, seen_at: ago(0.03), ...over,
+});
+
 // Like the server (can_edit = Editor / Admin): the creative and growth demo logins see the Library read-only (29 Nov 2026)
 function devCanEdit() {
   try { const u = JSON.parse(sessionStorage.getItem('cp_user') || 'null'); return !u || ['Admin', 'Editor'].includes(u.role); } catch { return true; }
@@ -35,6 +47,7 @@ function build() {
           item({ production_id: 'PRD26-20', category: 'digital', title: 'TheHunt_15s_9x16_EN.mp4', file_name: 'TheHunt_15s_9x16_EN.mp4', ext: 'mp4', size_bytes: 9.2e7, specs: { duration: 15, aspect: '9:16', language: 'EN' } }),
           item({ production_id: 'PRD26-20', category: 'digital', title: 'TheHunt_15s_1x1.mp4', file_name: 'TheHunt_15s_1x1.mp4', ext: 'mp4', size_bytes: 8.1e7, specs: { duration: 15, aspect: '1:1' } }),
           item({ production_id: 'PRD26-20', category: 'digital', title: 'TheHunt_6s_4x5.mp4', file_name: 'TheHunt_6s_4x5.mp4', ext: 'mp4', size_bytes: 3.1e7, specs: { duration: 6, aspect: '4:5' } }),
+          ...digitalFiles('t-hunt', 'The Hunt', ['g-hunt60'], { production_id: 'PRD26-20', product: 'Face Cream' }),
           item({ production_id: 'PRD26-20', category: 'sound', title: 'Hunt_30_Music_Stem.wav', file_name: 'Hunt_30_Music_Stem.wav', ext: 'wav', file_kind: 'audio', size_bytes: 5.3e7 }),
           item({ production_id: 'PRD26-20', category: 'sound', title: 'Hunt_30_Dialog_Stem.wav', file_name: 'Hunt_30_Dialog_Stem.wav', ext: 'wav', file_kind: 'audio', size_bytes: 5.1e7 }),
           item({ production_id: 'PRD26-20', category: 'sound', title: 'Hunt_30_M&E.wav', file_name: 'Hunt_30_M&E.wav', ext: 'wav', file_kind: 'audio', size_bytes: 5.0e7 }),
@@ -45,7 +58,20 @@ function build() {
       { id: 'PRD26-11', name: 'Face Cream July Campaign', stage: 'Completed', product_type: ['Face Cream'], production_type: 'Shoot', planned_start: '2026-07-01', planned_end: '2026-07-31', delivery_date: '2026-08-02', air_date: '2026-08-10', completed_at: ago(70),
         items: [item({ production_id: 'PRD26-11', title: 'July Campaign 60s', file_name: 'July_60s_TV.mov', specs: { duration: 60, aspect: '16:9' } }), item({ production_id: 'PRD26-11', category: 'digital', title: 'July_30s_9x16.mp4', ext: 'mp4', file_name: 'July_30s_9x16.mp4', specs: { duration: 30, aspect: '9:16' } })], other_links: [] },
     ],
+    digital: {
+      last_synced_at: ago(0.03),
+      tickets: [
+        ticket('t-hunt', 'Face Cream | Youtube | Google | Claude | The Hunt Digital Versions', 'Face Cream', { groups: ['g-hunt60'], production_id: 'PRD26-20', why: '“The Hunt” in the ticket name' }, 3),
+        ticket('t-mm', 'Face Cream | YOUTUBE | Most Men 60s Digital version', 'Face Cream', { groups: ['g1', 'g2'], production_id: null, why: '“Most Men” in the ticket name' }, 6),
+        ticket('t-blind', 'Digital Versions of Gravité Blindfolded', 'Gravité', { groups: ['g5'], production_id: null, why: '“Blindfolded” in the ticket name' }, 0,
+          { folder_url: 'https://www.dropbox.com/home/Aviad/Videos/Gravite/Blindfolded/Digital', error: 'The files are in this Dropbox folder (an old Dropbox path CP can’t list) — open it in Dropbox' }),
+        ticket('t-test', 'Digital Versions Gravité Testimonials', 'Gravité', { groups: [], production_id: null, why: null, suggestions: [{ groups: ['g5'], title: 'Blindfolded' }, { groups: ['g6'], title: 'Blindfolded 30s' }] }, 2),
+      ],
+    },
     before: [
+      ...digitalFiles('t-mm', 'Most Men', ['g1', 'g2'], { product: 'Face Cream' }),
+      ...digitalFiles('t-mm', 'Most Men Texting', ['g1', 'g2'], { product: 'Face Cream' }),
+      ...digitalFiles('t-test', 'Gravite Testimonials', [], { product: 'Gravité' }, ['9:16', '4:5']),
       ...sheetRow('Face Cream', 'Most Men 60s', 'g1', [['US', true, 'PM1MMH', 'particlemen.com'], ['CA', false, 'PM1MMCAH', 'particlemen.ca'], ['AUS', false, 'AUSSIE25', 'particlecream.com']]),
       ...sheetRow('Face Cream', 'Most Men 60s', 'g2', [['US', false, 'PM1MMDH', 'particlemen.com'], ['AUS', false, 'AUSSIE25', 'particleformen.au']], { notes: 'Results may vary disclaimer' }),
       ...sheetRow('Face Cream', 'Most Men 60s v2', 'g3', [['US', true, 'PM1MM13H', 'particlemen.com']], { notes: 'Ubiquitous bottom 1/3', url: 'https://drive.google.com/file/d/1r86/view' }),
@@ -107,5 +133,14 @@ export function fxRemove(itemId) {
   for (const p of s.productions) p.items = p.items.filter(x => x.id !== itemId);
   s.before = s.before.filter(x => x.id !== itemId);
   return { ok: true };
+}
+export function fxLinkDigital(ticketId, body) {
+  const s = cur();
+  const t = s.digital.tickets.find(x => x.id === ticketId);
+  if (!t) return { ok: false };
+  t.match = body.auto ? t.match : { groups: body.groups || [], production_id: body.production_id || null, why: 'linked by you', suggestions: [] };
+  t.locked = !body.auto;
+  for (const it of [...s.before, ...s.productions.flatMap(p => p.items)]) if (it.specs?.ticket === ticketId) it.specs.for_groups = t.match.groups;
+  return { ok: true, ticket: clone(t) };
 }
 export const fxConnect = () => ({ ok: true, result: { ok: true, files: 118 }, sources: cur().sources });

@@ -41,6 +41,10 @@ export const libraryApi = {
   connectSheet: async (brandId, url) => (LIVE ? call('/sources', { method: 'POST', body: { brand_id: brandId, url } }) : (await fx()).fxConnect(url)),
   syncSheet: async (id) => (LIVE ? call(`/sources/${id}/sync`, { method: 'POST' }) : { ok: true, result: { ok: true, files: 0, added: 0, updated: 0, removed: 0 } }),
   disconnectSheet: async (id) => (LIVE ? call(`/sources/${id}`, { method: 'DELETE' }) : { ok: true }),
+  /** Digital versions: re-read the Video Projects board's "Digital Versions" tickets and their Dropbox folders */
+  syncDigital: async (brandId) => (LIVE ? call('/digital/sync', { method: 'POST', body: { brand_id: brandId } }) : { ok: true, result: { ok: true, tickets: 4, linked: 3, listed: 3, files: 9, removed: 0 } }),
+  /** Link a ticket's digital versions to commercial(s) — { groups: [...] } — or { auto: true } */
+  linkDigital: async (ticketId, body) => (LIVE ? call(`/digital/${encodeURIComponent(ticketId)}`, { method: 'PATCH', body }) : (await fx()).fxLinkDigital(ticketId, body)),
 };
 
 export const CATEGORY = {

@@ -1,160 +1,151 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Copy, Check, Globe, Loader2, Film, Music, ChevronRight, Play } from 'lucide-react';
-import { download, libraryApi } from '../../lib/libraryService';
-import { MediaLightbox } from '../studio/TaskThumb';
-import { groupCommercials, posterOf, Poster, sourceOf } from './parts';
+import { Film, Music, ChevronRight, Tv, Smartphone } from 'lucide-react';
+import { libraryApi } from '../../lib/libraryService';
+import { groupCommercials, posterOf, Poster } from './parts';
 
 // ── The catalog: one entry per commercial (sheet row or CP TV master), plus productions that only have other files ──
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const SALE = /(\bsale\b|black friday|cyber|new year|memorial|july 4|4th of july|independence|labor day|father|mother|valentine|holiday|prime day|\bbfcm\b)/i;
+const forGroups = (i) => i.specs?.for_groups || [];
 
-export function buildCatalog(productions, before) {
+/**
+ * Each commercial with everything that belongs to it: its TV files (one per market), its digital versions — from the
+ * production, or from a Monday "Digital Versions" ticket linked to it (Tomer, 16 Dec 2026) — and its sound stems.
+ */
+export function buildCatalog(productions, before, tickets = []) {
   const entries = [];
   const add = (e) => entries.push({ ...e, sale: SALE.test(e.title) || (!e.product && !e.production), productKey: fold(e.product) || null });
+  const allDigital = [...productions.flatMap(p => p.items), ...before].filter(i => i.category === 'digital');
+  const gidOf = (g) => g.key.slice(2); // 'g:<sheet group>' / 'i:<item id>' — what a ticket's match names
+  const digitalFor = (gid, p) => allDigital.filter(i => forGroups(i).includes(gid) || (p && i.production_id === p.id && !forGroups(i).length));
+  const ticketsFor = (gid, p) => tickets.filter(t => (t.match?.groups || []).includes(gid) || (p && t.match?.production_id === p.id && !(t.match?.groups || []).length));
+
   for (const p of productions) {
-    if (!p.items.length) continue;
-    const extras = { digital: p.items.filter(i => i.category === 'digital').length, sound: p.items.filter(i => i.category === 'sound').length };
     const masters = p.items.filter(i => i.category === 'tv_master');
+    const sound = p.items.filter(i => i.category === 'sound');
     const product = p.product_type?.[0] || null;
     for (const g of groupCommercials(masters)) {
-      add({ key: `${p.id}|${g.key}`, title: g.title, duration: g.duration, notes: g.notes, product: g.product || product, production: p, items: g.items, extras, date: latest(g.items) || p.air_date || p.completed_at });
+      const gid = gidOf(g);
+      add({ key: `${p.id}|${g.key}`, gid, title: g.title, duration: g.duration, notes: g.notes, product: g.product || product, production: p, items: g.items,
+        digital: digitalFor(gid, p), sound, tickets: ticketsFor(gid, p), date: latest(g.items) || p.air_date || p.completed_at });
     }
-    if (!masters.length) add({ key: p.id, title: p.name, duration: null, notes: null, product, production: p, items: [], extras, date: p.air_date || p.completed_at, productionOnly: true });
+    const digital = allDigital.filter(i => i.production_id === p.id);
+    const own = tickets.filter(t => t.match?.production_id === p.id);
+    if (!masters.length && (p.items.length || own.length)) {
+      add({ key: p.id, gid: null, title: p.name, duration: null, notes: null, product, production: p, items: [], digital, sound, tickets: own,
+        date: p.air_date || p.completed_at, productionOnly: true });
+    }
   }
-  for (const g of groupCommercials(before)) {
-    add({ key: `before|${g.key}`, title: g.title, duration: g.duration, notes: g.notes, product: g.product, production: null, items: g.items, extras: null, date: latest(g.items), suggestions: g.items[0].suggestions || [] });
+  for (const g of groupCommercials(before.filter(i => i.category === 'tv_master'))) {
+    const gid = gidOf(g);
+    add({ key: `before|${g.key}`, gid, title: g.title, duration: g.duration, notes: g.notes, product: g.product, production: null, items: g.items,
+      digital: digitalFor(gid, null), sound: [], tickets: ticketsFor(gid, null), date: latest(g.items), suggestions: g.items[0].suggestions || [] });
   }
   return entries;
 }
 const latest = (items) => items.map(i => i.file_modified).filter(Boolean).sort().pop() || null;
 export const onAir = (e) => e.items.some(i => i.on_air);
 export const lengthBucket = (d) => (!d ? null : d <= 20 ? '15s' : d <= 45 ? '30s' : d <= 75 ? '60s' : '90s+');
+const ASPECT_ORDER = ['9:16', '4:5', '1:1', '16:9'];
+export const aspectsOf = (files) => [...new Set(files.map(i => i.specs?.aspect).filter(Boolean))].sort((a, b) => ASPECT_ORDER.indexOf(a) - ASPECT_ORDER.indexOf(b));
+/** Digital versions only in a Dropbox folder CP can't list (an old ticket's /home/… path) still count. */
+export const hasDigital = (e) => e.digital.length > 0 || e.tickets.some(t => t.folder_url);
 
 /**
- * The commercial's poster, alive (Tomer, 29 Nov 2026: "hover-to-scrub"): rest on it and the smallest web-playable cut
- * plays muted in place; click to watch it full size. Masters that won't play in a browser (ProRes, huge files) keep the still.
+ * The browser-playable cut of a commercial, smallest first: TV masters are usually ProRes / multi-GB, so a digital
+ * version stands in (16:9 first — it's the same picture as the TV spot).
  */
 const PLAYABLE = new Set(['mp4', 'm4v', 'webm', 'mov']);
-const previewOf = (items) => [...(items || [])]
-  .filter(i => i.file_kind === 'video' && PLAYABLE.has(String(i.ext || '').toLowerCase()) && (Number(i.size_bytes) || 0) < 6e8)
-  .sort((a, b) => (String(a.ext).toLowerCase() === 'mp4' ? 0 : 1) - (String(b.ext).toLowerCase() === 'mp4' ? 0 : 1) || (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0))[0] || null;
-function LivePoster({ e }) {
-  const poster = posterOf(e.items) || e.items[0] || { file_kind: 'video' };
-  // TV masters are usually ProRes / multi-GB — then the production's web versions (digital mp4s) stand in for the preview
-  const clip = previewOf(e.items) || previewOf((e.production?.items || []).filter(i => i.category === 'digital'));
+export function previewOf(e) {
+  const ok = (i) => i.file_kind === 'video' && PLAYABLE.has(String(i.ext || '').toLowerCase()) && (Number(i.size_bytes) || 0) < 6e8;
+  const rank = (i) => (i.specs?.aspect === '16:9' ? 0 : 1) * 10 + (String(i.ext).toLowerCase() === 'mp4' ? 0 : 1);
+  return [...(e.items || []).filter(ok)].sort((a, b) => (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0))[0]
+    || [...(e.digital || []).filter(ok)].sort((a, b) => rank(a) - rank(b) || (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0))[0]
+    || null;
+}
+
+/** The poster, alive: rest on it and the commercial plays muted in place (the click opens the commercial). */
+function HoverPoster({ e }) {
+  const poster = posterOf([...e.items, ...e.digital]) || e.items[0] || { file_kind: 'video' };
+  const clip = previewOf(e);
   const [src, setSrc] = useState(null);
   const [bad, setBad] = useState(false);
-  const [watch, setWatch] = useState(null);
   const timer = useRef(null);
   const url = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const getUrl = async () => {
-    if (url.current) return url.current;
-    const r = await libraryApi.downloadUrl(clip.id);
-    url.current = r?.url || null;
-    return url.current;
-  };
   const enter = () => {
     if (!clip || bad) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(async () => { try { const u = await getUrl(); if (u) setSrc(u); } catch { setBad(true); } }, 350);
+    timer.current = setTimeout(async () => {
+      try {
+        if (!url.current) url.current = (await libraryApi.downloadUrl(clip.id))?.url || null;
+        if (url.current) setSrc(url.current);
+      } catch { setBad(true); }
+    }, 350);
   };
   const leave = () => { clearTimeout(timer.current); setSrc(null); };
-  const open = async () => {
-    if (!clip) return;
-    try { const u = await getUrl(); if (u) setWatch({ play: u, thumb: poster.thumb_url || null, kind: 'video', source: 'dropbox', wip: false }); } catch { setBad(true); }
-  };
   return (
-    <>
-      <div className={`relative w-[112px] h-[63px] rounded-xl overflow-hidden flex-none ${clip && !bad ? 'cursor-pointer group/poster' : ''}`}
-        onMouseEnter={enter} onMouseLeave={leave} onClick={open} role={clip && !bad ? 'button' : undefined} tabIndex={clip && !bad ? 0 : undefined}
-        onKeyDown={(ev) => { if (clip && !bad && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(); } }}
-        aria-label={clip && !bad ? `Watch ${e.title}` : undefined}>
-        <Poster item={poster} className="w-full h-full" icon={Film} />
-        {src && <video src={src} muted autoPlay playsInline loop className="absolute inset-0 w-full h-full object-cover" onError={() => { setBad(true); setSrc(null); }} />}
-        {clip && !bad && !src && (
-          <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/poster:opacity-100 transition-opacity" style={{ background: 'rgba(3,11,46,.35)' }}>
-            <span className="w-7 h-7 rounded-full bg-white/90 text-[#030b2e] flex items-center justify-center"><Play size={13} fill="currentColor" className="ml-[1px]" /></span>
-          </span>
-        )}
-        {e.duration && <span className="absolute right-1 bottom-1 text-[10px] font-bold px-1.5 rounded" style={{ background: 'rgba(3,11,46,.8)' }}>{e.duration}s</span>}
-      </div>
-      {watch && <span data-lightbox><MediaLightbox media={watch} title={e.title} onClose={() => setWatch(null)} /></span>}
-    </>
-  );
-}
-
-/** One commercial: poster, name, product · production, its markets (click to download), digital & stems. */
-export function CatalogRow({ e, canEdit, productions, onOpenProduction, onMove, onError }) {
-  const live = onAir(e);
-  return (
-    <div className="trk-glass p-3 md:p-4 flex flex-wrap items-center gap-x-5 gap-y-3">
-      <div className="flex items-center gap-4 min-w-0 w-full lg:w-[38%] flex-none">
-        <LivePoster e={e} />
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="trk-title text-[24px] truncate" title={e.title}>{e.title}</span>
-            {live && <span className="trk-chip green !py-0.5 flex-none"><span className="w-1.5 h-1.5 rounded-full bg-current" />On air</span>}
-          </div>
-          <div className="text-[12px] trk-muted truncate">
-            {[e.product || (e.sale ? 'Sale' : null)].filter(Boolean).join('')}
-            {e.production
-              ? <> · <button type="button" className="trk-link" onClick={() => onOpenProduction(e.production)}>{e.production.id} {e.production.name}</button></>
-              : <> · Before 2026</>}
-            {e.notes && <span className="trk-dim"> · {e.notes}</span>}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2 flex-1 min-w-[260px]">
-        {e.items.map(it => <MarketButton key={it.id} it={it} onError={onError} />)}
-        {e.productionOnly && <span className="text-[12px] trk-dim">No TV master yet</span>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 flex-none max-w-full">
-        {e.extras?.digital > 0 && <button type="button" className="trk-btn !py-1.5 !text-[12px]" onClick={() => onOpenProduction(e.production)}><Film size={12} />{e.extras.digital} digital</button>}
-        {e.extras?.sound > 0 && <button type="button" className="trk-btn !py-1.5 !text-[12px]" onClick={() => onOpenProduction(e.production)}><Music size={12} />{e.extras.sound} stems</button>}
-        {e.production && <button type="button" className="trk-dim hover:text-white p-1" title="Everything from this production" onClick={() => onOpenProduction(e.production)}><ChevronRight size={16} /></button>}
-        {!e.production && canEdit && (
-          <>
-            {e.suggestions.slice(0, 1).map(sg => (
-              <button key={sg.id} type="button" title={`Link to ${sg.id} · ${sg.name}${sg.why ? ` — ${sg.why}` : ''}`} onClick={() => onMove(e, sg.id)}
-                className="trk-chip !py-1.5 hover:!bg-white/20 max-w-[220px]"><span className="trk-muted">→</span><span className="truncate">{sg.id} · {sg.name}</span></button>
-            ))}
-            <select value="" title="This commercial belongs to a CP production" className="trk-input !w-auto max-w-[180px] !py-1 !text-[12px]"
-              onChange={(ev) => ev.target.value && onMove(e, ev.target.value)}>
-              <option value="">{e.suggestions.length ? 'Another…' : 'Link to production…'}</option>
-              {productions.map(x => <option key={x.id} value={x.id}>{x.id} · {x.name}</option>)}
-            </select>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** A market's file: the whole chip downloads; open / copy / landing page beside it. */
-function MarketButton({ it, onError }) {
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const get = async () => { setBusy(true); try { await download(it); } catch (err) { onError?.(err.message); } finally { setBusy(false); } };
-  return (
-    <span className="inline-flex items-stretch rounded-xl overflow-hidden" style={{ border: `1px solid ${it.on_air ? 'rgba(47,211,138,.45)' : 'var(--trk-line)'}`, background: it.on_air ? 'rgba(47,211,138,.08)' : 'rgba(255,255,255,.04)' }}>
-      <button type="button" onClick={get} disabled={busy} title={`Download the ${it.market || ''} file (${sourceOf(it.url)})${it.on_air ? ' — on air' : ''}`}
-        className="flex items-center gap-1.5 pl-2.5 pr-2 py-1.5 hover:bg-white/10">
-        {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-        <span className="text-[12px] font-bold">{it.market || 'File'}</span>
-        {it.on_air && <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#2fd38a' }} />}
-        {it.code && <span className="text-[11px] font-mono trk-muted">{it.code}</span>}
-      </button>
-      <span className="flex items-center gap-0.5 px-1" style={{ borderLeft: '1px solid var(--trk-line)' }}>
-        {it.landing_url && <a href={it.landing_url} target="_blank" rel="noopener noreferrer" title={it.vanity ? `Landing page: ${it.vanity}` : 'Landing page'} className="trk-dim hover:text-white p-1"><Globe size={12} /></a>}
-        <a href={it.url} target="_blank" rel="noopener noreferrer" title={`Open in ${sourceOf(it.url)}`} className="trk-dim hover:text-white p-1"><ExternalLink size={12} /></a>
-        <button type="button" title="Copy link" className="trk-dim hover:text-white p-1"
-          onClick={() => navigator.clipboard?.writeText(it.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {})}>
-          {copied ? <Check size={12} style={{ color: '#2fd38a' }} /> : <Copy size={12} />}
-        </button>
-      </span>
+    <span className="relative block w-[120px] h-[68px] rounded-xl overflow-hidden flex-none" onMouseEnter={enter} onMouseLeave={leave}>
+      <Poster item={poster} className="w-full h-full" icon={Film} />
+      {src && <video src={src} muted autoPlay playsInline loop className="absolute inset-0 w-full h-full object-cover" onError={() => { setBad(true); setSrc(null); }} />}
+      {e.duration && <span className="absolute right-1 bottom-1 text-[10px] font-bold px-1.5 rounded" style={{ background: 'rgba(3,11,46,.8)' }}>{e.duration}s</span>}
     </span>
+  );
+}
+
+/** What a commercial has, as plain labels (they aren't buttons — the whole row is). */
+function Has({ icon: Icon, children, off, title }) {
+  return (
+    <span title={title} className={`inline-flex items-center gap-1.5 text-[12px] px-2.5 py-1 rounded-full whitespace-nowrap ${off ? 'trk-dim' : ''}`}
+      style={{ background: off ? 'transparent' : 'rgba(255,255,255,.06)', border: `1px ${off ? 'dashed' : 'solid'} var(--trk-line)` }}>
+      <Icon size={12} className={off ? '' : 'trk-muted'} />{children}
+    </span>
+  );
+}
+
+/**
+ * One commercial in the list. One thing to do here: click it. Its page has the player and every file, labelled
+ * (Tomer, 16 Dec 2026: "too many buttons — where do I click to do what?").
+ */
+export function CatalogRow({ e, onOpen }) {
+  const live = onAir(e);
+  const markets = [...new Map(e.items.filter(i => i.market).map(i => [i.market, i])).values()];
+  const aspects = aspectsOf(e.digital);
+  return (
+    <button type="button" onClick={() => onOpen(e)} aria-label={`Open ${e.title}`}
+      className="trk-glass w-full text-left p-3 md:p-3.5 flex items-center gap-4 transition-colors hover:!bg-white/[.07] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/60 group/row">
+      <HoverPoster e={e} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="trk-title text-[22px] md:text-[24px] truncate">{e.title}</span>
+          {live && <span className="trk-chip green !py-0.5 flex-none"><span className="w-1.5 h-1.5 rounded-full bg-current" />On air</span>}
+        </span>
+        <span className="block text-[12px] trk-muted truncate mt-0.5">
+          {[e.product || (e.sale ? 'Sale' : 'All products'), e.production ? `${e.production.id} · ${e.production.name}` : 'Before 2026', e.notes].filter(Boolean).join(' · ')}
+        </span>
+        {/* Narrower screens: what it has, under the name */}
+        <span className="flex xl:hidden flex-wrap gap-1.5 mt-2">
+          {markets.length > 0 ? <Has icon={Tv}>TV {markets.map(m => m.market).join(' ')}</Has> : e.items.length > 0 && <Has icon={Tv}>TV master</Has>}
+          <Has icon={Smartphone} off={!hasDigital(e)}>{hasDigital(e) ? `Digital${aspects.length ? ` ${aspects.join(' · ')}` : ''}` : 'No digital yet'}</Has>
+          {e.sound.length > 0 && <Has icon={Music}>Sound</Has>}
+        </span>
+      </span>
+      <span className="hidden xl:flex items-center gap-1.5 flex-none">
+        {markets.length > 0 && (
+          <Has icon={Tv} title="TV versions — one file per market (green = on air)">
+            TV <span className="flex items-center gap-1.5 font-semibold">{markets.map(m => (
+              <span key={m.market} className="inline-flex items-center gap-1">{m.on_air && <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#2fd38a' }} />}{m.market}</span>
+            ))}</span>
+          </Has>
+        )}
+        {!markets.length && e.items.length > 0 && <Has icon={Tv} title="The TV master file">TV master</Has>}
+        {e.productionOnly && !markets.length && <Has icon={Tv} off>No TV master yet</Has>}
+        {hasDigital(e)
+          ? <Has icon={Smartphone} title="Digital versions for Meta, YouTube & social">Digital{aspects.length ? <span className="font-semibold">{aspects.join(' · ')}</span> : null}</Has>
+          : <Has icon={Smartphone} off title="No digital versions linked yet">No digital yet</Has>}
+        {e.sound.length > 0 && <Has icon={Music} title="Sound stems">Sound</Has>}
+      </span>
+      <span className="flex items-center gap-0.5 text-[12px] font-semibold trk-muted group-hover/row:text-white flex-none">Open<ChevronRight size={15} /></span>
+    </button>
   );
 }

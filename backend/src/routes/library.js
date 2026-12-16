@@ -9,6 +9,7 @@ const { verifyJWT } = require('../middleware/auth');
 const { logAction } = require('../lib/auditLog');
 const lib = require('../lib/library');
 const sheet = require('../lib/librarySheet');
+const digital = require('../lib/libraryDigital');
 const { linkKind } = require('../lib/creative/snapshot');
 
 const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Editor: 2, Admin: 3 };
@@ -102,7 +103,7 @@ async function withSuggestions(brandId, items) {
             delivery_date::text AS delivery_date, air_date::text AS air_date
        FROM productions WHERE brand_id = $1 AND COALESCE(stage, '') NOT ILIKE '%cancel%'`, [brandId]);
   for (const p of prods) p.product_type = Array.isArray(p.product_type) ? p.product_type : [];
-  return items.map(it => ({
+  return items.map(it => (it.category !== 'tv_master' ? { ...it, suggestions: [] } : {
     ...it,
     suggestions: sheet.rankProductions({ title: it.title, product: it.product, market: it.market }, prods, it.file_modified)
       .filter(s => s.in_time !== false).slice(0, 3).map(s => ({ id: s.id, name: s.name, why: s.why })),
@@ -136,13 +137,15 @@ router.get('/', async (req, res) => {
     const brandId = String(req.query.brand_id || '');
     if (!brandId) return res.status(400).json({ error: 'brand_id required' });
     if (!canBrand(req.user, brandId)) return res.status(403).json({ error: 'No access to this brand' });
-    const [lib0, sources, all] = await Promise.all([
+    const [lib0, sources, all, dig] = await Promise.all([
       libraryFor(brandId),
       sourcesFor(brandId),
       // Every production, for "Link to a production" / "Move…"
       db.query(`SELECT id, project_name AS name, stage FROM productions WHERE brand_id = $1 AND COALESCE(stage, '') NOT ILIKE '%cancel%' ORDER BY id DESC`, [brandId]).then(r => r.rows),
+      // Digital versions from the Video Projects board's "Digital Versions" tickets (their Dropbox folders)
+      digital.ticketsFor(brandId).catch(() => ({ tickets: [], last_synced_at: null })),
     ]);
-    res.json({ brand_id: brandId, ...lib0, all_productions: all, sources, can_edit: isEditor(req.user) });
+    res.json({ brand_id: brandId, ...lib0, all_productions: all, sources, digital: dig, can_edit: isEditor(req.user) });
   } catch (err) { errorJson(res, err); }
 });
 
@@ -252,6 +255,7 @@ router.delete('/items/:id', async (req, res) => {
     const it = await itemWithBrand(req.params.id);
     if (!canBrand(req.user, it.brand_id)) return res.status(403).json({ error: 'No access to this brand' });
     if (it.source === 'sheet') return res.status(400).json({ error: 'This file comes from the synced sheet — remove its row there' });
+    if (it.source === 'monday') return res.status(400).json({ error: 'This file comes from a Monday ticket’s Dropbox folder — unlink the ticket instead' });
     await db.query('DELETE FROM library_items WHERE id = $1', [it.id]);
     logAction({ production_id: it.production_id, action: 'delete', entity: 'library', summary: `Removed “${it.title}” from The Library`, user_id: req.user?.id, user_name: req.user?.name || req.user?.email || null });
     res.json({ ok: true });
@@ -292,6 +296,34 @@ router.post('/sources/:id/sync', async (req, res) => {
     if (!src || !canBrand(req.user, src.brand_id)) return res.status(404).json({ error: 'Sheet not found' });
     const result = await sheet.syncSource(src.id, { by: req.user?.name || 'someone' });
     res.json({ ok: result.ok, result });
+  } catch (err) { errorJson(res, err); }
+});
+
+// ── Digital versions: the Video Projects board's "Digital Versions" tickets ──
+router.post('/digital/sync', async (req, res) => {
+  try {
+    if (!isEditor(req.user)) return res.status(403).json({ error: 'Editor access required' });
+    const brandId = String(req.body?.brand_id || 'particle');
+    if (!canBrand(req.user, brandId)) return res.status(403).json({ error: 'No access to this brand' });
+    const result = await digital.syncDigital({ force: !!req.body?.force, by: req.user?.name || 'someone' });
+    res.json({ ok: result.ok, result });
+  } catch (err) { errorJson(res, err); }
+});
+
+/** Link a ticket's digital versions to commercial(s) by hand — { groups: [...], production_id? } — or { auto: true } to let the sync decide again. */
+router.patch('/digital/:id', async (req, res) => {
+  try {
+    if (!isEditor(req.user)) return res.status(403).json({ error: 'Editor access required' });
+    const { rows: [t] } = await db.query('SELECT brand_id FROM library_digital WHERE monday_item_id = $1', [String(req.params.id)]).catch(() => ({ rows: [] }));
+    if (!t || !canBrand(req.user, t.brand_id)) return res.status(404).json({ error: 'Ticket not found' });
+    const b = req.body || {};
+    if (b.production_id) {
+      const p = await productionBrand(String(b.production_id));
+      if (p.brand_id !== t.brand_id) throw fail(400, 'That production is in another brand');
+    }
+    const ticket = await digital.setMatch(req.params.id, { groups: b.groups, production_id: b.production_id || null, auto: !!b.auto }, req.user?.name || req.user?.email || null);
+    logAction({ production_id: ticket.match?.production_id || null, action: 'update', entity: 'library', summary: `Linked the digital versions of “${ticket.name}”${b.auto ? ' (automatic again)' : ''}`, user_id: req.user?.id, user_name: req.user?.name || req.user?.email || null });
+    res.json({ ok: true, ticket });
   } catch (err) { errorJson(res, err); }
 });
 
