@@ -318,6 +318,8 @@ function formatNote(ctx = {}) {
 - pattern_fit: judge whether the story's pain, angle and language sit on the account read's winning lines (the buyer's real moment, partner approval, the words customers use) — not whether story films have won before.
 - hook_strength: the first 3 seconds must be the conflict itself, readable with the sound off.
 - maker_ready: also mark down a tangled story — a side gag that opens a second thread, a prop or person referred to before it is shown, or the brief and script disagreeing.
+- message_match: also mark down a film where a viewer with the sound off would finish it not knowing what the product is for and how it's used (no moment that shows it in use and says, in plain words, what it does).
+- Never dark: a story built on grief or loss (a late parent, a funeral, an illness) is off-brief for this format — mark hook_strength and maker_ready down and say so in the fixes.
 `;
 }
 

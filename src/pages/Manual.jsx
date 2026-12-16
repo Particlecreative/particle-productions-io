@@ -9,6 +9,9 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '16 Dec 2026', items: [
+    '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
+  ] },
   { date: '13 Dec 2026', items: [
     '🎬 Higgsfield story films read like a story now: in Medium and in the Monday update the film opens with the idea in one line, then each beat in order — what we see (the hero shot starred) and what they say — then the end card, the product moment, who and where, look and sound, and the weak spot to watch. The Ads Studio how-to steps come last (folded in Medium). New films are also told to keep to one thread: no side gags, nothing referred to before it’s shown, the brief and the script saying the same thing.',
     '📊 Clearer scores: a brief’s Evidence score now says what it rests on — a named winning ad, the Upspring account read, customers’ own words, brand facts, our past briefs — instead of a flat 70 for every brief. Story films are no longer marked down for what the format itself asks for (60 seconds, no before/after or doctors, the story-film test). The score breakdown shows where the points went and how the brief ranks against the last 30 days — the scorer rarely goes past the high 70s, so a 70 is a good brief. Scores already given stay as they are until a brief is checked again.',
@@ -76,6 +79,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '16 Dec 2026', items: [
+    '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
+  ] },
   { date: '15 Dec 2026', items: [
     '🎞️ A task’s Frame.io versions are in upload order: v1 is the first cut you uploaded and the newest is first and highest, as in Frame.io. A cut that gets comments, or is stacked under a new one, no longer jumps ahead — before, V1 could show as “v2” and as the latest cut in Your delivery and the task picture.',
   ] },

@@ -88,6 +88,8 @@ function shotsOf(text) {
   let list;
   if (/\(\d{1,2}\)/.test(t)) list = t.split(/\s*\(\d{1,2}\)\s*/);
   else if (/(?:^|\s)\d{1,2}(?:\.\d)?\s*[–-]\s*\d{1,2}(?:\.\d)?\s*s\s*:/.test(t)) list = t.split(/\s+(?=\d{1,2}(?:\.\d)?\s*[–-]\s*\d{1,2}(?:\.\d)?\s*s\s*:)/);
+  // "0–3s Walt presses… 3–8s Dan looks…" (no colon) — a time mark followed by the shot itself
+  else if (/^\d{1,2}(?:\.\d)?\s*[–-]\s*\d{1,2}(?:\.\d)?\s*s\s+[A-Z[“"']/.test(t)) list = t.split(/\s+(?=\d{1,2}(?:\.\d)?\s*[–-]\s*\d{1,2}(?:\.\d)?\s*s\s+[A-Z[“"'])/);
   else list = t.split(/(?<=[a-z0-9)”"'][.!?])\s+(?=[A-Z“"(])/).reduce((acc, s) => {   // sentences; "Mr. Pruitt" stays whole
     if (acc.length && /\b(?:Mr|Mrs|Ms|Dr|St|vs)\.$/.test(acc[acc.length - 1])) acc[acc.length - 1] += ` ${s}`; else acc.push(s);
     return acc;
@@ -104,13 +106,25 @@ function lineOf(s) {
 
 const BEAT = /^\s*(?:\*\*)?beat\s+(\d{1,2})\b\s*(?:\(([^)]*)\))?\s*(?:[—–:-]\s*)?(?:clip\s*\d{1,2}\s*(?:\(([^)]*)\))?\s*[:—–-]?\s*)?(.*?)(?:\*\*)?\s*$/i;
 
+/** A script written as one paragraph ("Beat 1 (0–15s) — Clip 1: … VISUALS: … LINES: DAN: "…" WALT: "…" Beat 2 (15–30s) …",
+ *  the Gravité film of 15 Dec 2026) → one label per line, the way the writer usually sets it out. A beat starts only at
+ *  "Beat N (time)" or "Beat N — Clip", so a beat named in passing stays where it is. Lines already split are unchanged. */
+const SPEAKER = String.raw`[A-Z][A-Z0-9 .’'-]{0,30}(?:\s*\([^)]{1,12}\))?\s*:\s*["“]`;
+function unfold(text) {
+  return String(text || '')
+    .replace(/[ \t]+(?=(?:\*\*)?beat\s+\d{1,2}\s*(?:\(\s*\d|[—–-]\s*clip\b))/gi, '\n')
+    .replace(/[ \t]+(?=(?:VISUALS?|LINES|DIALOGUE)\s*:)/g, '\n')
+    .replace(/[ \t]+(?=(?:END|CTA) ?CARD\b\s*(?:\([^)]*\))?\s*:)/g, '\n')
+    .replace(new RegExp(String.raw`(?<=["”])[ \t]+(?=${SPEAKER})`, 'g'), '\n');
+}
+
 /** The Script field → beats in order, the end card's words, and any alternative openings written into it. */
 function readScript(text) {
   const beats = [];
   const end = [];
   const hooks = [];
   let cur = null, mode = null;
-  for (const raw of String(text || '').split(/\r?\n/)) {
+  for (const raw of unfold(text).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     const b = line.match(BEAT);
@@ -152,4 +166,4 @@ function storyFilm(fields = {}) {
 /** True for a brief that is a story film (the move, or the video type the writer set). */
 const isStoryFilm = (b) => b?.move === 'HIGGSFIELD_DRAMA' || /^higgsfield\b/i.test(String(b?.fields?.video_type || ''));
 
-module.exports = { storyFilm, isStoryFilm, readBrief, readScript, shotsOf, lineOf, castOf };
+module.exports = { storyFilm, isStoryFilm, readBrief, readScript, shotsOf, lineOf, castOf, unfold };

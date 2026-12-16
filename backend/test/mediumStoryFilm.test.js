@@ -190,3 +190,33 @@ test('Score: story films get a format note so the scorer stops docking what the 
   assert.match(drama, /One thread, told plainly/);
   assert.match(drama, /The first is the film's own opening/);
 });
+
+// shaped like the Gravité "Half Each" film of 15 Dec 2026: the whole script in one paragraph, time marks with no colon
+const ONE_PARAGRAPH = `Beat 1 (0–15s) — Clip 1: The tag. VISUALS: 0–3s Walt presses a sticker onto the armchair as Dan walks in, keys in hand. 3–8s Dan looks at the boxes. 8–15s Dan puts his hand on the armchair. LINES: DAN: "You're tagging his things?" WALT: "Somebody has to." Beat 2 (15–30s) — Clip 2: The box. VISUALS: 15–18s Dan opens the drawer and finds a gift box. 18–30s They pull at the box. LINES: DAN: "It says boys." WALT: "I'm keeping it." Beat 3 (30–45s) — Clip 3: Golden hour. VISUALS: 30–31.5s Walt lifts out the bottle. 31.5–34s [HERO SHOT] Bottle in his hand, label facing camera. 34–45s Walt sprays Dan's sleeve; Dan sniffs it. LINES: WALT: "Half each." END CARD: Gravité Cologne for Men · Shop Now`;
+
+test('Script: a film written as one paragraph still reads as beats, timed shots and lines (Gravité, 15 Dec 2026)', () => {
+  const f = SF.storyFilm({ script: ONE_PARAGRAPH, brief: 'Two brothers and one bottle.' });
+  assert.ok(f, 'parses');
+  assert.deepEqual(f.beats.map(b => [b.n, b.time, b.title]), [[1, '0–15s', 'The tag.'], [2, '15–30s', 'The box.'], [3, '30–45s', 'Golden hour.']]);
+  assert.deepEqual(f.beats[0].shots.map(s => s.text.slice(0, 5)), ['0–3s ', '3–8s ', '8–15s']);
+  assert.deepEqual(f.beats[0].lines, [{ who: 'DAN', text: "You're tagging his things?" }, { who: 'WALT', text: 'Somebody has to.' }]);
+  assert.ok(f.beats[2].shots.some(s => s.hero && /^31\.5–34s Bottle/.test(s.text)), 'hero shot marked');
+  assert.equal(f.end_card_text, 'Gravité Cologne for Men · Shop Now');
+});
+
+test('Script: a beat named in passing or a quote inside a shot does not split the line', () => {
+  const u = SF.unfold('VISUALS: (1) He re-reads Beat 2 notes. (2) She says "fine" and leaves.');
+  assert.equal(u.split('\n').length, 1);
+  const already = 'Beat 1 (0–15s) — Clip 1: Open\nVISUALS: (1) A door.\nLINES: AL: "Hi."';
+  assert.equal(SF.unfold(already), already);
+});
+
+test('Films say what the product is for and stay away from grief (Tomer, 16 Dec 2026)', () => {
+  const drama = require('fs').readFileSync(require('path').join(__dirname, '../src/lib/medium/prompts/drama.txt'), 'utf8');
+  assert.match(drama, /Say what it does, plainly/);
+  assert.match(drama, /no story built on grief or loss/);
+  const { formatNote } = require('../src/lib/medium/writer');
+  const n = formatNote({ move: 'HIGGSFIELD_DRAMA' });
+  assert.match(n, /message_match: .*not knowing what the product is for/);
+  assert.match(n, /grief or loss/);
+});
