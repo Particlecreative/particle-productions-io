@@ -217,7 +217,8 @@ async function buildTracker({ brandId, force = false, now = Date.now() }) {
   const [tracker, lines, contracts, links, comments, tasks, gantt, sheets, casting, stageRows, touched, weeklies, users, suppliers] = await Promise.all([
     rowsOf(`SELECT production_id, deadline::text AS deadline, deadline_label, notes, links, team, health, updated_by, updated_at
               FROM production_tracker WHERE production_id = ANY($1)`, [ids], warnings, 'Tracker fields'),
-    rowsOf(`SELECT id, production_id, item, full_name, supplier, type, payment_status, actual_spent, planned_budget, currency_code, payment_due
+    rowsOf(`SELECT id, production_id, item, full_name, supplier, type, payment_status, actual_spent, planned_budget, currency_code, payment_due,
+                   (timeline_start IS NOT NULL OR timeline_end IS NOT NULL) AS dated
               FROM production_line_items WHERE production_id = ANY($1) ORDER BY created_at`, [ids], warnings, 'Line items'),
     rowsOf('SELECT production_id, status, provider_name, sent_at, signed_at FROM contracts WHERE production_id = ANY($1)', [ids], warnings, 'Contracts'),
     rowsOf('SELECT production_id, category, title, url FROM links WHERE production_id = ANY($1) ORDER BY "order", created_at', [ids], warnings, 'Links'),
@@ -336,7 +337,10 @@ async function buildTracker({ brandId, force = false, now = Date.now() }) {
       product_type: Array.isArray(p.product_type) ? p.product_type : [],
       producer: p.producer || null,
       locked: !!p.locked,
-      dates: { planned_start: p.planned_start, planned_end: p.planned_end, delivery: p.delivery_date, air: p.air_date },
+      dates: {
+        planned_start: p.planned_start, planned_end: p.planned_end, delivery: p.delivery_date, air: p.air_date,
+        from_lines: lineRows.some(l => l.dated),   // start / end follow the budget lines — the Timeline moves them with Shift dates
+      },
       shoot: { days: uniqShoot, next: uniqShoot.find(d => d >= today) || null },
       tracker: tr ? {
         deadline: day(tr.deadline), deadline_label: tr.deadline_label || '', notes: tr.notes || '',

@@ -365,6 +365,10 @@ router.patch('/:id', requireEditor, async (req, res) => {
       await Events.record(db, events.map(e => ({ ...e, production_id: rows[0].id })));
       if (events.some(e => (Events.KIND[e.kind] ?? null) === 'instant')) require('../lib/finance/notify').run().catch(e => console.error('[finance] notify:', e.message));
     }
+    // Date moves log (16 Dec 2026): start / end / delivery / on-air — from the Timeline's Plan mode (with its reason) or any screen
+    const Moves = require('../lib/tracker/planMoves');
+    const moves = Moves.movesOf(old, updates);
+    if (moves.length) await Moves.record({ prod: rows[0], moves, req, plan: Moves.planOf(req.body) });
 
     // Completed = closed (Tomer, 25 Nov 2026): the budget locks by itself — logged, no extra email (finance got "completed")
     let closedNow = false;

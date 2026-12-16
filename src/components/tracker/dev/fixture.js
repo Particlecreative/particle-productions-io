@@ -56,7 +56,7 @@ export function trackerFixture() {
     base({
       id: 'PRD26-09', name: 'The Hunt — TV Commercial', stage: 'Post', stage_since: ago(9), stage_days: 9,
       product_type: ['Face Cream', 'Anti-Gray'],
-      dates: { planned_start: off(-45), planned_end: off(10), delivery: off(12), air: off(21) },
+      dates: { planned_start: off(-45), planned_end: off(10), delivery: off(12), air: off(21), from_lines: true },
       shoot: { days: [off(-16), off(-15)], next: null },
       tracker: { deadline: off(4), deadline_label: 'Final offline to Guy & Ayal', notes: 'Color grade booked with Shai on Thursday. Music licence still pending from the label — fallback track ready.', links: [{ id: 'l1', title: 'Offline v4 (Frame.io)', url: 'https://f.io/demo' }, { id: 'l2', title: 'Music options', url: 'https://www.dropbox.com/' }], team: [], health: 'at_risk', updated_by: 'Tomer Wilf Lezmy', updated_at: ago(0.3) },
       team: {
@@ -135,9 +135,58 @@ export function trackerFixture() {
 let state = null;
 const current = () => (state = state || trackerFixture());
 export const fixtureGet = () => structuredClone(current());
-export function fixtureSave(productionId, patch) {
+const MOVE_KEY = { planned_start: 'start', planned_end: 'end', delivery: 'delivery', air: 'air' };
+function logMoves(p, list, extra = {}) {
+  const s = current();
+  s.moves = s.moves || [];
+  for (const m of list) {
+    if (m.from === m.to) continue;
+    const days = m.from && m.to ? Math.round((Date.parse(m.to) - Date.parse(m.from)) / 86400000) : null;
+    s.moves.unshift({ id: Math.random(), production_id: p.id, production_name: p.name, field: m.field, from: m.from || null, to: m.to || null, days,
+      source: extra._plan ? 'plan' : 'edit', batch: extra._plan?.batch || null, note: extra._plan?.note || null, user_name: 'You', created_at: new Date().toISOString() });
+  }
+}
+export function fixtureDates(productionId, fields, extra = {}) {
+  const p = current().productions.find(x => x.id === productionId);
+  if (!p) throw new Error('Not found');
+  const col = { planned_start: 'planned_start', planned_end: 'planned_end', delivery_date: 'delivery', air_date: 'air' };
+  const list = [];
+  for (const [k, v] of Object.entries(fields)) {
+    if (!col[k]) continue;
+    list.push({ field: MOVE_KEY[col[k]], from: p.dates[col[k]] || null, to: v || null });
+    p.dates[col[k]] = v || null;
+  }
+  logMoves(p, list, extra);
+  return { ok: true };
+}
+export function fixtureShift(productionId, days, extra = {}) {
+  const p = current().productions.find(x => x.id === productionId);
+  if (!p) throw new Error('Not found');
+  const add = (d) => (d ? new Date(Date.parse(`${d}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10) : d);
+  const list = [['planned_start', 'start'], ['planned_end', 'end']].map(([c, f]) => ({ field: f, from: p.dates[c], to: add(p.dates[c]) }));
+  p.dates.planned_start = add(p.dates.planned_start);
+  p.dates.planned_end = add(p.dates.planned_end);
+  logMoves(p, list, extra);
+  return { ok: true, moved: p.budget?.lines || 0 };
+}
+export function fixtureMoves() {
+  const s = current();
+  if (!s.moves) {
+    const hunt = s.productions.find(p => p.id === 'PRD26-09');
+    const ulta = s.productions.find(p => p.id === 'PRD26-08');
+    s.moves = [
+      { id: 2, production_id: ulta.id, production_name: ulta.name, field: 'deadline', from: off(9), to: off(16), days: 7, source: 'plan', batch: 'b-demo', note: 'Ayal: Gift Set goes first, Ulta waits a week', user_name: 'Tomer Wilf Lezmy', created_at: ago(6) },
+      { id: 1, production_id: hunt.id, production_name: hunt.name, field: 'delivery', from: off(5), to: off(12), days: 7, source: 'plan', batch: 'b-demo', note: 'Ayal: Gift Set goes first, Ulta waits a week', user_name: 'Tomer Wilf Lezmy', created_at: ago(6) },
+      { id: 0, production_id: hunt.id, production_name: hunt.name, field: 'air', from: off(14), to: off(21), days: 7, source: 'edit', batch: null, note: null, user_name: 'Omer Barak', created_at: ago(12) },
+    ];
+  }
+  return { moves: structuredClone(s.moves) };
+}
+export function fixtureSave(productionId, rawPatch) {
   const p = current().productions.find(x => x.id === productionId);
   if (!p) return { ok: false };
+  const { _plan, ...patch } = rawPatch;
+  if ('deadline' in patch) logMoves(p, [{ field: 'deadline', from: p.tracker?.deadline || null, to: patch.deadline || null }], { _plan });
   const withIds = (list) => (list || []).map(x => ({ id: x.id || Math.random().toString(36).slice(2), ...x }));
   p.tracker = { deadline: null, deadline_label: '', notes: '', links: [], team: [], health: null, ...(p.tracker || {}), ...patch, updated_by: 'You', updated_at: new Date().toISOString() };
   if (patch.links) p.tracker.links = withIds(patch.links);

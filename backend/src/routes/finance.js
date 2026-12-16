@@ -199,12 +199,26 @@ router.post('/productions/:id/shift', requireEditor, async (req, res) => {
       if (d.needs) return fin.sendFinanceOutcome(res, { needs: { ...d.needs, production_id: p.id, production: p.project_name } });
       await db.query('UPDATE productions SET planned_start = $2, planned_end = $3, updated_at = NOW() WHERE id = $1', [p.id, after.start, after.end]);
       await E.record(db, d.events.length ? d.events : [{ brand_id: p.brand_id, production_id: p.id, kind: 'dates_changed', label: p.project_name, old_value: `${before.start} → ${before.end}`, new_value: `${after.start} → ${after.end}`, ...E.actor(req) }]);
+      {
+        const Moves = require('../lib/tracker/planMoves');
+        const plan = Moves.planOf(req.body);
+        await Moves.record({ prod: p, moves: Moves.movesOf(p, { planned_start: after.start, planned_end: after.end }), req, plan, source: plan ? 'plan' : 'shift' });
+      }
       afterLines(p.id, { events: d.events });
       return res.json({ ok: true, moved: 0 });
     }
+    const Moves = require('../lib/tracker/planMoves');
+    const before = (await db.query(`${ctx.PROD_SELECT} WHERE id = $1`, [req.params.id])).rows[0];
     const out = await fin.changeLines({ productionId: req.params.id, ops, actor: fin.actorOf(req), decision: E.parseDecision(req.body), flow: parseFlow(req.body) });
     if (fin.sendFinanceOutcome(res, out)) return;
     afterLines(req.params.id, out);
+    // Date moves log: the production's start / end follow its lines
+    if (before) {
+      const after = (await db.query(`${ctx.PROD_SELECT} WHERE id = $1`, [req.params.id])).rows[0];
+      const moves = after ? Moves.movesOf(before, { planned_start: after.planned_start, planned_end: after.planned_end }) : [];
+      const plan = Moves.planOf(req.body);
+      await Moves.record({ prod: after, moves, req, plan, source: plan ? 'plan' : 'shift' });
+    }
     res.json({ ok: true, moved: ops.length });
   } catch (err) { fail(res, err, 'shift'); }
 });

@@ -11,6 +11,7 @@ const { buildTracker } = require('../lib/tracker/data');
 const { decide } = require('../lib/studio/tvLinks');
 const monday = require('../lib/monday');
 const { logAction } = require('../lib/auditLog');
+const Moves = require('../lib/tracker/planMoves');
 
 const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Editor: 2, Admin: 3 };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,6 +38,13 @@ router.use((req, res, next) => {
 router.get('/', async (req, res) => {
   try {
     res.json(await buildTracker({ brandId: req.brandId, force: req.query.force === '1' }));
+  } catch (err) { errorJson(res, err); }
+});
+
+/** Date moves (Timeline → Changes): who moved which date, from → to, and why — newest first. ?since=YYYY-MM-DD */
+router.get('/moves', async (req, res) => {
+  try {
+    res.json({ moves: await Moves.list({ brandId: req.brandId, since: req.query.since ? String(req.query.since) : null, limit: req.query.limit }) });
   } catch (err) { errorJson(res, err); }
 });
 
@@ -112,6 +120,8 @@ router.put('/:productionId', async (req, res) => {
     const name = rows[0].project_name || pid;
     if ('deadline' in patch && (before.deadline || null) !== patch.deadline) {
       logAction({ production_id: pid, action: 'update', entity: 'tracker', field: 'tracker_deadline', old_value: before.deadline || '', new_value: patch.deadline || '', summary: `Tracker deadline of ${name} → ${patch.deadline || 'none'}`, user_id: req.user?.id, user_name: who });
+      const from = before.deadline || null, to = patch.deadline || null;
+      await Moves.record({ prod: { id: pid, brand_id: req.brandId, project_name: name }, moves: [{ field: 'deadline', from, to, days: Moves.daysBetween(from, to) }], req, plan: Moves.planOf(req.body) });
     }
     if ('health' in patch && (before.health || null) !== patch.health) {
       logAction({ production_id: pid, action: 'update', entity: 'tracker', field: 'tracker_health', old_value: before.health || '', new_value: patch.health || '', summary: `Tracker health of ${name} → ${patch.health || 'none'}`, user_id: req.user?.id, user_name: who });

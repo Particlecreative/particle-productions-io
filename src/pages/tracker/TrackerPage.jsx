@@ -11,6 +11,8 @@ import { trackerApi } from '../../lib/trackerService';
 import Board from '../../components/tracker/Board';
 import Timeline from '../../components/tracker/Timeline';
 import Drawer from '../../components/tracker/Drawer';
+import { PlanBar, DraftsBanner, ReviewModal, ChangesPanel } from '../../components/tracker/PlanPanels';
+import { draftFor, reconcile, requestsFor, draftCount } from '../../components/tracker/plan';
 import {
   stageList, stageColor, isDone, isWrap, todayIL, daysUntil, countdown, TONE, shortDate, relTime, money, CountUp, StageDot,
   HealthDot, FaceStack, TicketDots, Signal, BudgetBar, owedText,
@@ -24,6 +26,10 @@ const WRAP_SEEN = 'cp_tracker_wrap_dismissed_v1';
 const readSeen = () => { try { return JSON.parse(localStorage.getItem(WRAP_SEEN) || '[]'); } catch { return []; } };
 const LEVEL = { red: 0, amber: 1, gray: 2 };
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF) || '{}'); } catch { return {}; } };
+// Plan mode drafts stay on this computer until saved (or discarded) — per brand
+const planKey = (brandId) => `cp_tracker_plan_v1:${brandId}`;
+const readDrafts = (brandId) => { try { return JSON.parse(localStorage.getItem(planKey(brandId)) || '{}') || {}; } catch { return {}; } };
+const KEY_OF = { planned_start: 'start', planned_end: 'end', delivery_date: 'delivery', air_date: 'air' };
 
 /** The tracker's own team entries replace the old ones; what the CP / Monday add stays. */
 function withTeam(p, team) {
@@ -53,6 +59,23 @@ export default function TrackerPage() {
   const loadedAt = useRef(0);
   const today = data?.today || todayIL();
 
+  // ── Timeline Plan mode (16 Dec 2026) ──
+  const [planOn, setPlanOn] = useState(false);
+  const [drafts, setDraftsRaw] = useState(() => readDrafts(brandId));
+  const [undoStack, setUndoStack] = useState([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const draftsRef = useRef(drafts);
+  const setDrafts = useCallback((next, { undoable = true } = {}) => {
+    const prev = draftsRef.current;
+    const value = typeof next === 'function' ? next(prev) : next;
+    if (undoable) setUndoStack(st => [...st.slice(-49), prev]);
+    draftsRef.current = value;
+    setDraftsRaw(value);
+    try { if (draftCount(value)) localStorage.setItem(planKey(brandId), JSON.stringify(value)); else localStorage.removeItem(planKey(brandId)); } catch { /* ignore */ }
+  }, [brandId]);
+  useEffect(() => { const d = readDrafts(brandId); draftsRef.current = d; setDraftsRaw(d); setUndoStack([]); }, [brandId]);
+
   const setView = (v) => { setViewState(v); try { localStorage.setItem(PREF, JSON.stringify({ ...readPrefs(), view: v })); } catch { /* ignore */ } };
   const toggleDone = () => setShowDone(v => { try { localStorage.setItem(PREF, JSON.stringify({ ...readPrefs(), showDone: !v })); } catch { /* ignore */ } return !v; });
 
@@ -74,6 +97,16 @@ export default function TrackerPage() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick); };
   }, [load, isEditor]);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 4000); return () => clearTimeout(t); }, [toast]);
+
+  // Drafts made on dates someone has since changed are dropped, not saved over their change
+  useEffect(() => {
+    if (!data?.productions) return;
+    const { drafts: kept, dropped } = reconcile(data.productions, draftsRef.current);
+    if (dropped) {
+      setDrafts(kept, { undoable: false });
+      setToast({ text: `${dropped} planned move${dropped === 1 ? ' was' : 's were'} dropped — those dates changed since you planned ${dropped === 1 ? 'it' : 'them'}`, error: true });
+    }
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchProd = (id, fn) => setData(d => (d ? { ...d, productions: d.productions.map(p => (p.id === id ? fn(p) : p)) } : d));
   const openId = params.get('p');
@@ -152,6 +185,73 @@ export default function TrackerPage() {
       return true;
     } catch (e) { setToast({ text: e.message, error: true }); return false; }
   }, [brandId, load]);
+
+  // ── Plan mode writes ──
+  const onDraft = useCallback((p, dates) => setDrafts((cur) => {
+    const d = draftFor(p, dates);
+    const next = { ...cur };
+    if (d) next[p.id] = d; else delete next[p.id];
+    return next;
+  }), [setDrafts]);
+  const undoPlan = useCallback(() => {
+    if (!undoStack.length) return;
+    setDrafts(undoStack[undoStack.length - 1], { undoable: false });
+    setUndoStack(undoStack.slice(0, -1));
+  }, [undoStack, setDrafts]);
+  useEffect(() => {
+    if (!planOn) return undefined;
+    const key = (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+      e.preventDefault();
+      undoPlan();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [planOn, undoPlan]);
+
+  /** Save all: production by production — what saves leaves the drafts, what fails stays. Returns [{ p, ok | error }]. */
+  const savePlan = useCallback(async (note) => {
+    const plan = { batch: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, note: note || null };
+    const extra = { _plan: plan, ...(note ? { _finance: { note } } : {}) };
+    const results = [];
+    const prods = (data?.productions || []).filter(p => draftsRef.current[p.id]);
+    for (const p of prods) {
+      const dr = draftsRef.current[p.id];
+      const done = new Set();
+      try {
+        const req = requestsFor(p, dr);
+        if (req.shift) {
+          const r = await trackerApi.shiftDates(p.id, req.shift, extra);
+          if (r === null) throw Object.assign(new Error('cancelled'), { cancelled: true });
+          done.add('start'); done.add('end');
+        }
+        if (Object.keys(req.fields).length) {
+          await trackerApi.saveDates(p.id, req.fields, extra);
+          Object.keys(req.fields).forEach(f => done.add(KEY_OF[f]));
+        }
+        if (req.deadline !== undefined) {
+          await trackerApi.save(brandId, p.id, { deadline: req.deadline, _plan: plan });
+          done.add('deadline');
+        }
+        results.push({ p, ok: true });
+      } catch (e) {
+        results.push({ p, error: e?.cancelled ? 'Not saved — the finance question was closed' : (e?.message || 'Couldn’t save') });
+      }
+      if (done.size) {
+        setDrafts((cur) => {
+          const left = { ...(cur[p.id] || {}) };
+          done.forEach(k => delete left[k]);
+          const next = { ...cur };
+          if (Object.keys(left).length) next[p.id] = left; else delete next[p.id];
+          return next;
+        }, { undoable: false });
+      }
+    }
+    setUndoStack([]);
+    await load(false, true, true);
+    return results;
+  }, [data, brandId, load, setDrafts]);
 
   // ── What's shown ──
   const stages = useMemo(() => stageList(), []);
@@ -377,8 +477,16 @@ export default function TrackerPage() {
             </div>
 
             <div className={`mt-5 ${loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}`}>
+              {isEditor && !(view === 'timeline' && planOn) && <DraftsBanner drafts={drafts} onContinue={() => { setView('timeline'); setPlanOn(true); }} />}
+              {isEditor && view === 'timeline' && planOn && (
+                <PlanBar productions={all} drafts={drafts} today={today} canUndo={undoStack.length > 0} onUndo={undoPlan}
+                  onDiscard={() => setDrafts({})} onReview={() => setReviewOpen(true)} />
+              )}
               {view === 'board' && <Board stages={boardStages} productions={filtered} today={today} onOpen={openProd} onMove={moveStage} canEdit={isEditor} />}
-              {view === 'timeline' && <Timeline productions={filtered} today={today} onOpen={openProd} />}
+              {view === 'timeline' && (
+                <Timeline productions={filtered} today={today} onOpen={openProd}
+                  plan={isEditor ? { on: planOn, setOn: setPlanOn, drafts, onDraft, isAdmin, all, openHistory: () => setHistoryOpen(true) } : null} />
+              )}
               {view === 'list' && <ListView productions={filtered} today={today} onOpen={openProd} />}
             </div>
 
@@ -387,6 +495,11 @@ export default function TrackerPage() {
         )}
       </div>
 
+      {reviewOpen && <ReviewModal productions={all} drafts={drafts} today={today} onClose={() => setReviewOpen(false)} onSave={savePlan} />}
+      {historyOpen && (
+        <ChangesPanel today={today} load={(since) => trackerApi.moves(brandId, { since })} onClose={() => setHistoryOpen(false)}
+          onOpen={(id) => { const p = all.find(x => x.id === id); if (p) { setHistoryOpen(false); openProd(p); } }} />
+      )}
       {open && (
         <Drawer p={open} data={data} today={today} canEdit={isEditor} isAdmin={isAdmin}
           onClose={closeDrawer} onSave={saveTracker} onStage={moveStage} onTicket={linkTicket} onLinkById={linkById} />
