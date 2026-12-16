@@ -109,7 +109,8 @@ export function reconcile(productions, drafts) {
 }
 
 // ── Clashes ──
-const POST_ROLE = /edit|offline|online|post|colou?r|grad|vfx|motion|anim|design|studio|sound|mix|cut/i;
+// Picture people only, whole words ("AI Credits" must not read as "edit"); sound mixers book short sessions, so they don't count
+const POST_ROLE = /\b(edit|offline|online|colou?r|grad|vfx|motion|anim|design|studio)/i;
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const weekOf = (d) => addDays(d, -new Date(utc(d)).getUTCDay());   // Sunday — the Israeli work week
 
