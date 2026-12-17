@@ -61,8 +61,16 @@ export const AI_TEMPLATE = [
   { item: 'Scriptwriting', type: 'Crew',   planned_budget: 500,  currency_code: 'USD' },
 ];
 
+// Cuts / Iterations — a new cut, length or version from footage we already have: post only
+export const CUTS_TEMPLATE = [
+  { item: 'Offline Editor', type: 'Post' },
+  { item: 'Online Editor',  type: 'Post' },
+  { item: 'Sound Mix',      type: 'Post' },
+];
+
 export const TEMPLATES = {
   'Shoot':        SHOOT_TEMPLATE,
   'Remote Shoot': REMOTE_SHOOT_TEMPLATE,
   'AI':           AI_TEMPLATE,
+  'Cuts / Iterations': CUTS_TEMPLATE,
 };

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Film, Sparkles, Video, CalendarClock, Clapperboard, StickyNote } from 'lucide-react';
+import { Film, Sparkles, Video, Scissors, CalendarClock, Clapperboard, StickyNote } from 'lucide-react';
 import {
   StageDot, HealthDot, FaceStack, TicketDots, BudgetBar, Signal, countdown, TONE, shortDate, relTime, isDone, isWrap, PayPanel,
 } from './parts';
 
-const TYPE_ICON = { Shoot: Film, 'Remote Shoot': Video, AI: Sparkles };
+const TYPE_ICON = { Shoot: Film, 'Remote Shoot': Video, AI: Sparkles, 'Cuts / Iterations': Scissors };
 
 /** The next thing that happens on a production: Gantt phase now / next, or the next shoot day. */
 export function nextMilestone(p, today) {

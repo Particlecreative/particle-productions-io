@@ -515,7 +515,7 @@ INSERT INTO lists (key, items) VALUES
   ('lineItemStatuses', '["Working on it","Done","Stuck","Not Started"]'),
   ('crewRoles',        '["Director","Technical Photographer","Photographer","DOP","Director of Photography","Offline Editor","Online Editor","Sound Designer","Stylist","Makeup","Talent","Actor","Actress","Gaffer","Grip","Art Director"]'),
   ('productTypes',     '["Face Cream","Sunscreen","Gravité","Neoroot","Hand Cream","Anti-Gray Serum","Shaving Gel","Brandformance","Eye Cream","Body Wash","Other"]'),
-  ('productionTypes',  '["Remote Shoot","Shoot","AI"]'),
+  ('productionTypes',  '["Remote Shoot","Shoot","AI","Cuts / Iterations"]'),
   ('paymentMethods',   '["Bank Transfer","Credit Card","PayPal","Remote","Office Card"]'),
   ('businessTypes',    '["עוסק פטור","עוסק מורשה","חברה בע\u05de","שכר אומנים","Company LTD","Self Employed"]')
 ON CONFLICT (key) DO NOTHING;

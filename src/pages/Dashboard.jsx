@@ -1238,6 +1238,7 @@ const PROD_TYPE_STYLE = {
   'AI':           { bg: '#EDE7F6', color: '#4527A0' },
   'Remote Shoot': { bg: '#E3F2FD', color: '#1565C0' },
   'Shoot':        { bg: '#E8F5E9', color: '#2E7D32' },
+  'Cuts / Iterations': { bg: '#FFF3E0', color: '#B45309' },
 };
 
 const STATUS_ROW_COLORS = {

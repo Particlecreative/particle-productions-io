@@ -21,6 +21,7 @@ function typeIcon(type) {
   if (type === 'Remote Shoot') return '📦';
   if (type === 'Shoot') return '🎬';
   if (type === 'AI') return '✨';
+  if (type === 'Cuts / Iterations') return '✂️';
   return '🎯';
 }
 

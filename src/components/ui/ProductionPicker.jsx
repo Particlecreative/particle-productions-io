@@ -50,6 +50,7 @@ const TYPE_COLORS = {
   'Shoot':        'bg-blue-50 text-blue-600',
   'Remote Shoot': 'bg-indigo-50 text-indigo-600',
   'AI':           'bg-violet-50 text-violet-600',
+  'Cuts / Iterations': 'bg-amber-50 text-amber-700',
 };
 
 function TypePill({ type }) {

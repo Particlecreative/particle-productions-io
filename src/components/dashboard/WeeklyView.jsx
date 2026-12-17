@@ -924,7 +924,7 @@ function SortableProdRow({ entry, prod, brandMeta = {}, isCollapsed, onToggle })
             <div className="flex items-center gap-2 flex-wrap text-[10px]">
               {prod.production_type && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-600 font-semibold">
-                  {prod.production_type === 'Remote Shoot' ? '📦' : prod.production_type === 'Shoot' ? '🎬' : prod.production_type === 'AI' ? '✨' : '🎯'} {prod.production_type}
+                  {prod.production_type === 'Remote Shoot' ? '📦' : prod.production_type === 'Shoot' ? '🎬' : prod.production_type === 'AI' ? '✨' : prod.production_type === 'Cuts / Iterations' ? '✂️' : '🎯'} {prod.production_type}
                 </span>
               )}
               {(prod.planned_start || prod.planned_end) && (

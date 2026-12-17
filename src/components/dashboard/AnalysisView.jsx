@@ -8,12 +8,13 @@ import { useCurrency } from '../../context/CurrencyContext';
 import clsx from 'clsx';
 
 const STAGES = ['Pre Production', 'Production', 'Post', 'Wrap-up', 'Paused', 'Pending', 'Completed'];
-const PRODUCTION_TYPES = ['Shoot', 'Remote Shoot', 'AI'];
+const PRODUCTION_TYPES = ['Shoot', 'Remote Shoot', 'AI', 'Cuts / Iterations'];
 
 const PROD_TYPE_COLORS = {
   'Shoot':        '#0808f8',
   'Remote Shoot': '#0891b2',
   'AI':           '#7c3aed',
+  'Cuts / Iterations': '#d97706',
 };
 
 const STAGE_COLORS = {

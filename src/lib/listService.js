@@ -11,7 +11,7 @@ export const LIST_META = {
   lineItemStatuses: { label: 'Line Item Statuses',    description: 'Status options for budget items' },
   crewRoles:        { label: 'Crew Roles',            description: 'Role suggestions when adding crew to a production' },
   productTypes:     { label: 'Product Types',         description: 'Product categories in the new-production form' },
-  productionTypes:  { label: 'Production Types',      description: 'Type of production (Shoot, AI, etc.)' },
+  productionTypes:  { label: 'Production Types',      description: 'Type of production (Shoot, AI, Cuts / Iterations…)' },
   paymentMethods:   { label: 'Payment Methods',       description: 'How payments can be made in the accounting tab' },
   businessTypes:    { label: 'Business / Entity Types', description: 'Supplier business type options' },
 };
@@ -31,7 +31,7 @@ export const LIST_DEFAULTS = {
     'Anti-Gray Serum', 'Shaving Gel', 'Brandformance', 'Eye Cream',
     'Body Wash', 'Other',
   ],
-  productionTypes:  ['Remote Shoot', 'Shoot', 'AI'],
+  productionTypes:  ['Remote Shoot', 'Shoot', 'AI', 'Cuts / Iterations'],
   paymentMethods:   ['Bank Transfer', 'Credit Card', 'PayPal', 'Remote', 'Office Card', 'Upwork'],
   businessTypes:    ['עוסק פטור', 'עוסק מורשה', 'חברה בע״מ', 'שכר אומנים', 'Company LTD', 'Self Employed'],
 };
@@ -46,9 +46,15 @@ export function getList(key) {
 
 // Stages the server's rules depend on — a list edited (and saved in this browser) before they existed still gets them.
 // Wrap-up (17 Nov 2026): post finished, suppliers being paid — sits right after Post.
+// Cuts / Iterations (17 Dec 2026): new edits of footage we already have — no shoot — added to saved lists too.
 function withRequired(key, list) {
-  if (key !== 'stages' || !Array.isArray(list)) return list;
+  if (!Array.isArray(list)) return list;
   const labelOf = (i) => (typeof i === 'object' ? i?.label : i);
+  if (key === 'productionTypes') {
+    if (list.some(i => /^cuts/i.test(String(labelOf(i) || '')))) return list;
+    return [...list, typeof list[0] === 'object' ? { label: 'Cuts / Iterations', color: DEFAULT_COLORS['Cuts / Iterations'] } : 'Cuts / Iterations'];
+  }
+  if (key !== 'stages') return list;
   if (list.some(i => /^wrap/i.test(String(labelOf(i) || '')))) return list;
   const out = [...list];
   const at = out.findIndex(i => /^post/i.test(String(labelOf(i) || '')));
@@ -91,6 +97,8 @@ const DEFAULT_COLORS = {
   'Cast': '#8b5cf6',
   'Office': '#64748b',
   'Catering & Transport': '#f97316',
+  // Production types
+  'Cuts / Iterations': '#d97706',
 };
 
 export function getListItemColor(listKey, label) {

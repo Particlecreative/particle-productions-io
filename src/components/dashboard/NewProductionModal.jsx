@@ -6,7 +6,7 @@ import { generateId, bulkCreateLineItems, getAllLineItems, createLineItem } from
 import { TEMPLATES } from '../../lib/productionTemplates';
 import clsx from 'clsx';
 
-const PROD_TYPES = ['Shoot', 'Remote Shoot', 'AI'];
+const PROD_TYPES = ['Shoot', 'Remote Shoot', 'AI', 'Cuts / Iterations'];
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 
 export default function NewProductionModal({ brandId, onClose, onCreate, existingProductions = [], existingCount, selectedYear = 2026, productions = [] }) {
@@ -176,7 +176,7 @@ export default function NewProductionModal({ brandId, onClose, onCreate, existin
   }
 
   const templateCount = form.production_type ? (TEMPLATES[form.production_type]?.length || 0) : 0;
-  const typeIcon = { 'AI': '🤖', 'Shoot': '🎬', 'Remote Shoot': '📡' };
+  const typeIcon = { 'AI': '🤖', 'Shoot': '🎬', 'Remote Shoot': '📡', 'Cuts / Iterations': '✂️' };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -248,14 +248,14 @@ export default function NewProductionModal({ brandId, onClose, onCreate, existin
           {/* Production Type */}
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Production Type</label>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-4 gap-2">
               {PROD_TYPES.map(pt => (
                 <button
                   key={pt}
                   type="button"
                   onClick={() => handleProdTypeChange(pt)}
                   className={clsx(
-                    'flex-1 px-2 py-2 rounded-xl border text-xs font-bold transition-all',
+                    'px-2 py-2 rounded-xl border text-xs font-bold leading-tight transition-all',
                     form.production_type === pt
                       ? 'bg-gray-900 text-white border-gray-900'
                       : 'bg-white text-gray-500 border-gray-200 hover:border-gray-400'
