@@ -9,6 +9,9 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '23 Dec 2026', items: [
+    '⏱️ Task lists show how long a task has waited: under each status, how long it has been in it now (work time, Sun–Thu 9:00–19:00 — back to zero whenever the status changes, so Fixes Round → For Approval starts again). Over a workday in review it turns amber, over two red. A new “In review” column adds up all the task’s review time and how many times it went to review (video: Review, For Approval, Creative / Marketing Approval · design: Quality Check, For Approval, Creative Approval). “Requested by” is its own column now. Click a column title to sort — longest wait first.',
+  ] },
   { date: '16 Dec 2026', items: [
     '📺 TV Library, simpler: click a commercial — its page plays it and lists every file with a labelled button: the TV version for each market (promo code, landing page, Download, Copy link) and its digital versions for Meta & YouTube, by size (9:16, 4:5, 16:9 — Watch, Download, plus the Dropbox folder, Frame.io and Monday ticket). The digital versions come straight from the “Digital Versions” tickets on the Video Projects board; each row shows which sizes a commercial has, and a “Digital versions” filter finds the ones still missing.',
     '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
@@ -80,6 +83,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '23 Dec 2026', items: [
+    '⏱️ Task lists show how long a task has waited: under each status, how long it has been in it now (work time, Sun–Thu 9:00–19:00 — back to zero whenever the status changes, so Fixes Round → For Approval starts again). Over a workday in review it turns amber, over two red. A new “In review” column adds up all the task’s review time and how many times it went to review (video: Review, For Approval, Creative / Marketing Approval · design: Quality Check, For Approval, Creative Approval). “Requested by” is its own column now. Click a column title to sort — longest wait first.',
+  ] },
   { date: '16 Dec 2026', items: [
     '📺 TV Library, simpler: click a commercial — its page plays it and lists every file with a labelled button: the TV version for each market (promo code, landing page, Download, Copy link) and its digital versions for Meta & YouTube, by size (9:16, 4:5, 16:9 — Watch, Download, plus the Dropbox folder, Frame.io and Monday ticket). The digital versions come straight from the “Digital Versions” tickets on the Video Projects board; each row shows which sizes a commercial has, and a “Digital versions” filter finds the ones still missing.',
     '🎬 Higgsfield story films say what the product is for: each film now has one moment where the hero uses it the way it’s really used and someone says, in plain words, what it’s for — so a viewer with the sound off knows. Films stay away from grief and loss (no late parent, funeral or illness), and the score marks both down. A film written as one long paragraph now also reads as beats, shots and lines in Medium and on Monday.',
