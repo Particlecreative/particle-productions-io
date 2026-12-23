@@ -108,3 +108,37 @@ test('status since: the last unbroken stretch of the current status', () => {
   // never changed: in it since the window started
   assert.strictEqual(statusSince(statusSpans([], { fromMs: created, toMs: at('2026-10-20', 9), initialLabel: 'Paused' }), 'Paused'), created);
 });
+
+// Time in review (Tomer, 23 Dec 2026)
+const { workMs, reviewTime, statusSince } = require('../../src/lib/studio/effort');
+const designCat = (l) => ({ Working: 'in_progress', 'Fixes Round': 'fixes', 'Quality Check': 'review', 'For Approval': 'review', Approved: 'delivered', Pending: 'queued' }[l] || 'other');
+
+test('work time skips nights and the weekend', () => {
+  // Thu 17:00 → Sun 10:00 = Thu 2h + Sun 1h
+  assert.strictEqual(workMs(at('2026-10-22', 17), at('2026-10-25', 10)) / 3600000, 3);
+});
+
+test('review time: rounds restart after fixes, QC → For Approval is one round, time in the current status starts at zero', () => {
+  const from = at('2026-10-18', 9);
+  const now = at('2026-10-19', 15);
+  const spans = statusSpans([
+    ev(at('2026-10-18', 10), 'Pending', 'Working'),
+    ev(at('2026-10-18', 12), 'Working', 'Quality Check'),   // review 12–14
+    ev(at('2026-10-18', 14), 'Quality Check', 'For Approval'), // review 14–16 (same round)
+    ev(at('2026-10-18', 16), 'For Approval', 'Fixes Round'),
+    ev(at('2026-10-18', 17), 'Fixes Round', 'For Approval'),   // round 2: 17–19 + next day 09–15
+  ], { fromMs: from, toMs: now, initialLabel: 'Pending' });
+  const rv = reviewTime(spans, designCat);
+  assert.strictEqual(rv.rounds, 2);
+  assert.strictEqual(rv.total_ms / 3600000, 2 + 2 + 2 + 6);
+  assert.strictEqual(rv.by['Quality Check'] / 3600000, 2);
+  assert.strictEqual(rv.by['For Approval'] / 3600000, 10);
+  const since = statusSince(spans, 'For Approval');
+  assert.strictEqual(since, at('2026-10-18', 17));
+  assert.strictEqual(workMs(since, now) / 3600000, 8);   // not 10 — the first For Approval stretch doesn't count
+});
+
+test('review time: no review yet', () => {
+  const spans = statusSpans([ev(at('2026-10-18', 10), 'Pending', 'Working')], { fromMs: at('2026-10-18', 9), toMs: at('2026-10-18', 18), initialLabel: 'Pending' });
+  assert.deepStrictEqual(reviewTime(spans, designCat), { total_ms: 0, rounds: 0, by: {} });
+});

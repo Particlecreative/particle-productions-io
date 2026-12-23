@@ -66,6 +66,21 @@ export function hrs(s, { zero = '–' } = {}) {
   return `${h >= 10 ? Math.round(h) : Math.round(h * 10) / 10}h`;
 }
 
+/** Work-time seconds → "0m" / "45m" / "1h 20m" / "6h" / "2d 4h" — a day is one workday (Sun–Thu 09:00–19:00 = 10h) */
+export const WORKDAY_S = 10 * 3600;
+export function workTime(s) {
+  if (s == null || !Number.isFinite(s)) return '–';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < WORKDAY_S) {
+    const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60);
+    return h < 3 && m ? `${h}h ${m}m` : `${Math.round(s / 3600)}h`;
+  }
+  let d = Math.floor(s / WORKDAY_S); let h = Math.round((s - d * WORKDAY_S) / 3600);
+  if (h === 10) { d++; h = 0; }
+  return h ? `${d}d ${h}h` : `${d}d`;
+}
+export const WORK_TIME_NOTE = 'work time — Sun–Thu 09:00–19:00, nights and weekends don’t count; 1d = one workday';
+
 export function Avatar({ person, size = 28, ring }) {
   const [failed, setFailed] = useState(false);
   const name = person?.name || '?';

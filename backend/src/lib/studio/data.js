@@ -13,7 +13,7 @@ const { getCreativeConfig } = require('../creative/config');
 const { creativeIds, roleFor } = require('./team');
 const { classifyDeliveries, sundayReview } = require('../creative/classify');
 const { normalizeItem, trackedInWindow, knownProductsOf } = require('../creative/snapshot');
-const { statusSpans, activeSpans, splitEffort, workSlices, taskLife, statusSince } = require('./effort');
+const { statusSpans, activeSpans, splitEffort, workSlices, workMs, taskLife, reviewTime, statusSince } = require('./effort');
 const bamboo = require('./bamboohr');
 const { linkTvItems } = require('./tvLinks');
 const { brandOf } = require('./brand');
@@ -266,6 +266,17 @@ async function buildStudio({ brandId = 'particle', from, to, now = Date.now(), f
       const since = statusSince(spans, it.status.label);
       it.status_since = since ? new Date(since).toISOString() : null;
       it.status_since_partial = since != null && since <= lifeFrom && Number.isFinite(c) && c < lifeFrom;
+      // Time in the current status — work time, back to zero on every status change (Tomer, 23 Dec 2026:
+      // "working → review: how long in review; fixes → for approval: goes to zero")
+      it.in_status = since != null ? { label: it.status.label, since: it.status_since, s: Math.round(workMs(since, now) / 1000), partial: it.status_since_partial } : null;
+      // …and all the review time over the task's life, with how many times it went to review
+      const rv = reviewTime(spans, lifeCategory);
+      it.review = {
+        s: Math.round(rv.total_ms / 1000),
+        rounds: rv.rounds,
+        by: Object.fromEntries(Object.entries(rv.by).map(([k, v]) => [k, Math.round(v / 1000)]).filter(([, v]) => v > 0)),
+        partial: !Number.isFinite(c) || c < lifeFrom,
+      };
       // Life: submitted → completed (or now), and where that calendar time went
       const life = taskLife(spans, lifeCategory);
       const completed = life.completed_ms ?? (it.open ? null : (it.delivered_at ?? null));

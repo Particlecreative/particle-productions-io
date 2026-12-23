@@ -172,6 +172,37 @@ function taskLife(spans, categoryOf, { active = ['in_progress', 'fixes'] } = {})
   return { started_ms: started, completed_ms: doneSince, fix_rounds: fixRounds, phases };
 }
 
+/** Work time (ms) in [a, b) — Sun–Thu 09:00–19:00 Israel time, the same hours as workSlices. */
+function workMs(a, b) {
+  return workSlices(a, b).reduce((t, [s, e]) => t + (e - s), 0);
+}
+
+/**
+ * Review time over a task's life (Tomer, 23 Dec 2026): work time spent in review statuses
+ * (Video: Review / For Approval / Creative / Marketing Approval; Design: Quality Check / For Approval / Creative Approval),
+ * how many times it went to review, and the time per status.
+ * A round starts each time the task enters review from outside it: Working → Quality Check → For Approval is one round,
+ * Fixes Round → For Approval starts the next.
+ * → { total_ms, rounds, by: { label: ms } }
+ */
+function reviewTime(spans, categoryOf) {
+  let total = 0;
+  let rounds = 0;
+  let prev = null;
+  const by = {};
+  for (const s of spans) {
+    const cat = categoryOf(s.label);
+    if (cat === 'review') {
+      if (prev !== 'review') rounds++;
+      const ms = workMs(s.a, s.b);
+      total += ms;
+      by[s.label] = (by[s.label] || 0) + ms;
+    }
+    prev = cat;
+  }
+  return { total_ms: total, rounds, by };
+}
+
 /** Start of the last unbroken stretch in `label` (ms), or null if the task isn't in it at the end of the spans. */
 function statusSince(spans, label) {
   const key = String(label || '').trim().toLowerCase();
@@ -180,4 +211,4 @@ function statusSince(spans, label) {
   return since;
 }
 
-module.exports = { workSlices, statusSpans, activeSpans, activeWork, splitEffort, taskLife, statusSince, intersect, union, WORK_START_H, WORK_END_H };
+module.exports = { workSlices, workMs, statusSpans, activeSpans, activeWork, splitEffort, taskLife, reviewTime, statusSince, intersect, union, WORK_START_H, WORK_END_H };

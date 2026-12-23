@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ExternalLink, Filter, ArrowUpDown, Tv, Mail, ChevronDown, CalendarDays, CircleDot, Check } from 'lucide-react';
-import { Avatar, StatusPill, ProductTag, hrs, DIVISION, TimelinePill } from './Bits';
+import { Avatar, StatusPill, ProductTag, hrs, DIVISION, TimelinePill, workTime, WORKDAY_S, WORK_TIME_NOTE } from './Bits';
 import { useStudio, workdaysSince } from './writes';
 import { addDays } from './Filters';
 
@@ -15,6 +15,16 @@ function shiftWorkdays(d, n) {
   while (left > 0) { out = addDays(out, n > 0 ? 1 : -1); if (isWorkday(out)) left--; }
   return out;
 }
+/** Time in the current status (resets on every status change) — only while the task is still in the status it was measured in */
+const inStatusOf = (it) => (it.in_status && it.in_status.label === it.status?.label ? it.in_status : null);
+const fmtTs = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Review time over the task's life: "Quality Check 4h · For Approval 2h 10m" */
+const reviewTitle = (it) => {
+  const r = it.review;
+  if (!r) return '';
+  const parts = Object.entries(r.by || {}).map(([k, s]) => `${k} ${workTime(s)}`);
+  return `${parts.join(' · ') || 'Never in review'}${r.rounds ? ` — ${r.rounds} time${r.rounds === 1 ? '' : 's'} to review` : ''}${r.partial ? ' (last 6 months only)' : ''}\n${WORK_TIME_NOTE}`;
+};
 const nextSunday = (today) => { let d = addDays(today, 1); while (new Date(`${d}T12:00:00Z`).getUTCDay() !== 0) d = addDays(d, 1); return d; };
 
 /**
@@ -39,7 +49,8 @@ export default function TaskListModal({ list, data, onClose, onFilter }) {
   }, [onClose]);
   const items = useMemo(() => {
     const [k, dir] = sort;
-    const v = (it) => (k === 'age' ? -(Date.parse(it.status_since) || Date.now()) : k === 'deadline' ? (it.deadline || '9999') : k === 'timeline' ? (it.timeline?.from || '9999') : k === 'effort' ? (it.effort_s || 0) : k === 'status' ? it.status.label : it.name.toLowerCase());
+    const v = (it) => (k === 'age' ? -(Date.parse(it.status_since) || Date.now()) : k === 'deadline' ? (it.deadline || '9999') : k === 'timeline' ? (it.timeline?.from || '9999') : k === 'effort' ? (it.effort_s || 0)
+      : k === 'status' ? (inStatusOf(it)?.s ?? -1) : k === 'review' ? (it.review?.s ?? -1) : k === 'requester' ? (it.requested_by || []).map(r => data.requesters?.[r]?.name || '').join() || '~' : it.name.toLowerCase());
     // Show each task as it is now (a change made in the task panel shows here straight away)
     const now = new Map([...(data.items || []), ...(data.emails || [])].map(i => [`${i.board}:${i.id}`, i]));
     return (list?.items || []).map(i => now.get(`${i.board}:${i.id}`) || writes.merge(i)).filter(i => !i.archived)
@@ -66,14 +77,14 @@ export default function TaskListModal({ list, data, onClose, onFilter }) {
   const selectNone = () => setPicked(new Set());
   const totalEffort = items.reduce((a, i) => a + (i.effort_s || 0), 0);
   const Head = ({ k, children, right }) => (
-    <button type="button" onClick={() => setSort([k, sort[0] === k ? -sort[1] : (k === 'effort' ? -1 : 1)])}
+    <button type="button" onClick={() => setSort([k, sort[0] === k ? -sort[1] : (['effort', 'status', 'review'].includes(k) ? -1 : 1)])}
       className={`inline-flex items-center gap-1 hover:text-gray-700 ${right ? 'justify-end w-full' : ''}`}>
       {children}{sort[0] === k && <ArrowUpDown size={11} />}
     </button>
   );
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-start justify-center p-4 md:p-10" style={{ background: 'rgba(3,11,46,.45)' }} onClick={onClose}>
-      <div className="w-full max-w-4xl max-h-full bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-6xl max-h-full bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <header className="px-5 py-4 border-b border-gray-100 flex items-center gap-3">
           {list.person && <Avatar person={list.person} size={36} />}
           {list.color && !list.person && <span className="w-3.5 h-3.5 rounded-full flex-none" style={{ background: list.color }} />}
@@ -102,7 +113,9 @@ export default function TaskListModal({ list, data, onClose, onFilter }) {
                 )}
                 <th className={`py-2 ${canEdit ? 'pl-2' : 'pl-4'} pr-4 font-semibold`}><Head k="name">Task</Head></th>
                 <th className="py-2 px-2 font-semibold">Who</th>
-                <th className="py-2 px-2 font-semibold"><Head k="status">Status</Head></th>
+                <th className="py-2 px-2 font-semibold"><Head k="requester">Requested by</Head></th>
+                <th className="py-2 px-2 font-semibold" title={`How long it has been in its status now — back to zero on every status change\n${WORK_TIME_NOTE}`}><Head k="status">Status · for</Head></th>
+                <th className="py-2 px-2 font-semibold text-right" title={`All the time in review over the task's life, and how many times it went to review\n${WORK_TIME_NOTE}`}><Head k="review" right>In review</Head></th>
                 <th className="py-2 px-2 font-semibold"><Head k="timeline">Timeline</Head></th>
                 <th className="py-2 px-2 font-semibold"><Head k="deadline">Deadline</Head></th>
                 <th className="py-2 px-2 font-semibold text-right"><Head k="effort" right>Worked</Head></th>
@@ -130,17 +143,18 @@ export default function TaskListModal({ list, data, onClose, onFilter }) {
                       <div className="flex items-center gap-2 mt-0.5">
                         <ProductTag product={it.product} />
                         {it.tv?.name && <span className="text-[11px] text-[#ff7a1a] flex items-center gap-1 truncate"><Tv size={10} /> {it.tv.name}</span>}
-                        {it.requested_by?.length > 0 && <span className="text-[11px] text-gray-400 truncate">for {it.requested_by.map(r => data.requesters[r]?.name.split(' ')[0]).filter(Boolean).join(', ')}</span>}
                       </div>
                     </td>
                     <td className="py-2.5 px-2"><div className="flex -space-x-1.5">{it.people.map(p => data.people[p] && <Avatar key={p} person={data.people[p]} size={24} ring="#fff" />)}</div></td>
-                    <td className="py-2.5 px-2">
-                      <StatusPill status={it.status} small />
-                      {list.statusAge && it.status_since && (
-                        <div className="text-[10px] text-amber-700 font-semibold mt-0.5 whitespace-nowrap" title={`Since ${new Date(it.status_since).toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem' })}`}>
-                          for {workdaysSince(it.status_since, today)} workdays{it.status_since_partial ? '+' : ''}
-                        </div>
-                      )}
+                    <td className="py-2.5 px-2"><Requesters ids={it.requested_by} data={data} /></td>
+                    <td className="py-2.5 px-2"><StatusFor it={it} today={today} /></td>
+                    <td className="py-2.5 px-2 text-right whitespace-nowrap" title={reviewTitle(it)}>
+                      {it.review?.s > 0 || it.review?.rounds > 0 ? (
+                        <>
+                          <div className="text-xs font-semibold tabular-nums text-gray-900">{workTime(it.review.s)}{it.review.partial ? '+' : ''}</div>
+                          <div className="text-[10px] text-gray-400">{it.review.rounds} round{it.review.rounds === 1 ? '' : 's'}</div>
+                        </>
+                      ) : <span className="text-xs text-gray-300">–</span>}
                     </td>
                     <td className="py-2.5 px-2"><TimelinePill timeline={it.timeline} today={today} color={it.status.color} small /></td>
                     <td className={`py-2.5 px-2 text-xs whitespace-nowrap ${late ? 'text-red-600 font-semibold' : 'text-gray-600'}`}>{fmtDate(it.deadline)}</td>
@@ -160,6 +174,36 @@ export default function TaskListModal({ list, data, onClose, onFilter }) {
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Who asked for the task (Monday's "Requested by" column) */
+function Requesters({ ids, data }) {
+  const people = (ids || []).map(r => data.requesters?.[r]).filter(Boolean);
+  if (!people.length) return <span className="text-xs text-gray-300">–</span>;
+  return (
+    <div className="flex items-center gap-1.5 min-w-0 max-w-[150px]" title={people.map(p => p.name).join(', ')}>
+      <div className="flex -space-x-1.5 flex-none">{people.slice(0, 2).map(p => <Avatar key={p.id} person={p} size={22} ring="#fff" />)}</div>
+      <span className="text-xs text-gray-700 truncate">{people.length === 1 ? people[0].name.split(' ')[0] : `${people[0].name.split(' ')[0]} +${people.length - 1}`}</span>
+    </div>
+  );
+}
+
+/** The status, and how long the task has been in it now (work time; resets when the status changes). Long waits in review go amber, then red. */
+function StatusFor({ it, today }) {
+  const cur = inStatusOf(it);
+  const review = it.status?.category === 'review';
+  const tone = !cur ? 'text-gray-400' : review && cur.s >= 2 * WORKDAY_S ? 'text-red-600 font-semibold' : review && cur.s >= WORKDAY_S ? 'text-amber-700 font-semibold' : 'text-gray-500';
+  return (
+    <div>
+      <StatusPill status={it.status} small />
+      {cur ? (
+        <div className={`text-[10px] mt-0.5 whitespace-nowrap ${tone}`}
+          title={`In ${cur.label} since ${fmtTs(cur.since)}${cur.partial ? ' (or earlier)' : ''} — ${workdaysSince(cur.since, today)} workday${workdaysSince(cur.since, today) === 1 ? '' : 's'}\n${WORK_TIME_NOTE}`}>
+          for {workTime(cur.s)}{cur.partial ? '+' : ''}
+        </div>
+      ) : it.in_status ? <div className="text-[10px] mt-0.5 text-gray-400">just changed</div> : null}
+    </div>
   );
 }
 

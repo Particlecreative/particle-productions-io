@@ -56,6 +56,12 @@ export function studioFixture({ from, to }) {
       };
       it.life = lifeFor(it, r);
       it.status_since = new Date(Date.now() - Math.floor(r() * 12) * 86400e3 - 3600e3).toISOString();
+      // Time in the status now + review over the task's life (work seconds)
+      it.in_status = { label: s.label, since: it.status_since, s: Math.round(r() * (s.category === 'review' ? 30 : 15) * 3600), partial: false };
+      const rounds = s.category === 'queued' ? 0 : s.category === 'review' || s.category === 'delivered' ? 1 + Math.floor(r() * 3) : Math.floor(r() * 2);
+      const qc = board === 'video' ? 'Review' : 'Quality Check';
+      it.review = rounds ? { s: 0, rounds, by: { [qc]: Math.round(r() * 8 * 3600), ...(rounds > 1 ? { 'For Approval': Math.round(r() * 12 * 3600) } : {}) }, partial: false } : { s: 0, rounds: 0, by: {}, partial: false };
+      it.review.s = Object.values(it.review.by).reduce((a, v) => a + v, 0) + (s.category === 'review' ? it.in_status.s : 0);
       it.effort_days = it.people[0] ? spreadEffort(it, pid, days, today, r) : {};
       if (tv) {
         const c = PRODUCTIONS.find(([, nm]) => nm.toLowerCase().includes(camp.toLowerCase().split(' ').pop()));
