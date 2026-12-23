@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import CreativeShell, { MyTasksProvider, useMyTasks, FreshBadge } from '../../components/creative-team/CreativeShell';
 import { useStudio, fmtDay, firstName } from '../../components/studio/writes';
-import { Avatar } from '../../components/studio/Bits';
+import { Avatar, WaitChip } from '../../components/studio/Bits';
 import { statusColumns, dueColumns, smartSort, urgency, dueWords, nextStatus, priorityRank, matchTask, lateness, LATE_TONE } from '../../components/studio/kanban';
 import { useAuth } from '../../context/AuthContext';
 import { getViewOrder, saveViewOrder } from '../../lib/dataService';
@@ -114,6 +114,7 @@ function TaskCard({ it, today, people, statuses, prefs, onOpen, onMove, onLink, 
       {!prefs.compact && it.subtitle && <div className="pl-1 text-[11.5px] text-gray-400 truncate mt-0.5">{it.subtitle}</div>}
       <div className="pl-1 mt-2 flex items-center gap-1.5 flex-wrap">
         <DueChip it={it} today={today} />
+        <WaitChip it={it} />
         {f.timeline && it.timeline?.from && <span className="inline-flex items-center gap-1 text-[11px] text-gray-500"><CalendarRange size={11} />{range(it.timeline)}</span>}
         <BenchChips it={it} />
         <span className="ml-auto flex items-center gap-1.5">
@@ -233,7 +234,7 @@ function Table({ items, data, prefs, update, onOpen, onMove }) {
   const arrow = (k) => (SORT_OF_COLUMN[k] && prefs.sort?.key === SORT_OF_COLUMN[k] ? (prefs.sort.dir === 'desc' ? ' ↓' : ' ↑') : '');
   const cell = (it, k) => {
     switch (k) {
-      case 'status': return <StatusCell it={it} statuses={statusesOf(it)} onMove={onMove} />;
+      case 'status': return <span className="inline-flex items-center gap-1.5"><StatusCell it={it} statuses={statusesOf(it)} onMove={onMove} /><WaitChip it={it} /></span>;
       case 'priority': return (it.priority?.label || it.priority) ? <span className="text-[11.5px] font-semibold px-2 py-0.5 rounded-md" style={{ background: `${it.priority?.color || '#c4c4c4'}22`, color: it.priority?.color || '#676879' }}>{it.priority?.label || it.priority}</span> : <span className="text-gray-300">—</span>;
       case 'product': return <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: it.product?.color || '#c4c4c4' }} />{it.product?.label || '—'}</span>;
       case 'type': return it.type?.label || <span className="text-gray-300">—</span>;

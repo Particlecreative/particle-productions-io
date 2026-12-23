@@ -8,10 +8,11 @@ import { CSS } from '@dnd-kit/utilities';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus, Sparkles, KanbanSquare, ArrowUp, ArrowDown, EyeOff, Eye, SlidersHorizontal, Check, Bell, Radio, CalendarDays, Presentation, Gauge,
-  Link2, AlertTriangle, Clock, ArrowRight, Loader2, Film, PieChart, Trophy, Timer, GripVertical, RotateCcw, PenTool, ExternalLink, Clapperboard,
+  Link2, AlertTriangle, Clock, ArrowRight, Loader2, Film, PieChart, Trophy, Timer, GripVertical, RotateCcw, PenTool, ExternalLink, Clapperboard, Hourglass,
 } from 'lucide-react';
 import Inspiration from '../../components/studio/Inspiration';
 import { TaskThumb, MediaLightbox } from '../../components/studio/TaskThumb';
+import { Avatar, WaitChip, reviewWait, workTime } from '../../components/studio/Bits';
 import { studioApi } from '../../lib/studioService';
 import WeekWheel from '../../components/creative-team/WeekWheel';
 import MyMonth from '../../components/creative-team/MyMonth';
@@ -34,6 +35,8 @@ const WIDGETS = {
   line: { label: 'Line of the day', icon: Film, size: 'full', bare: true },
   reel: { label: 'My reel', icon: Film, size: 'third' },
   focus: { label: 'Today', icon: AlertTriangle, size: 'twothirds' },
+  // 23 Dec 2026: the tasks they put in review, how long each has waited and who asked — so they can chase it
+  review: { label: 'Waiting for review', icon: Hourglass, size: 'third' },
   clock: { label: 'My clock', icon: Timer, size: 'third' },
   wheel: { label: 'My week', icon: PieChart, size: 'twothirds' },
   month: { label: 'My month', icon: Trophy, size: 'third' },
@@ -47,7 +50,7 @@ const WIDGETS = {
 const SIZES = [['third', '⅓', 2], ['half', '½', 3], ['twothirds', '⅔', 4], ['full', 'Full', 6]];
 const SPAN = { third: 'md:col-span-1 lg:col-span-2', half: 'md:col-span-1 lg:col-span-3', twothirds: 'md:col-span-2 lg:col-span-4', full: 'md:col-span-2 lg:col-span-6' };
 const ROW = 8, GAP = 16;   // the grid packs cards like a dashboard: 8px rows, each card spans as many as its height needs
-const DEFAULT_LAYOUT = { order: ['now', 'focus', 'clock', 'links', 'wheel', 'month', 'reel', 'news', 'week', 'onair', 'weekly', 'afterlife', 'line'], hidden: ['line'], sizes: {} };
+const DEFAULT_LAYOUT = { order: ['now', 'focus', 'review', 'clock', 'links', 'wheel', 'month', 'reel', 'news', 'week', 'onair', 'weekly', 'afterlife', 'line'], hidden: ['line'], sizes: {} };
 const sizeOf = (layout, k) => layout.sizes?.[k] || WIDGETS[k].size;
 /** A saved layout + cards added since: each new card goes where it sits in the default order (not at the end). */
 function mergeOrder(saved) {
@@ -141,15 +144,39 @@ const Empty = ({ children }) => <div className="text-[13px] text-gray-400 py-4 t
 
 function TaskRow({ it, today, onOpen, extra }) {
   const u = urgency(it, today);
+  const w = reviewWait(it);
   return (
     <button type="button" onClick={() => onOpen(it)} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-[#0808f8]/[0.04] text-left">
       <TaskThumb it={it} compact className="w-11 h-11 flex-none" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 min-w-0"><span className="text-[13.5px] font-semibold text-[#030b2e] truncate">{it.title || it.name}</span><FreshBadge id={it.id} /></span>
-        <span className="block text-[11.5px] text-gray-400 truncate">{[it.product?.label, it.status?.label].filter(Boolean).join(' · ')}</span>
+        <span className="block text-[11.5px] text-gray-400 truncate">{[it.product?.label, it.status?.label && `${it.status.label}${w ? ` for ${workTime(w.s)}` : ''}`].filter(Boolean).join(' · ')}</span>
       </span>
       {extra}
       {(() => { const l = lateness(it, today); return l ? <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md flex-none ${LATE_TONE[l.tone]}`}>{l.words}</span> : null; })()}
+    </button>
+  );
+}
+
+/** "Waiting for review" (23 Dec 2026): the task, how long it has sat in review (work time) and who asked — to chase it. */
+function ReviewRow({ it, people, onOpen }) {
+  const asked = (it.requested_by || []).map(id => people?.[id]).filter(Boolean);
+  return (
+    <button type="button" onClick={() => onOpen(it)} className="w-full flex items-center gap-2.5 px-2 py-2 rounded-xl hover:bg-[#0808f8]/[0.04] text-left">
+      <TaskThumb it={it} compact className="w-9 h-9 flex-none" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-semibold text-[#030b2e] truncate" title={it.name}>{it.title || it.name}</span>
+        <span className="flex items-center gap-1.5 mt-0.5 min-w-0">
+          <WaitChip it={it} />
+          <span className="text-[11.5px] text-gray-500 truncate">{it.status?.label}</span>
+        </span>
+        {asked.length > 0 && (
+          <span className="flex items-center gap-1.5 mt-1 min-w-0" title={`${asked.map(p => p.name).join(', ')} asked for it`}>
+            <Avatar person={asked[0]} size={16} />
+            <span className="text-[11.5px] text-gray-400 truncate">{asked.map(p => firstName(p.name)).join(' & ')} asked</span>
+          </span>
+        )}
+      </span>
     </button>
   );
 }
@@ -281,6 +308,7 @@ function HomeBody() {
   const ranked = today ? smartSort(openItems, today) : [];
   const counts = today ? ['overdue', 'today', 'soon'].map(k => openItems.filter(it => urgency(it, today) === k).length) : [0, 0, 0];
   const needLink = openItems.filter(it => ['in_progress', 'fixes'].includes(it.status?.category) && ((it.board === 'video' && !it.links?.frame) || (it.board === 'design' && !it.links?.figma)));
+  const waiting = openItems.filter(reviewWait).sort((a, b) => reviewWait(b).s - reviewWait(a).s);
   const coming = today ? openItems.filter(it => it.deadline && it.deadline >= today).sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 6) : [];
   const me = String(user?.name || '').toLowerCase().trim();
   const myAds = (media?.creatives || []).filter(c => String(c.maker || '').toLowerCase().trim() === me);
@@ -308,6 +336,8 @@ function HomeBody() {
           })}</div> : <Empty>Nothing open — enjoy it ✨</Empty>}
       </>
     ),
+    review: waiting.length ? <div className="flex flex-col">{waiting.slice(0, 5).map(it => <ReviewRow key={it.id} it={it} people={data?.people} onOpen={open} />)}{waiting.length > 5 && <div className="text-[11.5px] text-gray-400 px-3 pt-1">+{waiting.length - 5} more</div>}</div>
+      : <Empty>Nothing of yours is waiting for a review ✓</Empty>,
     links: needLink.length ? <div className="flex flex-col">{needLink.slice(0, 5).map(it => <TaskRow key={it.id} it={it} today={today} onOpen={(x) => open(x, { focus: 'link' })} extra={<span className="text-[11px] font-semibold text-[#0808f8] flex-none">+ {it.board === 'video' ? 'Frame.io' : 'Figma'}</span>} />)}</div>
       : <Empty>Every task you’re working on has its link ✓</Empty>,
     news: news.length ? <div className="flex flex-col gap-1">{news.map(n => {

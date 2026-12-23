@@ -7,6 +7,7 @@ const monday = require('../monday');
 const { getCreativeConfig } = require('../creative/config');
 const { normalizeItem, knownProductsOf } = require('../creative/snapshot');
 const { boardStatuses } = require('./data');
+const { addReviewClocks } = require('./reviewClock');
 
 const SKIP = new Set(['working_time', 'files', 'concept', 'hook', 'finished_files']);
 const DAY = 86400000;
@@ -46,6 +47,7 @@ async function buildMyRequests({ brandId = 'particle', user, now = Date.now() })
     });
     if (truncated) warnings.push(`${board.label}: more than 2,000 of your tickets — the oldest are missing`);
     const ctx = { boardKey: bk, board, meta, config, bounds: { fromMs: now, toMs: now }, now, knownProducts, statusCategory };
+    const mine = [];
     for (const raw of raws) {
       const it = normalizeItem(raw, ctx);
       if (!it.requested_by.includes(me.id)) continue;
@@ -54,7 +56,10 @@ async function buildMyRequests({ brandId = 'particle', user, now = Date.now() })
       if (!it.open && now - touched > 60 * DAY) continue;   // finished long ago
       for (const k of ['_iv', 'tracked_s_week', 'tracked_days', 'assets', 'media_refs']) delete it[k];
       items.push(it);
+      mine.push(it);
     }
+    // how long the ones in review have waited (23 Dec 2026 — lib/studio/reviewClock.js)
+    await addReviewClocks(mine, { board, statusCategory }, { now, deadline: now + 40000, warnings });
   }));
   // who's working on them
   const ids = [...new Set(items.flatMap(it => it.people))];

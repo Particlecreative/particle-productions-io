@@ -14,7 +14,9 @@ import Workload from '../../components/studio/Workload';
 import WorkStats from '../../components/studio/WorkStats';
 import ProductWeeks from '../../components/studio/ProductWeeks';
 import GrowthShell, { useMondayStatus } from '../../components/growth/GrowthShell';
-import MyRequests from '../../components/growth/MyRequests';
+import MyRequests, { loadMyRequests } from '../../components/growth/MyRequests';
+import { useStudio } from '../../components/studio/writes';
+import { Avatar, ProductTag, WaitChip, reviewWait, WORKDAY_S } from '../../components/studio/Bits';
 import { useGrowthScope, BrandDots } from '../../components/growth/BrandScope';
 import { SKIP_KEY } from './Welcome';
 
@@ -78,6 +80,49 @@ function ScopedProductWeeks() {
 }
 
 /** The studio right now (stats), their briefs, and where to start. */
+/**
+ * Top of the Overview (Tomer, 23 Dec 2026: "growth — this task of yours is waiting X hours for your review"): the tickets
+ * they asked for that sit in a review status now, longest wait first, with who's on it. Work time (Sun–Thu 09–19), back to
+ * zero on every status change; amber after a workday, red after two. Hidden when nothing is waiting.
+ */
+function WaitingForYou({ setTab }) {
+  const { openTask } = useStudio();
+  const { inScope } = useGrowthScope();
+  const [data, setData] = useState(null);
+  useEffect(() => { loadMyRequests().then(setData).catch(() => setData(null)); }, []);
+  const rows = useMemo(() => (data?.items || []).filter(inScope).filter(reviewWait).sort((a, b) => reviewWait(b).s - reviewWait(a).s), [data, inScope]);
+  if (!rows.length) return null;
+  const long = rows.filter(it => reviewWait(it).s >= WORKDAY_S).length;
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50/50 p-3 sm:p-4">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 mb-2 px-1">
+        <h2 className="font-black uppercase text-[22px] sm:text-[24px] leading-none" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif', color: '#030b2e' }}>⏳ Waiting for your review</h2>
+        <span className="text-xs font-semibold text-amber-800">{rows.length} ticket{rows.length === 1 ? '' : 's'}{long ? ` · ${long} over a workday` : ''}</span>
+        <button type="button" onClick={() => setTab('requests')} className="ml-auto text-xs font-semibold text-[#0808f8] hover:underline">My requests →</button>
+      </div>
+      <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
+        {rows.slice(0, 5).map(it => {
+          const who = (it.people || []).map(id => data.people?.[id]).filter(Boolean);
+          return (
+            <button key={`${it.board}:${it.id}`} type="button" onClick={() => openTask(it, data)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-[#f5f6ff]">
+              <span className="flex -space-x-1.5 flex-none w-[44px]">{who.slice(0, 2).map(p => <Avatar key={p.id} person={p} size={26} ring="#fff" />)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold truncate text-[#030b2e]" title={it.name}>{it.title || it.name}</span>
+                <span className="flex items-center gap-1.5 text-[11.5px] text-gray-500 min-w-0">
+                  <span className="truncate">{[who.map(p => first(p.name)).join(' & ') || 'The studio', it.status.label].join(' · ')}</span>
+                  <ProductTag product={it.product} />
+                </span>
+              </span>
+              <WaitChip it={it} words="waiting " />
+            </button>
+          );
+        })}
+        {rows.length > 5 && <button type="button" onClick={() => setTab('requests')} className="w-full px-3 py-2 text-xs font-semibold text-[#0808f8] hover:bg-[#f5f6ff] text-left">+{rows.length - 5} more in My requests →</button>}
+      </div>
+    </section>
+  );
+}
+
 function Overview({ setTab, monday }) {
   const nav = useNavigate();
   const { inScope, active } = useGrowthScope();
@@ -92,6 +137,7 @@ function Overview({ setTab, monday }) {
   const H2 = ({ children }) => <h2 className="font-black uppercase text-[22px] sm:text-[24px] leading-none" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif', color: '#030b2e' }}>{children}</h2>;
   return (
     <div className="flex flex-col gap-5">
+      <WaitingForYou setTab={setTab} />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
           ['/medium?tab=create', '✍️', 'Write a brief', 'Medium writes it in the team’s style — you approve it'],

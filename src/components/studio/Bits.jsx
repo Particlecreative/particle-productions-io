@@ -81,6 +81,27 @@ export function workTime(s) {
 }
 export const WORK_TIME_NOTE = 'work time — Sun–Thu 09:00–19:00, nights and weekends don’t count; 1d = one workday';
 
+/**
+ * A task waiting in review now (23 Dec 2026): { label, since, s, partial } — work time in its review status, back to zero
+ * on every status change — or null. Growth sees it as "waiting for your review", designers / editors as "waiting for review".
+ */
+export const reviewWait = (it) => (it && it.open !== false && it.status?.category === 'review' && it.in_status && it.in_status.label === it.status?.label ? it.in_status : null);
+/** Over one workday in review it's amber, over two red. */
+export const waitTone = (s) => (s >= 2 * WORKDAY_S ? 'red' : s >= WORKDAY_S ? 'amber' : 'calm');
+const WAIT_CLS = { red: 'bg-red-50 text-red-700', amber: 'bg-amber-50 text-amber-800', calm: 'bg-gray-100 text-gray-600' };
+const fmtSince = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** "⏳ 1d 4h" — how long the task has been in its review status. Nothing when it isn't in review. */
+export function WaitChip({ it, words = '' }) {
+  const w = reviewWait(it);
+  if (!w) return null;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md whitespace-nowrap flex-none ${WAIT_CLS[waitTone(w.s)]}`}
+      title={`In ${w.label} since ${fmtSince(w.since)}${w.partial ? ' (or earlier)' : ''}${it.review?.rounds > 1 ? ` — review round ${it.review.rounds}, ${workTime(it.review.s)} in review in all` : ''}\n${WORK_TIME_NOTE}`}>
+      <span aria-hidden="true">⏳</span>{words}{workTime(w.s)}{w.partial ? '+' : ''}
+    </span>
+  );
+}
+
 export function Avatar({ person, size = 28, ring }) {
   const [failed, setFailed] = useState(false);
   const name = person?.name || '?';

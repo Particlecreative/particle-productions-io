@@ -4,13 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, RefreshCw, AlertTriangle, ExternalLink, Search, X } from 'lucide-react';
 import { studioApi } from '../../lib/studioService';
 import { useStudio } from '../studio/writes';
-import { Avatar, StatusPill, ProductTag, DIVISION, CATEGORY, NAVY, Seg } from '../studio/Bits';
+import { Avatar, StatusPill, ProductTag, DIVISION, CATEGORY, NAVY, Seg, WaitChip, reviewWait, workTime } from '../studio/Bits';
 import { useGrowthScope } from './BrandScope';
 
-const ORDER = ['stuck', 'fixes', 'review', 'in_progress', 'queued', 'paused', 'other', 'delivered'];
+// What's waiting for them comes first (23 Dec 2026): in review, the longest wait on top
+const ORDER = ['review', 'stuck', 'fixes', 'in_progress', 'queued', 'paused', 'other', 'delivered'];
 const dueOf = (it) => it.deadline || it.timeline?.to || null;
 const fmt = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
 let cache = null;
+/** Shared with the Overview's "Waiting for your review" (one request for both, kept 2 minutes). */
+export async function loadMyRequests(force = false) {
+  if (!force && cache && Date.now() - cache.at < 120000) return cache.data;
+  const d = await studioApi.myRequests({ force });
+  cache = { data: d, at: Date.now() };
+  return d;
+}
 
 export default function MyRequests() {
   const { openTask } = useStudio();
@@ -23,7 +31,7 @@ export default function MyRequests() {
   const [q, setQ] = useState('');
   const load = useCallback(async (force = false) => {
     setLoading(true); setError(null);
-    try { const d = await studioApi.myRequests({ force }); cache = { data: d, at: Date.now() }; setData(d); } catch (e) { setError(e.message); } finally { setLoading(false); }
+    try { setData(await loadMyRequests(force)); } catch (e) { setError(e.message); } finally { setLoading(false); }
   }, []);
   useEffect(() => { if (!cache || Date.now() - cache.at > 120000) load(); }, [load]);
   const today = data?.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
@@ -39,10 +47,11 @@ export default function MyRequests() {
     const needle = q.trim().toLowerCase();
     return scoped
       .filter(it => (show === 'all' || (show === 'open' ? it.open : !it.open)) && (board === 'all' || it.board === board) && (!needle || it.name.toLowerCase().includes(needle)))
-      .sort((a, b) => ORDER.indexOf(a.status.category) - ORDER.indexOf(b.status.category) || String(dueOf(a) || '9999').localeCompare(String(dueOf(b) || '9999')));
+      .sort((a, b) => ORDER.indexOf(a.status.category) - ORDER.indexOf(b.status.category) || (reviewWait(b)?.s ?? -1) - (reviewWait(a)?.s ?? -1) || String(dueOf(a) || '9999').localeCompare(String(dueOf(b) || '9999')));
   }, [scoped, show, board, q]);
   const open = scoped.filter(it => it.open);
   const late = open.filter(it => dueOf(it) && dueOf(it) < today).length;
+  const longest = Math.max(-1, ...open.map(it => reviewWait(it)?.s ?? -1));
 
   return (
     <div className="flex flex-col gap-3">
@@ -57,7 +66,7 @@ export default function MyRequests() {
         <Tile label="Open" value={open.length} />
         <Tile label="Working" value={counts.in_progress || 0} color={counts.in_progress ? CATEGORY.in_progress.color : undefined} />
         <Tile label="Pending" value={counts.queued || 0} />
-        <Tile label="In review" value={counts.review || 0} color={counts.review ? CATEGORY.review.color : undefined} />
+        <Tile label="In review" value={counts.review || 0} color={counts.review ? CATEGORY.review.color : undefined} sub={longest >= 0 ? `longest wait ${workTime(longest)}` : null} />
         <Tile label="Fixes" value={counts.fixes || 0} color={counts.fixes ? CATEGORY.fixes.color : undefined} />
         <Tile label="Late" value={late} color={late ? '#e2445c' : undefined} />
       </div>
@@ -100,6 +109,7 @@ export default function MyRequests() {
                   </span>
                 </span>
                 <StatusPill status={it.status} small />
+                <WaitChip it={it} words="waiting " />
                 <span className="flex items-center -space-x-1.5 w-[70px]">
                   {people.slice(0, 3).map(p => <Avatar key={p.id} person={p} size={22} ring="#fff" />)}
                   {!people.length && <span className="text-[11px] text-gray-300 pl-1">no one yet</span>}
@@ -115,11 +125,12 @@ export default function MyRequests() {
   );
 }
 
-function Tile({ label, value, color }) {
+function Tile({ label, value, color, sub }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 px-4 py-3">
       <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{label}</div>
       <div className="text-3xl font-black tabular-nums mt-0.5 leading-none" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif', color: color || NAVY }}>{value}</div>
+      {sub && <div className="text-[11px] text-gray-500 mt-1 whitespace-nowrap">{sub}</div>}
     </div>
   );
 }
