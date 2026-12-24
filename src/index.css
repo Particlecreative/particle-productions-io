@@ -1838,3 +1838,7 @@ html.dark .bg-\[\#fff\].text-\[\#030b2e\], html.dark .bg-\[\#fff\] .text-\[\#030
 html.dark .bk-checker { background-color: #c9ccd6; background-image: conic-gradient(#b4b8c4 25%, transparent 0 50%, #b4b8c4 0 75%, transparent 0); }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+/* Studio Workload: while the "move the picked tasks" bar is open, the Updated-on-Monday · Undo message sits above it */
+body[data-movebar] .cp-studio-toast { bottom: calc(var(--movebar-h, 96px) + 28px); }
+.cp-land { background: rgba(255,255,255,.88); }
+html.dark .cp-land { background: rgba(28,32,40,.92) !important; color: #8c93ff !important; border-color: #8c93ff !important; }

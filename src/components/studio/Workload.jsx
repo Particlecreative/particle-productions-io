@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Loader2, Plane, Mail, X, AlertTriangle, Inbox, Search, Check, PanelRightOpen, PanelRightClose, RefreshCw, Flag, ArrowUpDown, Sparkles, ChevronDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Plane, Mail, X, AlertTriangle, Inbox, Search, Check, PanelRightOpen, PanelRightClose, RefreshCw, Flag, ArrowUpDown, Sparkles, ChevronDown, ListChecks, Minus, Plus, MoveHorizontal } from 'lucide-react';
 import { Avatar, Seg, StatusPill, ProductTag, BrandTag, brandsOf, textOn } from './Bits';
 import { applyFilters, addDays, sundayOf, ymd } from './Filters';
 import { studioApi } from '../../lib/studioService';
@@ -10,6 +10,7 @@ import { perDay, perWeek, loadByDay, tvDays } from './capacity';
 import AutoPlan from './AutoPlan';
 import WorkStats from './WorkStats';
 import { SORTS, QUICK, groupFor, poolFor, urgencyOf, matches, forLine } from './scheduleOrder';
+import { shiftWork, workBetween, howFar } from './moveDays';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const LANE_H = 32;
@@ -31,6 +32,7 @@ const first = (name) => (name || '').split(' ')[0];
 const pref = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* ignore */ } };
 const roleOf = (it) => (it.board === 'video' ? 'video' : 'design');
+const keyOf = (it) => `${it.board}:${it.id}`;
 
 /** Greedy lanes so overlapping bars stack. */
 function lanes(bars) {
@@ -58,6 +60,11 @@ export default function Workload({ f }) {
   const [panel, setPanelState] = useState(() => pref(PANEL_KEY, '1') === '1');
   const [panelQ, setPanelQ] = useState('');
   const [panelWho, setPanelWho] = useState(null);
+  // Pick several bars and move them together (Tomer, 24 Dec 2026): ⌘/Ctrl-click picks one, Shift-click picks it and
+  // everything after it for that person, "Select" makes a plain click pick. shift = workdays (Fri/Sat skipped).
+  const [sel, setSel] = useState(() => new Set());
+  const [shift, setShift] = useState(0);
+  const [picking, setPicking] = useState(false);
   const gridRef = useRef(null);
   const rowRefs = useRef(new Map());
   const keyRef = useRef('');
@@ -106,10 +113,21 @@ export default function Workload({ f }) {
     return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, [data, panel]);
 
-  // ── Keyboard: ← → weeks, T today ──
+  // ── Keyboard: ← → weeks, T today · with tasks picked: ← → nudge them a workday (Shift: a week), Enter moves, Esc lets go ──
+  const kbd = useRef({});
   useEffect(() => {
     const k = (e) => {
       if (document.querySelector('[data-task-panel]') || e.metaKey || e.ctrlKey || e.altKey || e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      const s = kbd.current;
+      if (s.count) {
+        if (e.key === 'Escape') s.clear();
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') setShift(v => v + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1));
+        else if (e.key === 'Enter' && !e.target?.closest?.('button')) s.move(s.shift);
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Escape' && s.picking) { s.stopPicking(); e.preventDefault(); return; }
       if (e.key === 'ArrowLeft') setStart(s => addDays(s, -7));
       else if (e.key === 'ArrowRight') setStart(s => addDays(s, 7));
       else if (e.key === 't' || e.key === 'T') setStart(sundayOf(today));
@@ -163,6 +181,37 @@ export default function Workload({ f }) {
   const unassigned = useMemo(() => all.filter(it => it.open && !it.people.length && (role === 'all' || roleOf(it) === role)), [all, role]);
   const toSchedule = rows.reduce((a, r) => a + r.unscheduled.length, 0) + unassigned.length;
 
+  // ── Picked tasks: where they'd land (Fri/Sat skipped, lengths kept in workdays), one Monday write + one Undo ──
+  const picked = useMemo(() => all.filter(it => sel.has(keyOf(it)) && it.timeline?.from && it.timeline?.to), [all, sel]);
+  useEffect(() => { if (!picked.length) setShift(0); }, [picked.length]);
+  const toggle = (it) => setSel(s => { const n = new Set(s); if (n.has(keyOf(it))) n.delete(keyOf(it)); else n.add(keyOf(it)); return n; });
+  const pickAfter = (it, ownerId) => setSel(s => {   // this one and everything after it on that person's timeline
+    const n = new Set(s);
+    n.add(keyOf(it));
+    for (const x of all) if (x.open && x.people.includes(ownerId) && x.timeline?.from && x.timeline?.to && x.timeline.from >= it.timeline.from) n.add(keyOf(x));
+    return n;
+  });
+  const clearSel = () => { setSel(new Set()); setShift(0); };
+  const planFor = (n) => (n ? picked.map(it => {
+    const from = shiftWork(it.timeline.from, n);
+    const to = shiftWork(it.timeline.to, n);
+    return { it, from, to, blocked: checkSchedule(data, it.people, from, to).error || null, late: !!(it.open && it.deadline && to > it.deadline && it.timeline.to <= it.deadline) };
+  }) : []);
+  const moveSelected = (n) => {
+    const plan = planFor(n);
+    if (!plan.length) return;
+    const ok = plan.filter(x => !x.blocked);
+    if (!ok.length) { writes.setToast({ error: true, text: plan[0].blocked }); return; }
+    const by = new Map(ok.map(x => [x.it.id, x]));
+    const skipped = plan.length - ok.length;
+    writes.saveMany(ok.map(x => x.it), it => (by.has(it.id) ? { timeline: { from: by.get(it.id).from, to: by.get(it.id).to } } : null),
+      `moved ${howFar(n)}${skipped ? ` · ${skipped} stayed (a day off)` : ''}`);
+    setShift(0);
+  };
+  const moveRef = useRef(moveSelected);
+  moveRef.current = moveSelected;
+  kbd.current = { count: picked.length, shift, move: moveSelected, clear: clearSel, picking, stopPicking: () => setPicking(false) };
+
   // ── Drag & drop ──
   const rowAt = (y) => {
     for (const [uid, el] of rowRefs.current) {
@@ -187,7 +236,10 @@ export default function Workload({ f }) {
     e.stopPropagation();
     clearTimeout(hoverTimer.current);
     setHover(null);
-    const d = { it, mode, ownerId, x0: e.clientX, y0: e.clientY, i0: dayIdxAt(e.clientX, true), x: e.clientX, y: e.clientY, moved: false };
+    if (mode !== 'tray' && (e.metaKey || e.ctrlKey || e.shiftKey || picking)) { if (e.shiftKey) pickAfter(it, ownerId); else toggle(it); return; }
+    // dragging one of several picked bars moves them all (dates only — reassigning stays a one-bar drag)
+    const group = mode === 'move' && picked.length > 1 && sel.has(keyOf(it));
+    const d = { it, mode, ownerId, group, x0: e.clientX, y0: e.clientY, i0: dayIdxAt(e.clientX, true), x: e.clientX, y: e.clientY, moved: false };
     dragRef.current = d;
     setDrag(d);
   };
@@ -208,6 +260,11 @@ export default function Workload({ f }) {
     }
     return { owner, from, to };
   };
+  // a group drag in workdays: where the grabbed bar's start lands (a Fri/Sat drop goes on to the next workday)
+  const groupShift = (d) => {
+    const cal = (dayIdxAt(d.x, true) ?? 0) - (d.i0 ?? 0);
+    return cal ? workBetween(d.it.timeline.from, addDays(d.it.timeline.from, cal)) : 0;
+  };
   const dragging = !!drag;
   useEffect(() => {
     if (!dragging) return undefined;
@@ -225,6 +282,7 @@ export default function Workload({ f }) {
       setDrag(null);
       if (!d) return;
       if (!d.moved) { openTask(d.it, data); return; }
+      if (d.group) { moveRef.current(groupShift({ ...d, x: e.clientX })); return; }
       const t = target({ ...d, x: e.clientX, y: e.clientY });
       if (!t || !data.people[t.owner]) return;
       const { it } = d;
@@ -240,12 +298,16 @@ export default function Workload({ f }) {
   }, [dragging, data, writes, cols]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ghost = (() => {
-    if (!drag?.moved) return null;
+    if (!drag?.moved || drag.group) return null;
     const t = target(drag);
     if (!t) return { floating: true };
     const blocked = !!checkSchedule(data, [t.owner], t.from, t.to).error;
     return { ...t, blocked };
   })();
+
+  const liveShift = drag?.group && drag.moved ? groupShift(drag) : shift;
+  const plan = planFor(liveShift);
+  const planBy = new Map(plan.map(x => [keyOf(x.it), x]));
 
   const hoverOn = (e, it) => {
     if (drag) return;
@@ -261,7 +323,7 @@ export default function Workload({ f }) {
   const legend = byBrand && data ? brandsOf(rows.flatMap(r => r.bars.map(b => b.it))) : [];
   let lastRole = null;
   return (
-    <div className="flex flex-col gap-3 select-none">
+    <div className={`flex flex-col gap-3 select-none ${picked.length && !readOnly ? 'pb-28' : ''}`}>
       {data && <WorkStats items={data.items || []} />}
       <div className="flex flex-wrap items-center gap-2">
         <Seg value={role} onChange={setRole} options={[['all', 'Everyone'], ['design', 'Designers'], ['video', 'Video editors']]} size="md" />
@@ -281,6 +343,11 @@ export default function Workload({ f }) {
           </label>
         )}
         {readOnly ? <span className="ml-auto text-[11px] font-semibold text-gray-400">View only — the studio schedules the work</span> : <div className="ml-auto"><AutoPlan onChanged={() => load(true)} /></div>}
+        {!readOnly && <button type="button" onClick={() => setPicking(!picking)} aria-pressed={picking}
+          title="Pick several tasks and move them together · or ⌘-click (Ctrl-click) bars any time · Shift-click picks a task and everything after it for that person"
+          className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border ${picking ? 'bg-[#0808f8] text-white border-[#0808f8]' : 'bg-white text-gray-700 border-gray-200 hover:border-[#0808f8]/50'}`}>
+          <ListChecks size={14} /> {picking ? 'Picking' : 'Select'}
+        </button>}
         {!readOnly && <button type="button" onClick={() => setPanel(!panel)}
           className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border ${panel ? 'bg-[#030b2e] text-white border-[#030b2e]' : 'bg-white text-gray-700 border-gray-200 hover:border-[#0808f8]/50'}`}>
           {panel ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />} To schedule
@@ -288,7 +355,9 @@ export default function Workload({ f }) {
         </button>}
       </div>
       <div className="text-[11px] text-gray-400 -mt-1">
-        {readOnly ? 'Who’s on what, day by day · click a bar for the task · ← → weeks, T today' : 'Drag a bar to move it · drag its edges to change dates · drop it on someone else to reassign · click for details · ← → weeks, T today · every change goes straight to Monday, with Undo'}
+        {readOnly ? 'Who’s on what, day by day · click a bar for the task · ← → weeks, T today'
+          : picking ? 'Click bars to pick them (click again to drop one) · Shift-click picks a task and everything after it for that person · Esc when you’re done'
+          : 'Drag a bar to move it · drag its edges to change dates · drop it on someone else to reassign · click for details · ⌘-click (Ctrl-click) several to move them together · ← → weeks, T today · every change goes straight to Monday, with Undo'}
       </div>
       {legend.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-1 text-[11px] text-gray-600" aria-label="Brand colours">
@@ -394,13 +463,17 @@ export default function Workload({ f }) {
                           const dl = it.deadline && it.deadline >= from && it.deadline <= to && it.deadline !== to ? it.deadline : null;
                           const w = spanW(from, to) - 4;
                           const bg = byBrand ? it.brand?.color || '#888' : it.status.color || '#888';
+                          const isPicked = sel.has(keyOf(it));
+                          const leaving = isPicked && planBy.has(keyOf(it));   // a move is being previewed: the dashed outline shows where it lands
                           return (
                             <div key={`${it.board}:${it.id}`} onPointerDown={(e) => onPointerDown(e, it, 'move', p.id)} onPointerEnter={(e) => hoverOn(e, it)} onPointerLeave={hoverOff}
-                              className={`absolute rounded-lg text-[11px] font-semibold flex items-center cursor-grab group overflow-hidden ${moving ? 'opacity-30' : 'hover:brightness-110 hover:shadow-md'} ${!it.open ? 'opacity-55' : 'shadow-sm'} ${it.board === 'retention' ? 'ring-2 ring-[#00a9a5]/60' : ''}`}
-                              style={{ left: xOf(from) + 2, width: w, top: TOP + lane * LANE_H, height: LANE_H - 6, background: bg, color: byBrand ? textOn(bg) : '#fff' }}>
+                              onContextMenu={(e) => { if (e.ctrlKey) e.preventDefault(); }}
+                              className={`absolute rounded-lg text-[11px] font-semibold flex items-center ${picking ? 'cursor-pointer' : 'cursor-grab'} group overflow-hidden ${moving || leaving ? 'opacity-30' : 'hover:brightness-110 hover:shadow-md'} ${!it.open ? 'opacity-55' : 'shadow-sm'} ${it.board === 'retention' ? 'ring-2 ring-[#00a9a5]/60' : ''}`}
+                              style={{ left: xOf(from) + 2, width: w, top: TOP + lane * LANE_H, height: LANE_H - 6, background: bg, color: byBrand ? textOn(bg) : '#fff', ...(isPicked ? { boxShadow: '0 0 0 2px #fff, 0 0 0 4px #0808f8', zIndex: 2 } : {}) }}>
                               <span className="absolute left-0 top-0 bottom-0 w-1" style={{ background: (byBrand ? it.status.color : it.product?.color) || 'transparent' }} title={byBrand ? it.status.label : undefined} />
                               <span onPointerDown={(e) => onPointerDown(e, it, 'left', p.id)} className="absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-black/25 z-[1]" />
                               <span className="pl-2.5 pr-2 truncate flex items-center gap-1">
+                                {isPicked && <span className="flex-none w-3.5 h-3.5 rounded-full bg-white grid place-items-center" title="Picked — move it with the others"><Check size={9} strokeWidth={4} className="text-[#0808f8]" /></span>}
                                 {!it.open && <Check size={11} className="flex-none" />}
                                 {it.board === 'retention' && <Mail size={10} className="flex-none" />}
                                 {it.division === 'tv' && <span className="flex-none opacity-80">TV ·</span>}
@@ -413,6 +486,19 @@ export default function Workload({ f }) {
                                 <span className={`ml-auto mr-1.5 flex-none rounded bg-red-600 text-white font-bold ${w > 110 ? 'text-[9px] px-1 py-px' : 'w-2 h-2 rounded-full'}`} title={`Overdue — deadline was ${fmt(it.deadline)}`}>{w > 110 ? 'LATE' : ''}</span>
                               ) : it.deadline && it.deadline < it.timeline.to && it.open ? <Flag size={11} className="ml-auto mr-2 flex-none" title={`Ends after its deadline (${fmt(it.deadline)})`} /> : null}
                               <span onPointerDown={(e) => onPointerDown(e, it, 'right', p.id)} className="absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-black/25 z-[1]" />
+                            </div>
+                          );
+                        })}
+                        {/* Where the picked tasks land */}
+                        {plan.filter(x => x.it.people.includes(p.id) && x.to >= start && x.from <= end).map(x => {
+                          const a = x.from < start ? start : x.from;
+                          const b = x.to > end ? end : x.to;
+                          const lane = bars.find(bb => keyOf(bb.it) === keyOf(x.it))?.lane ?? 0;
+                          return (
+                            <div key={`land:${keyOf(x.it)}`} className={`absolute rounded-lg border-2 border-dashed pointer-events-none flex items-center px-2 text-[11px] font-bold ${x.blocked ? 'border-red-500 bg-red-50 text-red-600' : 'cp-land border-[#0808f8] text-[#0808f8]'}`}
+                              style={{ left: xOf(a) + 2, width: Math.max(28, spanW(a, b) - 4), top: TOP + lane * LANE_H, height: LANE_H - 6, zIndex: 6 }}>
+                              <span className="truncate">{x.blocked ? `${first(p.name)} is off — stays` : `${fmt(x.from)}${x.to !== x.from ? ` – ${fmt(x.to)}` : ''} · ${x.it.title || x.it.name}`}</span>
+                              {x.late && !x.blocked && <Flag size={11} className="ml-auto flex-none text-red-500" title={`Ends after its deadline (${fmt(x.it.deadline)})`} />}
                             </div>
                           );
                         })}
@@ -451,8 +537,98 @@ export default function Workload({ f }) {
           {ghost?.floating ? `Drop on a person and a day · ${drag.it.title || drag.it.name}` : ghost?.blocked ? 'Day off — pick another day' : `${fmt(ghost.from)} → ${first(data.people[ghost.owner]?.name)}`}
         </div>, document.body)}
 
+      {picked.length > 0 && !readOnly && createPortal(
+        <MoveBar picked={picked} n={liveShift} setN={setShift} plan={plan} onMove={() => moveSelected(shift)} onClear={clearSel}
+          people={data?.people || {}} start={start} end={end} dragging={!!drag?.group} />, document.body)}
+
       {hover && !drag && createPortal(<HoverCard it={hover.it} x={hover.x} y={hover.y} data={data} today={today} />, document.body)}
 
+    </div>
+  );
+}
+
+/**
+ * Comes up once tasks are picked (Tomer, 24 Dec 2026): how far to move them — earlier or later, in workdays (Fri/Sat
+ * skipped, each keeps its length) — or "start on" a date for the earliest one. The grid shows where each lands first;
+ * nothing changes on Monday until Move (one write per task, one Undo for all of them).
+ */
+function MoveBar({ picked, n, setN, plan, onMove, onClear, people, start, end, dragging }) {
+  const [dir, setDir] = useState(1);
+  const ref = useRef(null);
+  // the Studio's "Updated on Monday · Undo" message sits above this bar while it's open (index.css: body[data-movebar])
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const b = document.body;
+    b.dataset.movebar = '1';
+    const ro = new ResizeObserver(() => b.style.setProperty('--movebar-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => { ro.disconnect(); delete b.dataset.movebar; b.style.removeProperty('--movebar-h'); };
+  }, []);
+  const sign = n < 0 ? -1 : n > 0 ? 1 : dir;
+  const count = Math.abs(n);
+  const setCount = (c) => setN(sign * Math.max(0, Math.min(60, Math.round(Number(c) || 0))));
+  const flip = (d) => { setDir(d); setN(d * count); };
+  const earliest = picked.reduce((a, it) => (!a || it.timeline.from < a.timeline.from ? it : a), null);
+  const names = [...new Set(picked.flatMap(it => it.people))].map(id => first(people[id]?.name)).filter(Boolean);
+  const outside = picked.filter(it => it.timeline.to < start || it.timeline.from > end).length;
+  const blocked = plan.filter(x => x.blocked);
+  const late = plan.filter(x => x.late && !x.blocked);
+  const ok = plan.length - blocked.length;
+  const newStart = n ? shiftWork(earliest.timeline.from, n) : earliest.timeline.from;
+  const offNames = [...new Set(blocked.flatMap(x => x.it.people.filter(id => people[id]?.out?.length)))].map(id => first(people[id]?.name));
+  const btn = 'h-7 min-w-[26px] px-1 rounded-lg grid place-items-center text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-30';
+  return (
+    <div ref={ref} onPointerDown={e => e.stopPropagation()} role="dialog" aria-label="Move the picked tasks"
+      className="fixed left-1/2 -translate-x-1/2 bottom-4 z-[94] w-[min(1120px,96vw)] rounded-2xl bg-[#030b2e] text-white shadow-2xl px-3.5 py-2.5 flex flex-col gap-1.5 select-none">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="flex items-center gap-1.5 text-sm font-semibold flex-none" title={names.join(', ')}>
+          <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#0808f8] grid place-items-center text-[12px] tabular-nums">{picked.length}</span>
+          picked
+        </span>
+        <span className="text-[11px] text-white/50 truncate max-w-[150px]">{names.join(', ')}{outside ? ` · ${outside} outside these weeks` : ''}</span>
+        <span className="w-px h-5 bg-white/15 mx-1" />
+        <MoveHorizontal size={15} className="text-white/60" />
+        <div className="flex items-center rounded-xl bg-white/10 p-0.5">
+          <button type="button" className={btn} onClick={() => setCount(count - 1)} disabled={!count} aria-label="One workday less"><Minus size={13} /></button>
+          <input type="number" min={0} max={60} value={count} aria-label="Workdays"
+            onChange={e => setCount(e.target.value)} onFocus={e => e.target.select()}
+            onKeyDown={e => { if (e.key === 'Enter' && n && ok) onMove(); if (e.key === 'Escape') onClear(); }}
+            className="w-9 bg-transparent text-center text-sm font-bold tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+          <button type="button" className={btn} onClick={() => setCount(count + 1)} aria-label="One workday more"><Plus size={13} /></button>
+        </div>
+        <span className="text-sm">workday{count === 1 ? '' : 's'}</span>
+        <div className="flex items-center rounded-xl bg-white/10 p-0.5 text-xs font-semibold">
+          {[[-1, '← Earlier'], [1, 'Later →']].map(([d, label]) => (
+            <button key={d} type="button" onClick={() => flip(d)} className={`px-2.5 h-7 rounded-lg ${sign === d ? 'bg-white text-[#030b2e]' : 'text-white/70 hover:text-white'}`}>{label}</button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1 text-[11px]">
+          {[[1, '1 day'], [5, '1 week'], [10, '2 weeks']].map(([c, label]) => (
+            <button key={c} type="button" onClick={() => setCount(c)} className={`px-2 h-6 rounded-full border ${count === c ? 'border-white text-white' : 'border-white/20 text-white/60 hover:text-white hover:border-white/50'}`}>{label}</button>
+          ))}
+        </div>
+        <label className="flex items-center gap-1.5 text-[11px] text-white/60">or start on
+          <input type="date" value={newStart} title="The earliest picked task starts this day; the others keep their distance from it"
+            onChange={e => e.target.value && setN(workBetween(earliest.timeline.from, e.target.value))}
+            className="bg-white/10 rounded-lg px-1.5 h-7 text-white text-xs [color-scheme:dark]" />
+        </label>
+        <div className="ml-auto flex items-center gap-1 flex-none">
+          <button type="button" onClick={onMove} disabled={!n || !ok || dragging}
+            className="h-8 px-3.5 rounded-xl bg-[#0808f8] text-sm font-bold hover:bg-[#2b2bff] disabled:opacity-40 disabled:hover:bg-[#0808f8]">
+            {n && ok ? `Move ${ok}` : 'Move'}
+          </button>
+          <button type="button" onClick={onClear} title="Let go of them (Esc)" aria-label="Clear the picked tasks" className="h-8 w-8 grid place-items-center rounded-xl text-white/60 hover:text-white hover:bg-white/10"><X size={15} /></button>
+        </div>
+      </div>
+      <div className="text-[11px] text-white/55 flex flex-wrap gap-x-3 gap-y-0.5">
+        {dragging ? <span className="text-white">Drop to move all {picked.length} {n ? howFar(n) : '— back where they were'}</span>
+          : n ? <span><b className="text-white">{howFar(n)}</b> · first one {fmt(earliest.timeline.from)} → <b className="text-white">{fmt(newStart)}</b> · Fri &amp; Sat skipped, each keeps its length</span>
+            : <span>Pick how far — dashed outlines show where each lands before anything changes</span>}
+        {blocked.length > 0 && <span className="text-amber-300 inline-flex items-center gap-1"><AlertTriangle size={11} /> {blocked.length} would start or end on a day off{offNames.length ? ` (${offNames.join(', ')})` : ''} — {blocked.length === 1 ? 'it stays' : 'they stay'} put</span>}
+        {late.length > 0 && <span className="text-red-300 inline-flex items-center gap-1"><Flag size={11} /> {late.length} would end after {late.length === 1 ? 'its' : 'their'} deadline</span>}
+        {!dragging && <span className="ml-auto text-white/35 hidden lg:inline">← → a workday · Shift ← → a week · Enter moves · Esc lets go · or drag a picked bar</span>}
+      </div>
     </div>
   );
 }
@@ -464,7 +640,6 @@ function SchedulePanel({ rows, unassigned, data, q, setQ, who, setWho, onClose, 
   const setSort = (v) => { setSortState(v); setPref(SORT_KEY, v); };
   const [quick, setQuick] = useState(null);
   const reqs = data.requesters || {};
-  const keyOf = (it) => `${it.board}:${it.id}`;
   const pool = useMemo(() => poolFor({ unassigned, rows, who }).filter(it => matches(it, q, reqs)), [unassigned, rows, who, q, reqs]);
   const urg = useMemo(() => new Map(pool.map(it => [keyOf(it), urgencyOf(it, today)])), [pool, today]);
   const uOf = (it) => urg.get(keyOf(it)) || urgencyOf(it, today);

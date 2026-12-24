@@ -191,7 +191,7 @@ export function useMondayWrites({ readOnly = false } = {}) {
 
   const toastEl = toast ? createPortal(
     <div onMouseEnter={() => setToastHover(true)} onMouseLeave={() => setToastHover(false)}
-      className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[95] px-4 py-2.5 rounded-full text-sm shadow-xl flex items-center gap-3 max-w-[92vw] ${toast.error ? 'bg-red-600 text-white' : 'bg-[#030b2e] text-white'}`}>
+      className={`cp-studio-toast fixed bottom-6 left-1/2 -translate-x-1/2 z-[95] px-4 py-2.5 rounded-full text-sm shadow-xl flex items-center gap-3 max-w-[92vw] ${toast.error ? 'bg-red-600 text-white' : 'bg-[#030b2e] text-white'}`}>
       {toast.error ? <AlertTriangle size={15} className="flex-none" /> : null}
       <span className="truncate">{toast.error ? toast.text : `${toast.head || 'Updated on Monday'} · ${toast.text}`}</span>
       {toast.undo && <button type="button" onClick={toast.undo} className="flex items-center gap-1 font-semibold text-[#8c93ff] hover:text-white flex-none"><Undo2 size={14} /> Undo</button>}
