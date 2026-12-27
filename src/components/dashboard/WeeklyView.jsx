@@ -368,7 +368,7 @@ function ProductionEntry({ entry, prod, brandMeta = {}, links, scripts = [], onU
               <textarea
                 value={longText}
                 onChange={e => onUpdate({ long_text: e.target.value })}
-                placeholder="Status update, key decisions, blockers\u2026"
+                placeholder="Status update, key decisions, blockers…"
                 rows={2}
                 className="w-full text-sm text-gray-700 border border-gray-200 rounded-xl px-3 py-2 resize-none outline-none focus:border-[var(--brand-accent)] transition-colors placeholder-gray-300"
               />
@@ -389,7 +389,7 @@ function ProductionEntry({ entry, prod, brandMeta = {}, links, scripts = [], onU
                       <input
                         ref={i === bullets.length - 1 ? bulletRef : undefined}
                         className="w-full text-sm text-gray-700 bg-transparent border-none outline-none placeholder:text-gray-300"
-                        placeholder="Key point\u2026"
+                        placeholder="Key point…"
                         value={b.text}
                         onChange={e => updateBullet(b.id, { text: e.target.value })}
                       />
@@ -399,7 +399,7 @@ function ProductionEntry({ entry, prod, brandMeta = {}, links, scripts = [], onU
                     {editingBulletLink === b.id && (
                       <div className="flex items-center gap-1.5 mt-1">
                         <input autoFocus className="flex-1 text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-300"
-                          placeholder="https://\u2026" value={bulletLinkDraft}
+                          placeholder="https://…" value={bulletLinkDraft}
                           onChange={e => setBulletLinkDraft(e.target.value)}
                           onKeyDown={e => { if (e.key === 'Enter') saveBulletLink(b.id); if (e.key === 'Escape') setEditingBulletLink(null); }} />
                         <button onClick={() => saveBulletLink(b.id)} className="p-1 rounded hover:bg-green-50 text-green-500"><Check size={13} /></button>
@@ -515,7 +515,7 @@ function ProductionEntry({ entry, prod, brandMeta = {}, links, scripts = [], onU
                     <input autoFocus type="text" placeholder="Title (optional)" value={customLink.title}
                       onChange={e => setCustomLink(p => ({ ...p, title: e.target.value }))}
                       className="w-full text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-[var(--brand-accent)]" />
-                    <input type="url" placeholder="https://\u2026" value={customLink.url}
+                    <input type="url" placeholder="https://…" value={customLink.url}
                       onChange={e => setCustomLink(p => ({ ...p, url: e.target.value }))}
                       onKeyDown={e => { if (e.key === 'Enter') addCustomLink(); if (e.key === 'Escape') setAddLinkMode(null); }}
                       className="w-full text-xs border border-gray-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-[var(--brand-accent)]" />
@@ -1487,19 +1487,24 @@ function WeeklyReportsTab({ productions, brandId, selectedYear }) {
 
   // Cross-brand: a weekly can include productions from the user's other brands
   // (Biomella, Blurr…). Load them all so they can be picked and rendered/colored.
+  // Every year, not only the year picked on the Dashboard (Tomer, 27 Dec 2026: "I can't pull updated and choose 2027
+  // productions") — a weekly spans the turn of the year, and an entry whose production isn't loaded doesn't show.
+  // prodsTick reloads the list each time Add Production opens, so a production made a minute ago is there.
   const [allProds, setAllProds] = useState(productions || []);
+  const [prodsTick, setProdsTick] = useState(0);
   useEffect(() => {
     let alive = true;
     (async () => {
-      const otherBrands = (brands || []).filter(b => b.id !== brandId);
-      const lists = await Promise.all(otherBrands.map(b => Promise.resolve(getProductions(b.id)).catch(() => [])));
+      const ids = [brandId, ...(brands || []).map(b => b.id).filter(id => id && id !== brandId)];
+      const lists = await Promise.all(ids.map(id => Promise.resolve(getProductions(id)).catch(() => [])));
       if (!alive) return;
       const merged = []; const seen = new Set();
-      [productions || [], ...lists].forEach(list => (list || []).forEach(p => { if (p && !seen.has(p.id)) { seen.add(p.id); merged.push(p); } }));
+      [lists[0], productions || [], ...lists.slice(1)].forEach(list => (Array.isArray(list) ? list : []).forEach(p => { if (p && !seen.has(p.id)) { seen.add(p.id); merged.push(p); } }));
       setAllProds(merged);
     })();
     return () => { alive = false; };
-  }, [brands, brandId, productions]);
+  }, [brands, brandId, productions, prodsTick]);
+  const openAddProd = () => { setProdsTick(t => t + 1); setShowAddProd(true); };
   const brandMetaOf = (bid) => brandMeta(bid, brands, brand?.id);
 
   const [weekStart, setWeekStart] = useState(() => getMondayOf(new Date()));
@@ -1757,7 +1762,7 @@ function WeeklyReportsTab({ productions, brandId, selectedYear }) {
                 )}
                 <p className="text-[11px] text-gray-400">
                   {report ? `${(report.entries || []).length} productions` : 'No report yet'}
-                  {dirty && <span className="ml-2 text-amber-500">\u2022 saving\u2026</span>}
+                  {dirty && <span className="ml-2 text-amber-500">• saving…</span>}
                 </p>
               </div>
               <button
@@ -1784,7 +1789,7 @@ function WeeklyReportsTab({ productions, brandId, selectedYear }) {
             <div className="flex items-center gap-2">
               {report && isEditor && (
                 <button
-                  onClick={() => setShowAddProd(true)}
+                  onClick={openAddProd}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-gray-300 text-xs text-gray-500 hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)] transition-all"
                 >
                   <Plus size={13} />
@@ -1865,7 +1870,7 @@ function WeeklyReportsTab({ productions, brandId, selectedYear }) {
               <div className="brand-card py-12 text-center text-gray-400">
                 <p className="text-sm mb-3">No productions in this report.</p>
                 {isEditor && (
-                  <button onClick={() => setShowAddProd(true)} className="btn-secondary text-xs inline-flex items-center gap-1">
+                  <button onClick={openAddProd} className="btn-secondary text-xs inline-flex items-center gap-1">
                     <Plus size={12} /> Add Production
                   </button>
                 )}
@@ -2778,7 +2783,7 @@ function DayGrid({ anchor, events, showUS, showIL, onSlotClick, prodColorMap }) 
                   >
                     <div className="font-bold">{ev.title}</div>
                     {ev.startTime && ev.endTime && (
-                      <div className="text-[10px] opacity-70 mt-0.5">{ev.startTime} \u2013 {ev.endTime}</div>
+                      <div className="text-[10px] opacity-70 mt-0.5">{ev.startTime} – {ev.endTime}</div>
                     )}
                   </div>
                 ))}
