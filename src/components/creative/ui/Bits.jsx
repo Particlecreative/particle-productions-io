@@ -126,18 +126,21 @@ export const SOURCE_META = {
   dropbox: { label: 'Dropbox', dots: ['#0061fe'] },
   figma: { label: 'Figma', dots: ['#f24e1e', '#a259ff', '#1abcfe'] },
   monday: { label: 'Monday files', dots: ['#ff3d57', '#ffcb00', '#00ca72'] },
+  // A video attached to a Monday update — the ticket's video when there's no Frame.io / Dropbox (27 Dec 2026)
+  mondayvideo: { label: 'Monday video', dots: ['#ff3d57', '#ffcb00', '#00ca72'] },
 };
 
 /** [{ source, refs: [refId] }] in presenting order: designs lead with Figma/Dropbox, videos with Frame.io. */
 export function sourcesOf(item, snapshot) {
   const by = new Map();
   for (const refId of item?.media_refs || []) {
-    const s = SOURCE_OF_KIND[snapshot?.media_refs?.[refId]?.kind];
+    const ref = snapshot?.media_refs?.[refId];
+    const s = ref?.kind === 'monday_asset' && ref.in_update ? 'mondayvideo' : SOURCE_OF_KIND[ref?.kind];
     if (!s) continue;
     if (!by.has(s)) by.set(s, []);
     by.get(s).push(refId);
   }
-  const order = item?.board === 'design' ? ['figma', 'dropbox', 'frameio', 'monday'] : ['frameio', 'dropbox', 'figma', 'monday'];
+  const order = item?.board === 'design' ? ['figma', 'dropbox', 'frameio', 'mondayvideo', 'monday'] : ['frameio', 'dropbox', 'mondayvideo', 'figma', 'monday'];
   return order.filter(s => by.has(s)).map(s => ({ source: s, refs: by.get(s) }));
 }
 

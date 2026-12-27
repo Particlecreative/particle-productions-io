@@ -312,6 +312,49 @@ async function linksFromUpdates(items, { deadline, warnings }) {
   return found;
 }
 
+/**
+ * No Frame.io and no Dropbox link: the videos attached to the ticket's Monday updates, newest first
+ * (Tomer, 27 Dec 2026: "since there isn't Frame or Dropbox, can you pull as an option the video added to Monday?").
+ * They show as their own "Monday" source and are the ticket's video when nothing else is (media.autoPick).
+ * Best-effort, like linksFromUpdates.
+ */
+const MAX_VIDEO_LOOKUPS = 200;
+async function videosFromUpdates(items, { deadline, warnings }) {
+  const want = Object.values(items)
+    .filter(it => !it.missing && !it.links?.frame && !it.links?.dropbox && (it.board === 'video' || !it.links?.figma))
+    .slice(0, MAX_VIDEO_LOOKUPS);
+  if (!want.length) return 0;
+  const { kindOf } = require('./providers/mondayAssets');
+  const byId = new Map(want.map(it => [it.id, it]));
+  const ids = want.map(it => it.id);
+  let found = 0;
+  try {
+    for (let i = 0; i < ids.length; i += 25) {
+      if (Date.now() > deadline - 8000) { warnings.push('Some videos attached to Monday updates were skipped (time budget)'); break; }
+      const d = await monday.mondayQuery(`query ($ids: [ID!]) { items(ids: $ids) { id
+        updates(limit: 25) { created_at assets { id name file_extension created_at } } } }`,
+      { ids: ids.slice(i, i + 25) }, { retries: 1, timeoutMs: 20000 });
+      for (const raw of d?.items || []) {
+        const it = byId.get(String(raw.id));
+        if (!it) continue;
+        const vids = [];
+        for (const u of raw.updates || []) {
+          for (const a of u.assets || []) {
+            if (kindOf(a.file_extension) !== 'video' || vids.some(v => v.asset_id === String(a.id))) continue;
+            vids.push({ asset_id: String(a.id), name: a.name || '', at: Date.parse(a.created_at || u.created_at) || 0 });
+          }
+        }
+        if (!vids.length) continue;
+        it.update_videos = vids.sort((a, b) => b.at - a.at).slice(0, 6).map(({ asset_id, name }) => ({ asset_id, name }));
+        found++;
+      }
+    }
+  } catch (e) {
+    warnings.push(`Videos in Monday updates unavailable (${e.message})`);
+  }
+  return found;
+}
+
 function registerMedia(item, mediaRefs) {
   const add = (ref) => {
     const id = sha(`${ref.kind}|${ref.url || ref.asset_id}`);
@@ -325,6 +368,8 @@ function registerMedia(item, mediaRefs) {
     if (!cu) continue;
     add({ kind: linkKind(cu), url: cu });
   }
+  // Newest first, so autoPick takes the latest upload
+  for (const v of item.update_videos || []) add({ kind: 'monday_asset', asset_id: v.asset_id, name: v.name, is_image: false, in_update: true });
   for (const a of item.assets) add({ kind: 'monday_asset', asset_id: a.asset_id, name: a.name, is_image: a.is_image });
 }
 
@@ -575,6 +620,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
   }
 
   await linksFromUpdates(items, { deadline, warnings });
+  await videosFromUpdates(items, { deadline, warnings });
   for (const it of Object.values(items)) registerMedia(it, mediaRefs);
 
   // Studio facts on each ticket: hands-on hours, its life (turnaround, fix rounds), the TV production it belongs to
@@ -830,7 +876,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
     try { cp_weekly = await importCpWeekly(brandId, cpWeekFor(bounds.start)); } catch (e) { warnings.push(`CP weekly import failed (${e.message})`); }
   }
 
-  for (const it of Object.values(items)) delete it._iv;
+  for (const it of Object.values(items)) { delete it._iv; delete it.update_videos; }
 
   const snapshot = {
     schema_version: SCHEMA_VERSION,
@@ -917,4 +963,4 @@ function hashSnapshot(snapshot) {
   return crypto.createHash('sha256').update(JSON.stringify(rest)).digest('hex');
 }
 
-module.exports = { buildSnapshot, linksFromUpdates, hashSnapshot, parseItemName, canonicalUrl, linkKind, trackedInWindow, unionIntervals, normalizeItem, productLabelColor, brandLabelColor, knownProductsOf, SCHEMA_VERSION };
+module.exports = { buildSnapshot, linksFromUpdates, videosFromUpdates, registerMedia, hashSnapshot, parseItemName, canonicalUrl, linkKind, trackedInWindow, unionIntervals, normalizeItem, productLabelColor, brandLabelColor, knownProductsOf, SCHEMA_VERSION };

@@ -123,12 +123,13 @@ const COMPLETED_RE = /^(completed|upload complete)$/i;
  *                                              frame — one variation)
  *   Design, still in the works                → Figma (the latest version lives there), then Dropbox
  *   Video                                     → Frame.io, then Dropbox (playable formats first)
- * Monday file attachments are briefs/references — never auto-picked (still choosable in the picker).
+ *   Nothing on any of those                   → the newest video attached to a Monday update (Tomer, 27 Dec 2026)
+ * Monday file-column attachments are briefs/references — never auto-picked (still choosable in the picker).
  */
 async function autoPick(item, mediaRefs) {
   const refs = (item.media_refs || []).map(id => ({ id, ...mediaRefs[id] })).filter(r => r.kind);
   const completed = COMPLETED_RE.test(item.status?.label || '') || item.status?.category === 'delivered';
-  const order = item.board === 'design' ? (completed ? ['dropbox', 'figma'] : ['figma', 'dropbox']) : ['frameio', 'dropbox'];
+  const order = [...(item.board === 'design' ? (completed ? ['dropbox', 'figma'] : ['figma', 'dropbox']) : ['frameio', 'dropbox']), 'mondayUpdate'];
   const cacheKey = `${item.id}|${order.join('>')}|${refs.map(r => r.id).join(',')}`;
   const hit = autoCache.get(cacheKey);
   if (hit && Date.now() - hit.at < LISTING_TTL_MS) return hit.pick;
@@ -160,6 +161,11 @@ async function autoPick(item, mediaRefs) {
       }
       return null;
     },
+  };
+  // Registered newest first (snapshot.videosFromUpdates); no Monday call needed to choose it
+  tryRefs.mondayUpdate = async () => {
+    const r = refs.find(x => x.kind === 'monday_asset' && x.in_update);
+    return r ? { refId: r.id, key: '_', kind: 'video', source: 'monday' } : null;
   };
   let pick = null;
   for (const src of order) {

@@ -16,7 +16,9 @@ export default function MediaPicker({ reportId, item, snapshot, media, value, on
     .filter(r => r.kind && r.kind !== 'link')
     .sort((a, b) => {
       const order = KIND_ORDER[item?.board] || KIND_ORDER.video;
-      return order.indexOf(a.kind) - order.indexOf(b.kind);
+      // A video attached to a Monday update comes before the file-column references
+      const rank = r => order.indexOf(r.kind) - (r.kind === 'monday_asset' && r.in_update ? 0.5 : 0);
+      return rank(a) - rank(b);
     }), [item, snapshot]);
   const [tab, setTab] = useState(refs[0]?.id || null);
   const [listings, setListings] = useState({});
@@ -63,7 +65,7 @@ export default function MediaPicker({ reportId, item, snapshot, media, value, on
           {refs.map(r => (
             <button key={r.id} type="button" onClick={() => setTab(r.id)}
               className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${tab === r.id ? 'bg-[#030b2e] text-white border-[#030b2e]' : 'border-gray-200 text-gray-600'}`}>
-              {KIND_LABEL[r.kind] || r.kind}{r.kind === 'monday_asset' && r.name ? ` · ${r.name.slice(0, 18)}` : ''}
+              {r.kind === 'monday_asset' && r.in_update ? 'Monday video' : (KIND_LABEL[r.kind] || r.kind)}{r.kind === 'monday_asset' && r.name ? ` · ${r.name.slice(0, 18)}` : ''}
             </button>
           ))}
           {tab && <button type="button" onClick={() => load(tab, true)} className="ml-auto text-xs text-gray-500 flex items-center gap-1 hover:text-gray-800"><RefreshCw size={12} /> Refresh</button>}
