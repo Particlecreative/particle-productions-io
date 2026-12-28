@@ -9,6 +9,10 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '28 Dec 2026', items: [
+    '🔗 The studio’s request link: connect your Monday once (Monday asks you to authorise the studio’s app, in a small window — a ticket you’re writing stays put). Then your tickets and their briefs go to Monday from your own account, Requested by you — not from Tomer’s. Not on Particle’s Monday? Type your name, as before.',
+    '🎟️ The request link no longer stops at 20 tickets a day for the whole team: it’s 60 a day per person, and a ticket that failed doesn’t count.',
+  ] },
   { date: '23 Dec 2026', items: [
     '⏳ Waiting for your review — at the top of Creative Studio: every ticket you asked for that’s in review right now (Quality Check, Review, For Approval…), who’s on it and how long it has waited — work time, back to zero whenever the status changes, amber after a workday, red after two. In My requests, tickets in review come first, longest wait on top, and the “In review” tile shows the longest wait.',
     '⏱️ Task lists show how long a task has waited: under each status, how long it has been in it now (work time, Sun–Thu 9:00–19:00 — back to zero whenever the status changes, so Fixes Round → For Approval starts again). Over a workday in review it turns amber, over two red. A new “In review” column adds up all the task’s review time and how many times it went to review (video: Review, For Approval, Creative / Marketing Approval · design: Quality Check, For Approval, Creative Approval). “Requested by” is its own column now. Click a column title to sort — longest wait first.',

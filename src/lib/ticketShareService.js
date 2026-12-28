@@ -10,8 +10,15 @@ const fx = () => import('../components/studio/dev/fixture');
 // person's own Monday — only if they're who the request is from (28 Dec 2026). Picking a name alone never does.
 const cpSignIn = () => { try { const t = localStorage.getItem('cp_auth_token'); return t ? { Authorization: `Bearer ${t}` } : {}; } catch { return {}; } };
 
+// Connected with Monday from the request page (28 Dec 2026): a signed "this browser is Monday person X" — never the
+// token. Sent with every call; the server then knows who's asking without a name being picked.
+export const MONDAY_LINK = 'cp_request_monday';
+export const MONDAY_LINK_ERROR = 'cp_request_monday_error';
+export const mondayLink = () => { try { return localStorage.getItem(MONDAY_LINK) || null; } catch { return null; } };
+const linkHeader = () => { const v = mondayLink(); return v ? { 'X-Monday-Link': v } : {}; };
+
 async function call(url, { method = 'GET', body, signIn = false } = {}) {
-  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(signIn ? cpSignIn() : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...linkHeader(), ...(signIn ? cpSignIn() : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
   const text = await res.text();
   let data = null, json = true;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; json = false; }
@@ -33,6 +40,9 @@ export function shareTicketApi(token, getRequester) {
       formPromise.catch(() => { formPromise = null; });
       return formPromise;
     },
+    mondayConnectUrl: () => call(`${base}/monday/connect`),
+    mondayMe: () => (LIVE ? call(`${base}/me`) : Promise.reject(Object.assign(new Error('Not connected'), { status: 401 }))),
+    mondayDisconnect: () => call(`${base}/monday`, { method: 'DELETE' }),
     draftTicket: async (body) => (LIVE ? call(`${base}/draft`, { method: 'POST', body: { ...body, requester: getRequester() } }) : (await new Promise(r => setTimeout(r, 700)), (await fx()).fixtureDraft(body))),
     planTickets: async (body) => (LIVE ? call(`${base}/plan`, { method: 'POST', body: { ...body, requester: getRequester() } }) : (await new Promise(r => setTimeout(r, 450)), (await fx()).fixturePlan(body))),
     submitTicket: async (body) => (LIVE ? call(`${base}/submit`, { method: 'POST', body: { ...body, requester: getRequester(), confirm: true }, signIn: true }) : { ok: true, id: '1', url: 'https://monday.com', name: 'Test ticket', requester: getRequester()?.name, tagged: true }),

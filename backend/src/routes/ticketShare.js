@@ -61,8 +61,20 @@ async function mondayUsers() {
   });
 }
 
-/** Who's asking (validated): a Monday user { id, name } — or, for someone not on Monday, { name, email } */
-async function requesterOf(body) {
+/** Connected with Monday from this page (28 Dec 2026): the browser's signed "Monday person X" → { id, name } or null */
+const MU = () => require('../lib/mondayUser');
+const linkPerson = (req) => MU().readLinkId(req.headers['x-monday-link']);
+
+/**
+ * Who's asking (validated). Connected with Monday → that person, whatever the page says (verified: Monday's own sign-in
+ * said so). Else a Monday user picked from the list { id, name }, or someone not on Monday { name, email }.
+ */
+async function requesterOf(body, req) {
+  const p = req ? linkPerson(req) : null;
+  if (p) {
+    const u = (await mondayUsers().catch(() => [])).find(x => x.id === p.id);
+    return { id: p.id, name: u?.name || p.name || 'Monday user', email: null, verified: true };
+  }
   const id = String(body?.requester?.id || '').trim();
   if (id) {
     if (!/^\d{1,20}$/.test(id)) throw bad('Pick yourself from the list');
@@ -134,13 +146,37 @@ async function shareForm(req, requester) {
 router.get('/:token', async (req, res) => {
   try {
     const { form, people } = await shareForm(req, null);
-    res.json({ ...form, requesters: await mondayUsers().catch(() => (people.requesters || []).map(p => ({ id: String(p.id), name: p.name, photo: null }))), empty: tickets.emptyFields(), brand: req.brandId });
+    res.json({ ...form, requesters: await mondayUsers().catch(() => (people.requesters || []).map(p => ({ id: String(p.id), name: p.name, photo: null }))), empty: tickets.emptyFields(), brand: req.brandId,
+      monday_connect: await MU().oauthReady().catch(() => false) });
+  } catch (err) { errorJson(res, err); }
+});
+
+/** Connect with Monday (Monday's own "Authorize" screen) → { url } */
+router.get('/:token/monday/connect', async (req, res) => {
+  try { res.json({ url: await MU().linkConnectUrl(req.params.token) }); } catch (err) { errorJson(res, err); }
+});
+/** Who this browser connected as → { id, name, photo, ready } (ready = CP still holds their Monday sign-in) */
+router.get('/:token/me', async (req, res) => {
+  try {
+    const p = linkPerson(req);
+    if (!p) return res.status(401).json({ error: 'Not connected', code: 'not_connected' });
+    const u = (await mondayUsers().catch(() => [])).find(x => x.id === p.id);
+    const t = await MU().tokenForMonday(p.id).catch(() => null);
+    res.json({ id: p.id, name: u?.name || p.name, photo: u?.photo || null, ready: !!t?.token });
+  } catch (err) { errorJson(res, err); }
+});
+/** "Disconnect" — CP forgets the Monday sign-in made from the request link (a CP account's own connection stays) */
+router.delete('/:token/monday', async (req, res) => {
+  try {
+    const p = linkPerson(req);
+    if (p) await MU().forgetLink(p.id);
+    res.json({ ok: true });
   } catch (err) { errorJson(res, err); }
 });
 
 router.post('/:token/draft', async (req, res) => {
   try {
-    const requester = await requesterOf(req.body);
+    const requester = await requesterOf(req.body, req);
     const c = CAPS.draft;
     if (!take([[`d:${personKey(req, requester)}`, c.person], [`d:${linkKey(req)}`, c.link]], c.window)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     const { form, config } = await shareForm(req, requester);
@@ -153,7 +189,7 @@ router.post('/:token/draft', async (req, res) => {
 // Several tickets from one request (30 Nov 2026) — the plan only; each ticket is then drafted on its own
 router.post('/:token/plan', async (req, res) => {
   try {
-    const requester = await requesterOf(req.body);
+    const requester = await requesterOf(req.body, req);
     const c = CAPS.plan;
     if (!take([[`p:${personKey(req, requester)}`, c.person], [`p:${linkKey(req)}`, c.link]], c.window)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     await shareForm(req, requester);   // the link is live
@@ -179,7 +215,7 @@ router.post('/:token/files', (req, res) => {
 router.post('/:token/submit', async (req, res) => {
   try {
     if (req.body?.confirm !== true) throw bad('Confirm the ticket first');
-    const requester = await requesterOf(req.body);
+    const requester = await requesterOf(req.body, req);
     const c = CAPS.ticket; const mine = `s:${personKey(req, requester)}`; const all = `s:${linkKey(req)}`;
     if (atCap(mine, c.person, c.window)) throw bad(`You’ve sent ${c.person} tickets through this link today — that’s the daily limit. Ask the studio to add the rest`, 429);
     if (atCap(all, c.link, c.window)) throw bad('This link has made a lot of tickets today — ask the studio to add the rest', 429);
@@ -193,7 +229,8 @@ router.post('/:token/submit', async (req, res) => {
     // From their own Monday when it's really them: signed in to CP in this browser, as the person they picked, with their
     // Monday connected (Tomer, 28 Dec 2026: "the update is still written by my user" — Anton's and Maria's tickets)
     const me = await signedInAs(req, match);
-    const out = await tickets.submitTicket({ config, form: full, board: req.body.board, fields, people, user: { id: me?.id, name: signature }, conversation: req.body?.conversation, files });
+    const own = requester.verified ? await MU().tokenForMonday(requester.id).catch(() => null) : null;   // connected from this page
+    const out = await tickets.submitTicket({ config, form: full, board: req.body.board, fields, people, user: { id: me?.id, name: signature, monday_token: own?.token || null }, conversation: req.body?.conversation, files });
     record(mine, all);   // only a ticket that was really made counts towards the limit
     await links.used(req.params.token);
     const { dropbox, ...shown } = out;   // the studio's Dropbox folder stays inside the studio (it's on the Monday ticket)

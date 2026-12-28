@@ -20,6 +20,12 @@ stub('../src/lib/monday', {
 });
 stub('../src/lib/mondayUser', {   // CP user "cp-a" connected Monday account 41 (Person A); nobody else did
   tokenFor: async (id) => (id === 'cp-a' ? { token: 'tok-a', monday_user_id: '41', name: 'Person A' } : null),
+  // "Connect with Monday" on the link: 'signed-A' is Person A's signed connection, their token is held here
+  readLinkId: (v) => (v === 'signed-A' ? { id: '41', name: 'Person A' } : null),
+  tokenForMonday: async (id) => (id === '41' ? { token: 'link-tok-a', name: 'Person A' } : null),
+  oauthReady: async () => true,
+  linkConnectUrl: async (l) => `https://auth.monday.com/oauth2/authorize?state=${l}`,
+  forgetLink: async () => {},
 });
 stub('../src/lib/studio/ticketLinks', {
   resolve: async (t) => (t === 'LINK' ? { brand_id: 'particle' } : null),
@@ -35,9 +41,9 @@ stub('../src/lib/studio/tickets', {
   emptyFields: () => ({}),
   draftTicket: async () => ({ fields: {}, reply: 'ok' }),
   planTickets: async () => ({ mode: 'single' }),
-  submitTicket: async ({ user }) => {
+  submitTicket: async ({ user, fields }) => {
     if (failNext > 0) { failNext -= 1; throw new Error('Monday is down'); }
-    submits.push(user);
+    submits.push({ ...user, requested_by: fields.requested_by });
     return { id: String(submits.length), url: null, name: 'T', as_user: !!user?.id };
   },
 });
@@ -52,9 +58,9 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-const submit = (personId, { signIn } = {}) => fetch(`${base}/submit`, {
+const submit = (personId, { signIn, link } = {}) => fetch(`${base}/submit`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json', ...(signIn ? { Authorization: `Bearer ${signIn}` } : {}) },
+  headers: { 'Content-Type': 'application/json', ...(signIn ? { Authorization: `Bearer ${signIn}` } : {}), ...(link ? { 'X-Monday-Link': link } : {}) },
   body: JSON.stringify({ confirm: true, board: 'video', fields: { task_name: 'x' }, requester: { id: personId } }),
 }).then(async r => ({ status: r.status, body: await r.json() }));
 const cpToken = (id) => jwt.sign({ id, name: 'x', role: 'Growth' }, process.env.JWT_SECRET);
@@ -90,4 +96,26 @@ test('the daily limit is per person (not per address), and only tickets really m
   assert.match(over.body.error, /60 tickets through this link today/);
   // Same address, someone else: still fine
   assert.equal((await submit('41')).status, 200);
+});
+
+test('connected with Monday on the link: it’s them, from their own Monday — whatever name the page sends', async () => {
+  const before = submits.length;
+  const r = await submit('60', { link: 'signed-A' });   // the page claims Studio Owner; the connection says Person A
+  assert.equal(r.status, 200);
+  const u = submits.at(-1);
+  assert.equal(submits.length, before + 1);
+  assert.equal(u.monday_token, 'link-tok-a', 'their own Monday sign-in');
+  assert.deepEqual(u.requested_by, ['Person A']);
+  assert.match(u.name, /^Person A — via the request link/);
+
+  await submit('41', { link: 'forged' });
+  assert.equal(submits.at(-1).monday_token, null, 'a forged connection → CP’s account');
+
+  const me = await fetch(`${base}/me`, { headers: { 'X-Monday-Link': 'signed-A' } }).then(x => x.json());
+  assert.deepEqual(me, { id: '41', name: 'Person A', photo: null, ready: true });
+  assert.equal((await fetch(`${base}/me`)).status, 401);
+  const form = await fetch(base).then(x => x.json());
+  assert.equal(form.monday_connect, true);
+  const c = await fetch(`${base}/monday/connect`).then(x => x.json());
+  assert.match(c.url, /^https:\/\/auth\.monday\.com\/oauth2\/authorize/);
 });

@@ -496,7 +496,8 @@ async function submitTicket({ config, form, board, fields, people, user, convers
   // Their own Monday when they connected it (Tomer, 17 Nov 2026) — the ticket and its brief show as theirs. If Monday
   // refuses their account (no rights on the board — 2 Dec 2026: Efi, a brand partner, got "User unauthorized to perform
   // action"), CP's account creates it, with their name in the brief, like comments and status changes already do.
-  const mine = await require('../mondayUser').tokenFor(user?.id).catch(() => null);
+  // (from the public request link the route hands over the person's own Monday sign-in as user.monday_token — 28 Dec 2026)
+  const mine = user?.monday_token ? { token: user.monday_token } : await require('../mondayUser').tokenFor(user?.id).catch(() => null);
   const W = require('./write');
   const boardId = config.boards[board].board_id;
   let done;

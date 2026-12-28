@@ -20,6 +20,19 @@ function errorJson(res, err) {
 }
 
 router.get('/monday/callback', async (req, res) => {
+  // Started from the public request link → back to that link (the page picks up who they are from the #fragment,
+  // which never reaches a server log). Otherwise → CP's welcome page.
+  const s = MU.readState(req.query.state);
+  if (s?.k === 'link' && /^[A-Za-z0-9_-]{8,128}$/.test(String(s.l || ''))) {
+    const back = `${appBase(req)}/request/${encodeURIComponent(s.l)}`;
+    try {
+      if (req.query.error) throw new Error(String(req.query.error_description || req.query.error).slice(0, 200));
+      const r = await MU.finishConnect({ code: req.query.code, state: req.query.state });
+      return res.redirect(`${back}#monday=${encodeURIComponent(r.identity)}`);
+    } catch (e) {
+      return res.redirect(`${back}#monday_error=${encodeURIComponent(e.message)}`);
+    }
+  }
   const back = `${appBase(req)}/welcome`;
   try {
     if (req.query.error) throw new Error(String(req.query.error_description || req.query.error).slice(0, 200));

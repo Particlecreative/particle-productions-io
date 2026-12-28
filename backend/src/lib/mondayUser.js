@@ -20,7 +20,12 @@ let ready = null;
 function ensure() {
   ready = ready || db.query(`CREATE TABLE IF NOT EXISTS user_monday (
       user_id TEXT PRIMARY KEY, token_sealed TEXT NOT NULL, monday_user_id TEXT, name TEXT, email TEXT, account_slug TEXT,
-      method TEXT, connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_used_at TIMESTAMPTZ)`).catch((e) => { ready = null; throw e; });
+      method TEXT, connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_used_at TIMESTAMPTZ)`)
+    // People who connected from the public request link (28 Dec 2026) — by their Monday id; many have no CP account
+    .then(() => db.query(`CREATE TABLE IF NOT EXISTS link_monday (
+      monday_user_id TEXT PRIMARY KEY, token_sealed TEXT NOT NULL, name TEXT, email TEXT, account_slug TEXT,
+      connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_used_at TIMESTAMPTZ)`))
+    .catch((e) => { ready = null; throw e; });
   return ready;
 }
 
@@ -91,10 +96,11 @@ async function connectToken(userId, token) {
   return status(userId);
 }
 
-// OAuth state: the user id + time, signed — the callback is public (Monday redirects the browser there)
+// OAuth state: the user id + time, signed — the callback is public (Monday redirects the browser there).
+// From the request link it's { k: 'link', l: <link token> } instead of a CP user.
 const stateKey = () => crypto.createHash('sha256').update(`cp-monday-oauth:${process.env.JWT_SECRET || ''}`).digest();
-function signState(userId) {
-  const body = Buffer.from(JSON.stringify({ u: String(userId), t: Date.now(), n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
+function signState(userId, extra = {}) {
+  const body = Buffer.from(JSON.stringify({ u: String(userId || ''), ...extra, t: Date.now(), n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
   return `${body}.${crypto.createHmac('sha256', stateKey()).update(body).digest('base64url')}`;
 }
 function readState(state) {
@@ -128,8 +134,69 @@ async function finishConnect({ code, state }) {
   if (!r.ok || !j.access_token) throw bad(`Monday didn’t finish the sign-in (${j.error_description || j.error || r.status})`);
   const me = await whoAmI(j.access_token);
   await checkAccount(me);
+  if (s.k === 'link') {
+    await saveLink(j.access_token, me);
+    return { kind: 'link', link: s.l, mondayUserId: String(me.id), name: me.name, identity: signLinkId(me) };
+  }
   await save(s.u, j.access_token, me, 'oauth');
   return { userId: s.u, name: me.name };
+}
+
+/* ── The public request link (Tomer, 28 Dec 2026: "if people go to the request link — can we make them connect their
+ * Monday account and authorise like an app?"). Monday's own sign-in says who they are — no more picking a name from a
+ * list — and their tickets go to Monday from their own account. The browser keeps a signed "this is Monday person X"
+ * (never the token); the token stays here, sealed. */
+const oauthReady = async () => { const a = await appCreds(); return !!(a?.client_id && a?.client_secret); };
+async function linkConnectUrl(linkToken) {
+  const app = await appCreds();
+  if (!app?.client_id || !app?.client_secret) throw bad('Connecting Monday isn’t set up yet — pick your name instead', 409);
+  const q = new URLSearchParams({ client_id: app.client_id, redirect_uri: redirectUri(), state: signState('', { k: 'link', l: String(linkToken) }) });
+  return `https://auth.monday.com/oauth2/authorize?${q}`;
+}
+async function saveLink(token, me) {
+  await ensure();
+  await db.query(
+    `INSERT INTO link_monday (monday_user_id, token_sealed, name, email, account_slug, connected_at) VALUES ($1, $2, $3, $4, $5, NOW())
+     ON CONFLICT (monday_user_id) DO UPDATE SET token_sealed = EXCLUDED.token_sealed, name = EXCLUDED.name, email = EXCLUDED.email,
+       account_slug = EXCLUDED.account_slug, connected_at = NOW()`,
+    [String(me.id), seal(token), me.name || null, me.email || null, me.account?.slug || null]);
+}
+const LINK_ID_DAYS = 365;
+const linkKey = () => crypto.createHash('sha256').update(`cp-monday-link-id:${process.env.JWT_SECRET || ''}`).digest();
+function signLinkId(me) {
+  const body = Buffer.from(JSON.stringify({ m: String(me.id), n: me.name || '', t: Date.now() })).toString('base64url');
+  return `${body}.${crypto.createHmac('sha256', linkKey()).update(body).digest('base64url')}`;
+}
+/** The signed "this browser is Monday person X" from the request page → { id, name } or null. */
+function readLinkId(value) {
+  const [body, sig] = String(value || '').split('.');
+  if (!body || !sig || body.length > 600) return null;
+  const want = crypto.createHmac('sha256', linkKey()).update(body).digest('base64url');
+  if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!/^\d{1,20}$/.test(String(p.m)) || Date.now() - Number(p.t) > LINK_ID_DAYS * 86400000) return null;
+    return { id: String(p.m), name: String(p.n || '') };
+  } catch { return null; }
+}
+/** That Monday person's token: connected from the request link, else from their CP account. → { token, name } or null */
+async function tokenForMonday(mondayUserId) {
+  if (!mondayUserId) return null;
+  await ensure();
+  const id = String(mondayUserId);
+  const link = (await db.query('SELECT token_sealed, name FROM link_monday WHERE monday_user_id = $1', [id])).rows[0];
+  const cp = link ? null : (await db.query('SELECT user_id, token_sealed, name FROM user_monday WHERE monday_user_id = $1 ORDER BY connected_at DESC LIMIT 1', [id])).rows[0];
+  const row = link || cp;
+  if (!row) return null;
+  try {
+    const token = unseal(row.token_sealed);
+    (link ? db.query('UPDATE link_monday SET last_used_at = NOW() WHERE monday_user_id = $1', [id]) : db.query('UPDATE user_monday SET last_used_at = NOW() WHERE user_id = $1', [cp.user_id])).catch(() => null);
+    return { token, name: row.name };
+  } catch { return null; }
+}
+async function forgetLink(mondayUserId) {
+  await ensure();
+  await db.query('DELETE FROM link_monday WHERE monday_user_id = $1', [String(mondayUserId)]);
 }
 
 /** The person's token for creating things as them, or null (then CP's account is used). */
@@ -156,4 +223,5 @@ async function connectedUsers() {
   return rows;
 }
 
-module.exports = { status, connectToken, connectUrl, finishConnect, tokenFor, disconnect, connectedUsers, redirectUri, readState, signState, checkAccount, ACCOUNT_SLUG };
+module.exports = { status, connectToken, connectUrl, finishConnect, tokenFor, disconnect, connectedUsers, redirectUri, readState, signState, checkAccount, ACCOUNT_SLUG,
+  oauthReady, linkConnectUrl, signLinkId, readLinkId, tokenForMonday, forgetLink };
