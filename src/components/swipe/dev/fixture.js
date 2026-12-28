@@ -9,6 +9,7 @@ const state = {
   overrides: {},
   crawling: false,
   version: 7,
+  particle_life: { on: true, name: 'Particle Life', style_id: '00000000-0000-4000-8000-000000000000' },   // a made-up id
 };
 
 const row = (y, specs) => {
@@ -227,19 +228,20 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     const t = TICKETS.find(x => x.id === xm[1]) || TICKETS[0];
     const dest = destination(t);
     const r = { id, kind: 'drafts', monday_item_id: t.id, mode: state.mode, status: 'READING', started_by: 'Tomer Demo', started_at: new Date().toISOString(), ticket: { name: t.name, lane: t.lane || 'Particle', products: t.products, campaigns: t.campaigns, requested_by: t.requested_by }, credits: {}, steps: [], drafts: [], brief: null, house: null,
-      sizes: SIZES, zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, lane: t.lane || 'Particle', cutouts: [{ key: 'facecream', label: 'Face Cream', image: null, src: '/swipe-dev/fc_cutout.png', w: 186, h: 817 }],
+      sizes: SIZES, zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, lane: t.lane || 'Particle', cutouts: [{ key: 'facecream', label: 'Face Cream', image: null, src: '/swipe-dev/fc_cutout.png', w: 186, h: 817 }], particle_life: { ready: true, name: 'Particle Life', credits: 0.12 },
       target: { route: dest.route.inbox ? null : dest.route, choice: body?.choice || null }, build: null };
     stepNow(r, 'Reading the brief');
     runs[id] = r;
     const P = (src, sx, sy, sw, sh, keep = []) => ({ src: `/swipe-dev/${src}`, w: 752, h: 1344, subject: { x: sx / 752, y: sy / 1344, w: sw / 752, h: sh / 1344 }, keep: keep.map(([x, y, w, h]) => ({ x: x / 752, y: y / 1344, w: w / 752, h: h / 1344 })), text_found: false });
-    const photos = [P('studio.jpg', 532, 298, 146, 643, [[528, 290, 156, 655], [547, 1027, 205, 317]]), P('porch.jpg', 40, 685, 409, 323), P('wall.jpg', 71, 749, 547, 426, [[71, 745, 551, 432]])];
+    // 28 Dec 2026: V1 and V3 are Particle Life photos (no product in them — the real bottle goes beside the words)
+    const photos = [{ ...P('studio.jpg', 180, 260, 400, 760, [[230, 330, 300, 380]]), particle_life: true, engine: 'Particle Life (Soul 2.0)' }, { ...P('porch.jpg', 280, 220, 380, 1000, [[330, 240, 200, 260]]), engine: 'Nano Banana Pro' }, { ...P('wall.jpg', 60, 250, 640, 1000, [[90, 280, 260, 300]]), particle_life: true, engine: 'Particle Life (Soul 2.0)' }];
     setTimeout(() => {
       r.brief = { eyebrow: 'Particle Face Cream', cta: 'Shop Now', cta_from_brief: false, trust: 'Rated 4.8 · 30-day money-back guarantee', offer: '', look: 'Warm, discreet, at home — the plain box arriving, the cream on a shelf', notes: ['No subtitle in the brief — Swipe wrote one from the brief’s own words'] };
       r.drafts = [
         [1, 'Skip The Skincare Aisle', 'Delivered to your door in a plain box', 'side', 'top'],
         [2, 'No Drugstore. No Questions.', 'Order online, it shows up like any other package', 'panel', 'band'],
         [3, 'Nobody Needs To Know', 'The face cream made for men’s skin, shipped plain', 'top', 'poster'],
-      ].map(([v, hl, sub, layout, alt], i) => ({ id: id * 100 + i, position: i, decision: null, v, layout, alt_layout: alt, words: { eyebrow: r.brief.eyebrow, hl, sub, cta: r.brief.cta, trust: r.brief.trust, offer: '' }, from_brief: { hl: true, sub: false, cta: false }, why: ['the plain wall leaves room for a big headline', 'the real bottle beside the words', 'the box at the door, words above it'][i], photo: 'A plain brown box on a porch step, soft morning light', photo_status: 'drawing', photo_img: null, price_check: { ok: true, none: true } }));
+      ].map(([v, hl, sub, layout, alt], i) => ({ id: id * 100 + i, position: i, decision: null, v, layout, alt_layout: alt, words: { eyebrow: r.brief.eyebrow, hl, sub, cta: r.brief.cta, trust: r.brief.trust, offer: '' }, from_brief: { hl: true, sub: false, cta: false }, shot: ['lifestyle', 'problem', 'lifestyle'][i], particle_life: i !== 1, why: ['the plain wall leaves room for a big headline', 'the real bottle beside the words', 'the box at the door, words above it'][i], photo: 'A plain brown box on a porch step, soft morning light', photo_status: 'drawing', photo_img: null, price_check: { ok: true, none: true } }));
       r.status = 'PHOTOS'; stepNow(r, '3 versions — headlines word for word from the brief'); stepNow(r, 'Making 3 photos on Higgsfield (Nano Banana Pro) — no words in them, composed for each layout');
     }, 900);
     setTimeout(() => { r.drafts.forEach((d, i) => { d.photo_status = 'done'; d.photo_img = photos[i]; }); r.status = 'READY'; stepNow(r, 'Drafts ready — every one is laid out and checked on your screen'); }, 2600);
@@ -257,7 +259,13 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
     }
     if (xr[2]) {
       const d = r.drafts.find(x => x.id === Number(xr[2]));
-      if (xr[3]) { d.photo_status = 'drawing'; const was = d.photo_img; d.photo_img = null; setTimeout(() => { d.photo_status = 'done'; d.photo_img = was; }, 1800); return dv(r); }
+      if (xr[3]) {
+        const life = typeof body?.particle_life === 'boolean' ? body.particle_life : null;
+        if (life !== null) d.particle_life = life;
+        d.photo_status = 'drawing'; const was = d.photo_img; d.photo_img = null;
+        setTimeout(() => { d.photo_status = 'done'; d.photo_img = life === null ? was : { ...was, particle_life: life, engine: life ? 'Particle Life (Soul 2.0)' : 'Nano Banana Pro' }; }, 1800);
+        return dv(r);
+      }
       if (body.action === 'keep' && !body.checks_ok) throw Object.assign(new Error('Only a draft that passes every check can be kept'), { status: 400 });
       d.decision = body.action === 'keep' ? 'ship' : body.action === 'drop' ? 'kill' : null;
       if (body.action === 'keep') { d.words = body.words; d.layout = body.layout; d.kept = true; d.measured = body.measured; }
@@ -310,8 +318,8 @@ export async function fixtureCall(path, { method = 'GET', body } = {}) {
   if (p === '/bridge-key') return { key: 'swp_FAKEKEYFORTHELOCALPREVIEW', note: 'Shown once.' };
   if (p === '/library') return { version: state.version, sections: 412, unclassified: 184, archetypes: ARCH.map(([key, name, count]) => ({ key, name, count, share: count / 412, status: 'learning', win_rate: null, examples: [1, 2, 3].map(i => ({ file_key: FILES[0].file_key, file: 'MEDIA-Products-2026', page: 'Face Cream', page_id: '1:6', id: `${key}:${i}`, name: `Face Cream | Meta | ${name} ${i} | ALEX`, concept: `${name} ${i}` })) })) };
   if (p === '/thumbs') return { thumbs: Object.fromEntries((qs.get('ids') || '').split(',').map(id => [id, null])) };
-  if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_groups: ['Form Requests'], queue_statuses: ['Pending', 'Ready for Assignment'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' } }, switch_log: state.switch_log };
-  if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; if (body.engine) state.engine = body.engine; return fixtureCall('/settings'); }
+  if (p === '/settings' && method === 'GET') return { settings: { mode: state.mode, access: state.access, test_file_key: 'FAKETESTFILE0000000000', trigger_statuses: ['Ready for Swipe'], queue_groups: ['Form Requests'], queue_statuses: ['Pending', 'Ready for Assignment'], handoff_status: 'Draft Ready', sizes: { '1200x1200': true, '1080x1350': true, '900x1600': true }, safe_zones: { '900x1600': { top: 224, bottom: 560, left: 54, right: 54 } }, caps: { higgsfield_per_run: 40, higgsfield_per_day: 400, rehearsal_higgsfield_per_run: 20, claude_usd_per_day: 20 }, layers: ['Background', 'Product', 'Headline', 'Subhead', 'Body', 'Callouts', 'Badge', 'CTA', 'Logo', 'Legal', 'Safe zone'], confidence_min: 0.8, creator_fallback: 'SWIPE', crawl: { hour: 5, tz: 'Asia/Jerusalem' }, particle_life: state.particle_life }, switch_log: state.switch_log };
+  if (p === '/settings' && method === 'PUT') { if (body.access) state.access = body.access; if (body.engine) state.engine = body.engine; if (body.particle_life) state.particle_life = body.particle_life; return fixtureCall('/settings'); }
   if (p === '/mode' || p === '/kill') {
     const to = p === '/kill' ? 'rehearsal' : body.to;
     if (to === 'on_air' && String(body?.confirm || '').trim().toUpperCase() !== 'ON AIR') throw Object.assign(new Error('Type ON AIR to switch to live'), { status: 400 });

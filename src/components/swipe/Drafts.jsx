@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Loader2, Check, X, Shuffle, PenLine, ImagePlus, Send, AlertTriangle, Undo2, Info } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Loader2, Check, X, Shuffle, PenLine, ImagePlus, Send, AlertTriangle, Undo2, Info, Camera } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
 import { useSwipeNav } from './nav';
 import Run from './Run';
@@ -8,6 +8,8 @@ import { renderDraft, mergeChecks, sizeLabel, photoFacts } from './design/engine
 import { LAYOUTS, LAYOUT_KEYS } from './design/layouts';
 import { fontsFor, fontsReady } from './design/fonts';
 import './design/drafts.css';
+
+const SHOT_LABEL = { lifestyle: 'lifestyle', problem: 'problem shot', product: 'product shot' };
 
 /**
  * SWIPE 🃏 — the new ticket screen (Tomer, 13 Dec 2026: "make it smarter and easier to use… it's too messy and not
@@ -64,6 +66,14 @@ function Drafts({ notify }) {
   const focus = useRef(0);
 
   const load = useCallback(() => swipeApi.run(runId).then((r) => { setRun(r); setError(null); return r; }).catch(setError), [runId]);
+  // the draft's Particle Life switch: a new photo in the studio's own look (or back to the usual engine)
+  const switchLife = async (d) => {
+    const next = !d.particle_life;
+    try {
+      setRun(await swipeApi.draftPhoto(run.id, d.id, { particle_life: next, choice: run.target?.choice || null }));
+      notify(next ? `Making a ${run.particle_life?.name || 'Particle Life'} photo — the real bottle goes beside the words` : 'Making a new photo with the usual engine');
+    } catch (e) { notify(e.message, true); }
+  };
   useEffect(() => { load(); }, [load]);
   const busy = run && (BUSY.includes(run.status) || run.drafts?.some(d => ['queued', 'drawing'].includes(d.photo_status)));
   useEffect(() => {
@@ -154,7 +164,8 @@ function Drafts({ notify }) {
         <aside className="sw-panel swd-brief">
           <h3>What Swipe read in the brief</h3>
           <div className="sw-note">Words come from the brief, word for word. Change any of them on a draft.</div>
-          <Fact k="Product">{(t.products || []).join(' + ') || '—'}{run.cutouts?.length ? <div className="swd-ok">real cut-out of the bottle ready</div> : <div className="sw-note">photos show it from the product sheet</div>}</Fact>
+          <Fact k="Product">{(t.products || []).join(' + ') || '—'}{run.cutouts?.length ? <div className="swd-ok">real cut-out of the bottle ready</div> : <div className="sw-note">photos show it from the product sheet{run.particle_life?.ready ? ` — ${run.particle_life.name} photos go without it until the bottle has a cut-out (Backpanel → Pictures)` : ''}</div>}</Fact>
+          {run.particle_life?.ready && <Fact k="Photo look"><b>{run.particle_life.name}</b> for lifestyle photos — our own look, trained on our hand-made ads; problem and product photos use the usual engine. Each draft has a switch.</Fact>}
           <Fact k="Headlines">
             {drafts.length ? <div className="swd-copyv">{drafts.map(d => <span key={d.id} className="contents"><span className="n">V{d.v}</span><span className="h">{d.words?.hl}{d.from_brief?.hl === false && <span className="swd-tag">from the brief’s text</span>}</span></span>)}</div> : <span className="sw-note">{reading ? 'reading…' : '—'}</span>}
           </Fact>
@@ -189,7 +200,7 @@ function Drafts({ notify }) {
             <DraftCard key={d.id} d={d} index={i} run={run} fonts={fonts} fontsOk={fontsOk} edit={edits[d.id]} result={results[d.id]}
               onResult={onResult} onFocus={() => { focus.current = i; }}
               onKeep={() => keep(d)} onDrop={() => act(d, { action: d.decision === 'kill' ? 'undo' : 'drop' })} onUndo={() => act(d, { action: 'undo' })}
-              onChange={patch => change(d, patch)} onBig={() => setBig(d)} onPhoto={() => setPhotoFor(d)} notify={notify} />
+              onChange={patch => change(d, patch)} onBig={() => setBig(d)} onPhoto={() => setPhotoFor(d)} onLife={() => switchLife(d)} notify={notify} />
           ))}
         </main>
       </div>
@@ -242,12 +253,14 @@ function priceSummary(drafts) {
 }
 
 /** The draft's photo, ready for the engine: its picture, where the product is, its wall colour. */
-function usePhoto(d) {
+function usePhoto(d, lane = 'Particle') {
   const src = useAuthImage(d.photo_img?.id, d.photo_img?.src);
   const [facts, setFacts] = useState(null);
   useEffect(() => { let on = true; setFacts(null); if (src) photoFacts(src).then(f => on && setFacts(f)); return () => { on = false; }; }, [src]);
   if (!d.photo_img || !src || !facts) return null;
-  return { src, id: d.photo_img.src ? null : d.photo_img.id, w: d.photo_img.w || facts.w, h: d.photo_img.h || facts.h, subject: d.photo_img.subject, keep: d.photo_img.keep || [], wall: facts.wall, text_found: !!d.photo_img.text_found };
+  // a Particle Life photo has no product in it: the layout stands the real bottle in (Particle ads only — SFY, GT and WAC show none)
+  return { src, id: d.photo_img.src ? null : d.photo_img.id, w: d.photo_img.w || facts.w, h: d.photo_img.h || facts.h, subject: d.photo_img.subject, keep: d.photo_img.keep || [], wall: facts.wall, text_found: !!d.photo_img.text_found,
+    bottle: !!d.photo_img.particle_life && (lane || 'Particle') === 'Particle' };
 }
 function useCutout(run) {
   const c = run.cutouts?.[0];
@@ -255,11 +268,11 @@ function useCutout(run) {
   return c && src ? { src, image: c.image, w: c.w, h: c.h } : null;
 }
 
-function DraftCard({ d, index, run, fonts, fontsOk, edit, result, onResult, onFocus, onKeep, onDrop, onChange, onBig, onPhoto, notify }) {
+function DraftCard({ d, index, run, fonts, fontsOk, edit, result, onResult, onFocus, onKeep, onDrop, onChange, onBig, onPhoto, onLife, notify }) {
   const sizes = run.sizes || [];
   const layout = edit?.layout || d.layout;
   const words = useMemo(() => ({ ...d.words, ...(edit?.words || {}) }), [d.words, edit?.words]);
-  const photo = usePhoto(d);
+  const photo = usePhoto(d, run.lane);
   const cutout = useCutout(run);
   const hosts = useRef({});
   const token = useRef(0);
@@ -290,7 +303,7 @@ function DraftCard({ d, index, run, fonts, fontsOk, edit, result, onResult, onFo
     })();
     return undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fontsOk, d.photo_status, photo?.src, photo?.wall, layout, !!edit?.layout, wordsKey, cutout?.src, JSON.stringify(prices), sizes.join(',')]);
+  }, [fontsOk, d.photo_status, photo?.src, photo?.wall, photo?.bottle, layout, !!edit?.layout, wordsKey, cutout?.src, JSON.stringify(prices), sizes.join(',')]);
 
   const per = sizes.map(s => result?.[s]).filter(Boolean);
   const ready = per.length === sizes.length && sizes.length > 0;
@@ -334,6 +347,13 @@ function DraftCard({ d, index, run, fonts, fontsOk, edit, result, onResult, onFo
         <div className="swd-v">VERSION {d.v}</div>
         <h4 className="sw-display">{words.hl}</h4>
         <div className="swd-look">{LAYOUTS[layout]?.name}{d.why ? ` · ${d.why}` : ''}</div>
+        {d.photo_img && d.photo_status === 'done' && (
+          <div className={`swd-photo-kind${d.photo_img.particle_life ? ' life' : ''}`}>
+            <Camera size={12} /> {d.photo_img.particle_life ? `${run.particle_life?.name || 'Particle Life'} photo` : `Photo: ${d.photo_img.engine || 'Higgsfield'}`}{d.shot ? ` · ${SHOT_LABEL[d.shot] || d.shot}` : ''}
+            {d.photo_img.particle_life && (run.lane || 'Particle') === 'Particle' && (cutout ? ' · the real bottle stands beside the words' : ' · no cut-out of the bottle yet, so no product on this one')}
+          </div>
+        )}
+        {d.photo_img?.life_note && d.photo_status === 'done' && <div className="sw-note swd-life-note">{d.photo_img.life_note}</div>}
         {d.photo_status === 'failed' && <div className="swd-blocked"><b>No photo.</b> {d.photo_error || 'Higgsfield didn’t make it.'} Make a new one.</div>}
         {ready && (
           <ul className="swd-checks">{checks.map(c => <li key={c.key} className={c.ok ? '' : 'bad'}>{c.text}</li>)}</ul>
@@ -357,6 +377,12 @@ function DraftCard({ d, index, run, fonts, fontsOk, edit, result, onResult, onFo
           <button type="button" className="sw-btn ghost small" onClick={otherLayout} disabled={d.photo_status !== 'done'} title={`Next: ${LAYOUTS[LAYOUT_KEYS[(LAYOUT_KEYS.indexOf(layout) + 1) % LAYOUT_KEYS.length]].name}`}><Shuffle size={13} /> Other layout</button>
           <button type="button" className="sw-btn ghost small" onClick={() => { setDraftWords(words); setEditing(true); }}><PenLine size={13} /> Words</button>
           <button type="button" className="sw-btn ghost small" onClick={onPhoto} disabled={photoBusy}><ImagePlus size={13} /> New photo</button>
+          {run.particle_life?.ready && (
+            <button type="button" className={`sw-btn ghost small swd-life${d.particle_life ? ' on' : ''}`} onClick={onLife} disabled={photoBusy} aria-pressed={!!d.particle_life}
+              title={d.particle_life ? 'Make a new photo with the usual engine (it can show the product from its sheet)' : `Make a new photo in ${run.particle_life.name} — our own look, no product in it; the real bottle goes beside the words (about ${run.particle_life.credits} credits)`}>
+              <Camera size={13} /> {run.particle_life.name}{d.particle_life ? ' ✓' : ''}
+            </button>
+          )}
           <button type="button" className={`sw-btn small swd-keep${keptNow ? ' on' : ''}`} onClick={keptNow ? undefined : onKeep} disabled={!ready || failed.length > 0 || keptNow} title={failed.length ? 'Fix what’s red first' : ''}>
             <Check size={13} /> {keptNow ? 'Kept' : 'Keep'}
           </button>
@@ -375,7 +401,7 @@ function priceCheckLine(p) {
 /** Every size of one draft, big. */
 function Lightbox({ d, run, fonts, edit, result, onClose }) {
   const sizes = run.sizes || [];
-  const photo = usePhoto(d);
+  const photo = usePhoto(d, run.lane);
   const cutout = useCutout(run);
   const hosts = useRef({});
   const layout = edit?.layout || d.layout;
@@ -392,7 +418,7 @@ function Lightbox({ d, run, fonts, edit, result, onClose }) {
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo?.src, photo?.wall, cutout?.src]);
+  }, [photo?.src, photo?.wall, photo?.bottle, cutout?.src]);
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return (
     <div className="swd-lightbox" onClick={onClose} role="dialog" aria-modal="true" aria-label={`Version ${d.v}, every size`}>
@@ -405,23 +431,29 @@ function Lightbox({ d, run, fonts, edit, result, onClose }) {
 /** A new photo for one draft: the scene (editable), the engine the run uses, the price in credits. */
 function PhotoDialog({ d, run, onClose, onDone, notify }) {
   const [scene, setScene] = useState(d.photo || '');
+  const lifeReady = !!run.particle_life?.ready;
+  const [life, setLife] = useState(lifeReady && !!d.particle_life);
   const [credits, setCredits] = useState(null);
   const [busy, setBusy] = useState(false);
   const choice = run.target?.choice || null;
   useEffect(() => {
+    if (life) { setCredits(run.particle_life?.credits ?? null); return; }
     const c = choice || { model: 'nano_banana_pro', params: { resolution: '2k' } };
     swipeApi.quote(c.model, c.params || {}).then(q => setCredits(q.credits)).catch(() => null);
-  }, [choice]);
+  }, [choice, life]);
   const make = async () => {
     setBusy(true);
-    try { onDone(await swipeApi.draftPhoto(run.id, d.id, { prompt: scene.trim() || null, choice })); notify('Making the new photo — about a minute'); } catch (e) { notify(e.message, true); setBusy(false); }
+    try { onDone(await swipeApi.draftPhoto(run.id, d.id, { prompt: scene.trim() || null, choice, ...(lifeReady ? { particle_life: life } : {}) })); notify('Making the new photo — about a minute'); } catch (e) { notify(e.message, true); setBusy(false); }
   };
   return (
     <div className="swd-modal" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="box" onClick={e => e.stopPropagation()}>
         <h3>A new photo for version {d.v}</h3>
-        <div className="sw-note mb-2">Higgsfield makes one photo with no words in it, composed for “{LAYOUTS[d.layout]?.name}”, with the real product from its sheet.</div>
+        <div className="sw-note mb-2">Higgsfield makes one photo with no words in it, composed for “{LAYOUTS[d.layout]?.name}”, {life ? `in ${run.particle_life.name} — no product in it; the real bottle goes beside the words.` : 'with the real product from its sheet.'}</div>
         <textarea className="sw-input w-full" rows={4} value={scene} onChange={e => setScene(e.target.value)} aria-label="The scene" />
+        {lifeReady && (
+          <label className="swd-switch mt-2"><input type="checkbox" checked={life} onChange={e => setLife(e.target.checked)} /> In {run.particle_life.name} — our own look, trained on our hand-made ads (best for people and lifestyle; for a problem close-up, leave it off)</label>
+        )}
         <div className="flex items-center gap-2 mt-3">
           <span className="sw-note">{credits != null ? `About ${credits} Higgsfield credit${credits === 1 ? '' : 's'}` : 'Uses Higgsfield credits'}</span>
           <button type="button" className="sw-btn ghost ml-auto" onClick={onClose}>Cancel</button>

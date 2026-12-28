@@ -88,6 +88,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '28 Dec 2026', items: [
+    '🃏 Swipe photos in our own look — Particle Life: on Particle tickets, lifestyle photos (people at home, at the mirror, a couple) are now made in a Higgsfield style trained on 18 photos from our hand-made ads, with no product in them; the real bottle (our cut-out) stands beside the words instead, in every layout. Problem shots (the flaw itself) and product shots stay on the usual engine, and problem shots are told to show the flaw plainly. Each draft has a Particle Life switch to make its photo again with it or without it, and the Regenerate box has the same choice. Admins can turn it off for new drafts in Swipe → Backpanel → Pictures.',
+  ] },
   { date: '23 Dec 2026', items: [
     '⏳ Waiting for review — a new card on Home (next to Today): the tasks you put in review, how long each has waited (work time, back to zero whenever the status changes; amber after a workday, red after two) and who asked, so you know whom to chase. The same ⏳ time shows on your task cards in My Studio and in the Today list.',
     '⏱️ Task lists show how long a task has waited: under each status, how long it has been in it now (work time, Sun–Thu 9:00–19:00 — back to zero whenever the status changes, so Fixes Round → For Approval starts again). Over a workday in review it turns amber, over two red. A new “In review” column adds up all the task’s review time and how many times it went to review (video: Review, For Approval, Creative / Marketing Approval · design: Quality Check, For Approval, Creative Approval). “Requested by” is its own column now. Click a column title to sort — longest wait first.',

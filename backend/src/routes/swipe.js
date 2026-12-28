@@ -9,7 +9,7 @@
  *   POST /runs/:id/render             draw cards as finished ads on the chosen engine (swipe-worker)
  *   POST /tickets/:id/drafts          the new Swipe (13 Dec 2026): read the brief → a photo per version (swipe-worker)
  *   POST /runs/:id/drafts/:cid        keep (with the measured layers from the browser) · drop · undo
- *   POST /runs/:id/drafts/:cid/photo  a new photo for one draft · POST /runs/:id/prices  the price check on edited words
+ *   POST /runs/:id/drafts/:cid/photo  a new photo for one draft ({ prompt, choice, particle_life }) · POST /runs/:id/prices  the price check on edited words
  *   POST /products/:key/cutout        (admin) make a product's cut-out on Higgsfield (credits); body.photo = the real front-view photo (best)
  *   GET  /products · PUT /products/:key   how each product looks (sheets + Higgsfield elements) · pick the element
  *   ── backpanel (admin) ──
@@ -241,8 +241,9 @@ router.post('/runs/:id/drafts/:cid/photo', wrap(async (req, res) => {
   if (['queued', 'drawing'].includes(c.card.photo_status)) return res.status(409).json({ error: 'That photo is already being made' });
   const prompt = req.body?.prompt ? String(req.body.prompt).trim().slice(0, 900) : null;
   const choice = req.body?.choice ? require('../lib/swipe/config').cleanChoice(req.body.choice) : null;
-  await db.query('UPDATE swipe_concepts SET card = card || $2::jsonb WHERE id = $1', [cid, JSON.stringify({ photo_status: 'queued', photo_error: null })]);
-  await enqueue('swipe_draft_photo', { run_id: runId, concept_id: cid, prompt, choice, by: req.user.name || null }, { dedupeKey: `photo:${cid}`, maxAttempts: 1 });
+  const life = typeof req.body?.particle_life === 'boolean' ? req.body.particle_life : null;   // the draft's Particle Life switch
+  await db.query('UPDATE swipe_concepts SET card = card || $2::jsonb WHERE id = $1', [cid, JSON.stringify({ photo_status: 'queued', photo_error: null, ...(life === null ? {} : { particle_life: life }) })]);
+  await enqueue('swipe_draft_photo', { run_id: runId, concept_id: cid, prompt, choice, life, by: req.user.name || null }, { dedupeKey: `photo:${cid}`, maxAttempts: 1 });
   res.status(202).json(await runOut(runId));
 }));
 router.post('/runs/:id/prices', wrap(async (req, res) => {

@@ -84,3 +84,8 @@
 .swd-modal h3 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
 .swd-modal ol { margin: 0 0 16px; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .swd-modal li { margin: 4px 0; }
+/* Particle Life (28 Dec 2026): which look made the photo, and the draft's switch */
+.swd-photo-kind { margin-top: 4px; font-size: 12px; color: var(--sw-muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.swd-photo-kind.life { color: var(--sw-ink); font-weight: 500; }
+.swd-life-note { color: #B45309; }
+.sw-btn.swd-life.on { border-color: var(--sw-ok); color: var(--sw-ok); }

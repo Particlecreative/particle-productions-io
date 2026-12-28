@@ -91,6 +91,11 @@ function PicturesSection({ settings, save, notify }) {
           <EnginePicker value={settings.engine} onChange={(v) => save({ engine: v }, 'Default engine saved')} notify={notify} admin /></div>
         <div className="flex flex-col gap-1.5"><div className="sw-label">Clean-up (takes the words out of a picture, for the Figma background) — pick one that edits without changing the rest</div>
           <EnginePicker value={settings.clean_engine} onChange={(v) => save({ clean_engine: v }, 'Clean-up engine saved')} notify={notify} /></div>
+        <div className="flex flex-col gap-1.5"><div className="sw-label">Lifestyle photos in {settings.particle_life?.name || 'Particle Life'} — our own look, a Higgsfield Soul 2.0 style trained on 18 photos from our hand-made ads. Those photos carry no product: the real bottle stands beside the words. Problem and product photos use the default engine.</div>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={settings.particle_life?.on !== false && !!settings.particle_life?.style_id}
+            disabled={!settings.particle_life?.style_id}
+            onChange={e => save({ particle_life: { ...(settings.particle_life || {}), on: e.target.checked } }, e.target.checked ? `${settings.particle_life?.name || 'Particle Life'} on for lifestyle photos` : 'Off — every photo uses the default engine')} />
+            On for new drafts{settings.particle_life?.style_id ? '' : ' (no style saved)'}</label></div>
       </Panel>
       <Panel title="Product looks" note="So the product is the real one: each engine gets the product’s own sheet as its first reference, and engines that take Higgsfield Elements also get the product’s element. Read every morning; pick an element per product, or none."
         right={<button type="button" className="sw-btn ghost small" onClick={refreshProducts} disabled={prod?.refreshing}><RefreshCw size={12} className={prod?.refreshing ? 'animate-spin' : ''} /> Refresh</button>}>

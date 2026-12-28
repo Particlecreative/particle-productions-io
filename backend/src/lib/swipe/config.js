@@ -32,6 +32,9 @@ const DEFAULTS = {
   crawl: { hour: 5, tz: 'Asia/Jerusalem', snapshot_scale: 0.25 },
   confidence_min: 0.8,
   creator_fallback: 'SWIPE',
+  // Particle Life (Tomer, 28 Dec 2026: "yes build it into swipe"): the studio's own photo look, a Higgsfield Soul 2.0
+  // style trained on 18 photos from our hand-made ads. Lifestyle photos use it; problem and product photos don't.
+  particle_life: { on: true, name: 'Particle Life', style_id: '61fe879a-25d2-5e5a-9e05-5b975180c5d9' },
 };
 
 const merge = (a, b) => {
@@ -47,7 +50,7 @@ async function getConfig() {
 }
 
 // Mode changes go through setMode (logged, confirmed) — never through a plain settings save
-const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_groups', 'queue_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback', 'engine', 'clean_engine', 'product_sheets_url'];
+const EDITABLE = ['access', 'test_file_key', 'trigger_statuses', 'queue_groups', 'queue_statuses', 'handoff_status', 'sizes', 'safe_zones', 'grid', 'layers', 'caps', 'crawl', 'confidence_min', 'creator_fallback', 'engine', 'clean_engine', 'product_sheets_url', 'particle_life'];
 
 /** A picture-engine choice from the picker → { model, params } with only the settings the picker offers. (pure) */
 function cleanChoice(v) {
@@ -71,6 +74,12 @@ function cleanPatch(patch) {
     const url = out.product_sheets_url ? require('../studio/brandAssets').cleanSourceUrl(out.product_sheets_url) : '';
     if (out.product_sheets_url && !url) throw Object.assign(new Error('That isn’t a Dropbox shared-folder link (dropbox.com/scl/fo/…)'), { status: 400 });
     out.product_sheets_url = url;
+  }
+  if ('particle_life' in out) {
+    const p = out.particle_life || {};
+    const id = String(p.style_id ?? '').trim();
+    if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw Object.assign(new Error('That isn’t a Higgsfield style id'), { status: 400 });
+    out.particle_life = { on: p.on !== false, name: String(p.name || 'Particle Life').trim().slice(0, 40) || 'Particle Life', style_id: id };
   }
   if ('sizes' in out) out.sizes = Object.fromEntries(Object.entries(out.sizes || {}).filter(([k]) => /^\d{3,4}x\d{3,4}$/.test(k)).map(([k, v]) => [k, !!v]));
   return out;

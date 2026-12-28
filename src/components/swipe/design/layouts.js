@@ -70,8 +70,26 @@ export function crop(photo, box, { ax = 0.5, ay = 0.5, bottom = null, zoom = 1 }
 const r0 = (n) => Math.round(n);
 
 /**
+ * The real bottle (its cut-out) for a photo made without one — a Particle Life photo (28 Dec 2026). It stands on the
+ * bottom of `box`, at most `size` tall, pushed to `side`. → { layers, keep, x, y, w, h } (pure)
+ */
+export function bottle(cutout, box, u, { side = 'right', size = box.h } = {}) {
+  let bh = r0(Math.min(size, box.h));
+  let bw = r0(bh * cutout.w / cutout.h);
+  if (bw > box.w) { bw = r0(box.w); bh = r0(bw * cutout.h / cutout.w); }
+  const x = side === 'left' ? r0(box.x) : r0(box.x + box.w - bw);
+  const y = r0(box.y + box.h - bh);
+  return {
+    layers: [{ t: 'shadow', name: 'Shadow', x: x - r0(24 * u), y: y + bh - r0(20 * u), w: bw + r0(48 * u), h: r0(34 * u) },
+      { t: 'cut', name: 'Product', src: cutout.src, image: cutout.image, trim: cutout.trim || null, x, y, w: bw, h: bh }],
+    keep: [{ x: x - r0(20 * u), y, w: bw + r0(40 * u), h: bh }], x, y, w: bw, h: bh,
+  };
+}
+
+/**
  * One layout at one size → the spec the engine sets type in.
- * ctx: { key, w, h, zones, photo (with src), cutout ({ src, w, h } | null), words, palette, trustBand }
+ * ctx: { key, w, h, zones, photo (with src; photo.bottle = made without the product, so the layout stands the real
+ * bottle in), cutout ({ src, w, h } | null), words, palette, trustBand }
  * → { layers, keep, region, on, type, slide, band, veil, notes }
  */
 export function buildLayout(key, ctx) {
@@ -87,6 +105,7 @@ export function buildLayout(key, ctx) {
   const bandLayer = band ? [{ t: 'fill', name: 'Band', ...band, color: P.ink }] : [];
   const bottomLimit = band ? band.y - r0(28 * u) : S.b;
   const type = (hl, sub, lines = 3) => ({ hlMax: r0(hl * u), hlMin: r0(MIN_U.hl * u), hlLines: lines, subMax: r0(sub * u), subMin: r0(MIN_U.sub * u), subLines: 3 });
+  const stand = photo.bottle && cutout ? cutout : null;   // a Particle Life photo has no product: the real bottle goes in
 
   if (key === 'side') {
     const right = !photo.subject || photo.subject.x + photo.subject.w / 2 >= 0.42;   // product on the right → words on the left
@@ -94,10 +113,19 @@ export function buildLayout(key, ctx) {
     const colW = r0(w * (shape === 'square' ? 0.56 : 0.6));
     const x = right ? S.x + r0(12 * u) : w - S.x - r0(12 * u) - colW;
     const y = S.y + r0((tall ? 24 : 48) * u);
+    let regionH = bottomLimit - y - r0(24 * u);
+    const layers = [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.paper }, { ...ph, name: 'Photo' }];
+    const keep = [...ph.keep];
+    if (stand) {   // the bottle at the foot of the words, on the side nearest the person
+      const b = bottle(stand, { x, y, w: colW, h: regionH }, u, { side: right ? 'right' : 'left', size: h * (tall ? 0.22 : 0.3) });
+      layers.push(...b.layers); keep.push(...b.keep);
+      regionH = b.y - r0(36 * u) - y;
+    }
+    layers.push(...bandLayer);
     return {
-      layers: [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.paper }, { ...ph, name: 'Photo' }, ...bandLayer],
-      keep: ph.keep, band, on: 'auto',
-      region: { x, y, w: colW, h: bottomLimit - y - r0(24 * u), justify: 'center', align: 'left' },
+      layers,
+      keep, band, on: 'auto',
+      region: { x, y, w: colW, h: regionH, justify: 'center', align: 'left' },
       type: type(tall ? 190 : shape === 'portrait' ? 172 : 150, tall ? 46 : 42, shape === 'square' ? 4 : 3),
       veil: { dir: right ? 'right' : 'left' },
       slide: null,
@@ -119,11 +147,19 @@ export function buildLayout(key, ctx) {
     const wall = photo.wall || P.paper;
     const layers = [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: wall }, { ...ph, name: 'Photo' }];
     if (lift) layers.push({ t: 'grad', name: 'Fade', x: 0, y: lift - 1, w, h: r0(170 * u), color: wall, dir: 'down', stops: [[0, 1], [1, 0]] });
+    const keep = [...ph.keep];
+    let capB = Infinity;
+    if (stand) {   // the bottle stands at the foot of the picture, on the side away from the person
+      const mid = ph.subject ? ph.subject.x + ph.subject.w / 2 : w / 2;
+      const b = bottle(stand, { x: S.x + r0(12 * u), y: top, w: w - 2 * (S.x + r0(12 * u)), h: bottomLimit - r0(10 * u) - top }, u, { side: mid > w / 2 ? 'left' : 'right', size: h * (tall ? 0.24 : 0.32) });
+      layers.push(...b.layers); keep.push(...b.keep);
+      capB = b.y - r0(36 * u);
+    }
     layers.push(...bandLayer);
-    const cap = ph.subject ? Math.min(bottomLimit, ph.subject.y - r0(32 * u)) : bottomLimit;
+    const cap = Math.min(capB, ph.subject ? Math.min(bottomLimit, ph.subject.y - r0(32 * u)) : bottomLimit);
     return {
-      layers, keep: ph.keep, band, on: 'auto',
-      region: { x: S.x + r0(12 * u), y: top, w: r0(w * 0.8), h: Math.max(minH, cap - top), justify: 'start', align: 'left' },
+      layers, keep, band, on: 'auto',
+      region: { x: S.x + r0(12 * u), y: top, w: r0(w * 0.8), h: Math.min(Math.max(minH, cap - top), capB - top), justify: 'start', align: 'left' },
       type: type(tall ? 200 : 180, 46, 2),
       veil: { dir: 'down' },
       slide: { step: r0(20 * u), max: r0(300 * u) },
@@ -134,11 +170,21 @@ export function buildLayout(key, ctx) {
     const ph = crop(photo, { x: 0, y: 0, w, h: h - bandH }, { ay: 0.34 });
     const zoneTop = tall ? S.y + r0(0.38 * (S.b - S.y)) : r0(0.46 * h);
     const scrimTop = Math.max(0, zoneTop - r0(260 * u));
+    const layers = [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.ink }, { ...ph, name: 'Photo' },
+      { t: 'grad', name: 'Shade', x: 0, y: scrimTop, w, h: h - scrimTop, color: P.ink, dir: 'down', stops: [[0, 0], [0.45, 0.72], [1, 0.9]] }];
+    const keep = [...ph.keep];
+    const rx = S.x + r0(12 * u);
+    let rw = r0(w * 0.84);
+    if (stand) {   // the bottle beside the words, bottom right
+      const b = bottle(stand, { x: rx, y: zoneTop, w: w - 2 * rx, h: bottomLimit - zoneTop - r0(12 * u) }, u, { side: 'right', size: h * (tall ? 0.26 : 0.36) });
+      layers.push(...b.layers); keep.push(...b.keep);
+      rw = Math.min(rw, b.x - r0(36 * u) - rx);
+    }
+    layers.push(...bandLayer);
     return {
-      layers: [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.ink }, { ...ph, name: 'Photo' },
-        { t: 'grad', name: 'Shade', x: 0, y: scrimTop, w, h: h - scrimTop, color: P.ink, dir: 'down', stops: [[0, 0], [0.45, 0.72], [1, 0.9]] }, ...bandLayer],
-      keep: ph.keep, band, on: 'dark',
-      region: { x: S.x + r0(12 * u), y: zoneTop, w: r0(w * 0.84), h: bottomLimit - zoneTop - r0(12 * u), justify: 'end', align: 'left' },
+      layers,
+      keep, band, on: 'dark',
+      region: { x: rx, y: zoneTop, w: rw, h: bottomLimit - zoneTop - r0(12 * u), justify: 'end', align: 'left' },
       type: type(tall ? 196 : 176, 44, 3),
       veil: null, slide: null,
     };
@@ -148,10 +194,20 @@ export function buildLayout(key, ctx) {
     const bandTop = r0(h * (tall ? 0.37 : shape === 'portrait' ? 0.56 : 0.54));
     const ph = crop(photo, { x: 0, y: 0, w, h: bandTop }, { ay: 0.5 });
     const y = bandTop + r0(48 * u);
+    const layers = [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.ink }, { ...ph, name: 'Photo' }];
+    const keep = [...ph.keep];
+    const rx = S.x + r0(12 * u);
+    let rw = r0(w * 0.84);
+    if (stand) {   // the bottle stands in the band on the right, rising over the photo's lower edge
+      const top0 = bandTop - r0(h * 0.12);
+      const b = bottle(stand, { x: rx, y: top0, w: w - 2 * rx, h: S.b - r0(12 * u) - top0 }, u, { side: 'right', size: h * (tall ? 0.3 : 0.38) });
+      layers.push(...b.layers); keep.push(...b.keep);
+      rw = Math.min(rw, b.x - r0(36 * u) - rx);
+    }
     return {
-      layers: [{ t: 'fill', name: 'Background', x: 0, y: 0, w, h, color: P.ink }, { ...ph, name: 'Photo' }],
-      keep: ph.keep, band: null, on: 'dark', trustInline: true,
-      region: { x: S.x + r0(12 * u), y, w: r0(w * 0.84), h: S.b - y - r0(12 * u), justify: 'center', align: 'left' },
+      layers,
+      keep, band: null, on: 'dark', trustInline: true,
+      region: { x: rx, y, w: rw, h: S.b - y - r0(12 * u), justify: 'center', align: 'left' },
       type: type(tall ? 170 : 150, 40, 3),
       veil: null, slide: null,
     };
