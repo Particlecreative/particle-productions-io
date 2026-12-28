@@ -493,7 +493,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
         <CheckCircle2 size={44} className="mx-auto text-emerald-500" />
         <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has it` : `Ticket created on ${BOARD_LABEL[cb]}`}</div>
         <div className="text-sm text-gray-600 mt-1">{created.name}</div>
-        <div className="text-xs text-gray-400 mt-1">{share ? <>On {BOARD_LABEL[cb]} · requested by <b className="text-gray-600">{created.requester || share.requester?.name}</b>{created.tagged ? ' (tagged on Monday)' : ''}</> : 'In “Form Requests” · the brief is posted as an update'}{created.attached ? ` · ${created.attached} file${created.attached === 1 ? '' : 's'} in Relevant Files` : ''}</div>
+        <div className="text-xs text-gray-400 mt-1">{share ? <>On {BOARD_LABEL[cb]} · requested by <b className="text-gray-600">{created.requester || share.requester?.name}</b>{created.tagged ? ' (tagged on Monday)' : ''}{created.as_user ? ' · sent from your own Monday' : ''}</> : 'In “Form Requests” · the brief is posted as an update'}{created.attached ? ` · ${created.attached} file${created.attached === 1 ? '' : 's'} in Relevant Files` : ''}</div>
         {created.failed?.length > 0 && <div className="text-xs text-amber-700 mt-2">Couldn’t attach: {created.failed.join(', ')}</div>}
         {!share && created.dropbox?.url && (
           <div className="text-xs text-gray-500 mt-2">📁 <a href={created.dropbox.url} target="_blank" rel="noopener noreferrer" className="text-[#0808f8] hover:underline">{String(created.dropbox.path || 'Dropbox folder').split('/').filter(Boolean).slice(1).join(' › ')}</a>{created.dropbox.in_column ? ' · in the Dropbox column' : ''}</div>

@@ -2,7 +2,9 @@
  * /api/ticket-share/:token — the ticket creator behind a public request link (no CP login).
  * The person says who they are first; that person is the ticket's "Requested by" (never the CP account owner), and
  * the brief ends with their name. Assigning an editor / designer stays with the studio. Writing a draft uses Claude,
- * so drafts, uploads and tickets are capped per link + visitor.
+ * so drafts, uploads and tickets are capped — per PERSON on the link (the whole office shares one internet address,
+ * and until 28 Dec 2026 every visitor even reached the api as the same proxy address, so "20 a day per visitor" was
+ * really 20 a day for the whole team), with a link-wide ceiling on top. Only tickets that were really made count.
  */
 const router = require('express').Router();
 const multer = require('multer');
@@ -21,16 +23,32 @@ function errorJson(res, err) {
 }
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
-// per link + visitor caps (in memory; reset on restart)
+// caps (in memory; reset on restart)
+const HOUR = 3600000; const DAY = 24 * HOUR;
+const CAPS = {
+  draft: { person: 60, link: 600, window: HOUR },
+  plan: { person: 40, link: 400, window: HOUR },
+  files: { visitor: 100, link: 600, window: HOUR },
+  ticket: { person: 60, link: 300, window: DAY },
+};
 const buckets = new Map();
-function limit(key, max, windowMs) {
+function recent(key, windowMs) {
   const now = Date.now();
   const b = (buckets.get(key) || []).filter(t => now - t < windowMs);
-  if (b.length >= max) return false;
-  b.push(now); buckets.set(key, b);
-  if (buckets.size > 5000) for (const [k, v] of buckets) if (!v.some(t => now - t < 86400000)) buckets.delete(k);
+  buckets.set(key, b);
+  if (buckets.size > 5000) for (const [k, v] of buckets) if (!v.some(t => now - t < DAY)) buckets.delete(k);
+  return b;
+}
+const atCap = (key, max, windowMs) => recent(key, windowMs).length >= max;
+const record = (...keys) => { const now = Date.now(); keys.forEach(k => recent(k, DAY).push(now)); };
+/** Room for one more under every key? Then it's counted (drafts, plans, uploads — the call itself is the cost). */
+function take(pairs, windowMs) {
+  if (pairs.some(([k, max]) => atCap(k, max, windowMs))) return false;
+  record(...pairs.map(([k]) => k));
   return true;
 }
+const personKey = (req, r) => `${req.params.token}:${r.id ? `m${r.id}` : (r.email || r.name.toLowerCase())}`;
+const linkKey = (req) => req.params.token;
 const visitor = (req) => `${req.params.token}:${req.ip}`;
 
 /** Everyone on the studio's Monday account (people, not guests) — the requester is picked from these. Cached 6 h. */
@@ -81,6 +99,21 @@ async function requesterOnMonday(requester, pool) {
   return starts.length === 1 ? starts[0] : null;
 }
 
+/**
+ * The CP person signed in in this browser — the request page sends CP's sign-in along when there is one. Only then may
+ * the ticket go to Monday from that person's own account, and only when they are who it's from: anyone with the link can
+ * pick any name, so a picked name alone never writes as that person. → { id } (their CP user) or null.
+ */
+async function signedInAs(req, match) {
+  const header = String(req.headers.authorization || '');
+  if (!match?.id || !header.startsWith('Bearer ') || !process.env.JWT_SECRET) return null;
+  let who;
+  try { who = require('jsonwebtoken').verify(header.slice(7), process.env.JWT_SECRET); } catch { return null; }
+  if (!who?.id) return null;
+  const mine = await require('../lib/mondayUser').tokenFor(who.id).catch(() => null);
+  return mine?.token && String(mine.monday_user_id) === String(match.id) ? { id: String(who.id) } : null;
+}
+
 router.use('/:token', async (req, res, next) => {
   try {
     const link = await links.resolve(req.params.token);
@@ -107,8 +140,9 @@ router.get('/:token', async (req, res) => {
 
 router.post('/:token/draft', async (req, res) => {
   try {
-    if (!limit(`d:${visitor(req)}`, 60, 3600000)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     const requester = await requesterOf(req.body);
+    const c = CAPS.draft;
+    if (!take([[`d:${personKey(req, requester)}`, c.person], [`d:${linkKey(req)}`, c.link]], c.window)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     const { form, config } = await shareForm(req, requester);
     const files = (req.body?.files || []).map(f => links.readFile(f, req.params.token)).filter(Boolean);
     const out = await tickets.draftTicket({ form, config, messages: req.body?.messages, draft: req.body?.draft, board: req.body?.board, userName: requester.name, files, batch: req.body?.batch || null });
@@ -119,8 +153,9 @@ router.post('/:token/draft', async (req, res) => {
 // Several tickets from one request (30 Nov 2026) — the plan only; each ticket is then drafted on its own
 router.post('/:token/plan', async (req, res) => {
   try {
-    if (!limit(`p:${visitor(req)}`, 40, 3600000)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     const requester = await requesterOf(req.body);
+    const c = CAPS.plan;
+    if (!take([[`p:${personKey(req, requester)}`, c.person], [`p:${linkKey(req)}`, c.link]], c.window)) throw bad('That’s a lot of drafts in an hour — take a breather and try again soon', 429);
     await shareForm(req, requester);   // the link is live
     const files = (req.body?.files || []).map(f => links.readFile(f, req.params.token)).filter(Boolean);
     res.json(await tickets.planTickets({ messages: req.body?.messages, batch: req.body?.batch, userName: requester.name, files, fileNames: (req.body?.file_names || []).map(String).slice(0, 30) }));
@@ -128,7 +163,8 @@ router.post('/:token/plan', async (req, res) => {
 });
 
 router.post('/:token/files', (req, res) => {
-  if (!limit(`f:${visitor(req)}`, 30, 3600000)) return res.status(429).json({ error: 'Too many files for now — try again in a while' });
+  const c = CAPS.files;   // the upload comes before the form, so this one is per visitor (address), not per person
+  if (!take([[`f:${visitor(req)}`, c.visitor], [`f:${linkKey(req)}`, c.link]], c.window)) return res.status(429).json({ error: 'Too many files for now — try again in a while' });
   upload.single('file')(req, res, async (err) => {
     try {
       if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Files can be up to 25 MB here' : err.message });
@@ -143,8 +179,10 @@ router.post('/:token/files', (req, res) => {
 router.post('/:token/submit', async (req, res) => {
   try {
     if (req.body?.confirm !== true) throw bad('Confirm the ticket first');
-    if (!limit(`s:${visitor(req)}`, 20, 86400000)) throw bad('That’s the limit of tickets from here today — contact the studio directly', 429);
     const requester = await requesterOf(req.body);
+    const c = CAPS.ticket; const mine = `s:${personKey(req, requester)}`; const all = `s:${linkKey(req)}`;
+    if (atCap(mine, c.person, c.window)) throw bad(`You’ve sent ${c.person} tickets through this link today — that’s the daily limit. Ask the studio to add the rest`, 429);
+    if (atCap(all, c.link, c.window)) throw bad('This link has made a lot of tickets today — ask the studio to add the rest', 429);
     const { config, people, full } = await shareForm(req, requester);
     // "Requested by" = the person who filled it in (matched to their Monday account by email, or by name)
     const match = await requesterOnMonday(requester, people.requesters || []);
@@ -152,7 +190,11 @@ router.post('/:token/submit', async (req, res) => {
     const fields = { ...(req.body?.fields || {}), requested_by: match ? [match.name] : [], assignee: [] };
     const files = (req.body?.files || []).map(f => links.readFile(f, req.params.token)).filter(Boolean);
     const signature = `${requester.name}${requester.email ? ` (${requester.email})` : ''} — via the request link`;
-    const out = await tickets.submitTicket({ config, form: full, board: req.body.board, fields, people, user: { name: signature }, conversation: req.body?.conversation, files });
+    // From their own Monday when it's really them: signed in to CP in this browser, as the person they picked, with their
+    // Monday connected (Tomer, 28 Dec 2026: "the update is still written by my user" — Anton's and Maria's tickets)
+    const me = await signedInAs(req, match);
+    const out = await tickets.submitTicket({ config, form: full, board: req.body.board, fields, people, user: { id: me?.id, name: signature }, conversation: req.body?.conversation, files });
+    record(mine, all);   // only a ticket that was really made counts towards the limit
     await links.used(req.params.token);
     const { dropbox, ...shown } = out;   // the studio's Dropbox folder stays inside the studio (it's on the Monday ticket)
     res.json({ ok: true, ...shown, requester: requester.name, tagged: !!match });

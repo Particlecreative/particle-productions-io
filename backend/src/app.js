@@ -5,8 +5,11 @@ const rateLimit  = require('express-rate-limit');
 
 const app = express();
 
-// Trust nginx reverse proxy (required for rate-limit + X-Forwarded-For)
-app.set('trust proxy', 1);
+// Trust the reverse proxies in front (required for rate-limit + X-Forwarded-For). In production a request passes TWO:
+// the host's nginx, then the app container's nginx — with 1, every visitor looked like the host's docker address
+// (172.18.0.1), so every per-visitor limit was one shared limit for everyone (found 28 Dec 2026: the request link's
+// "20 tickets a day per visitor" was 20 a day for the whole team). TRUST_PROXY_HOPS overrides it for other setups.
+app.set('trust proxy', Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS || '2', 10) || 0));
 
 // ── Security & parsing ──────────────────────────────
 app.use(helmet({
