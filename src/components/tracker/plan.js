@@ -110,7 +110,9 @@ export function reconcile(productions, drafts) {
 
 // ── Clashes ──
 // Picture people only, whole words ("AI Credits" must not read as "edit"); sound mixers book short sessions, so they don't count
+// — nor does "Sound Design" (the 2027 AI budget line), though it says "design"
 const POST_ROLE = /\b(edit|offline|online|colou?r|grad|vfx|motion|anim|design|studio)/i;
+const SOUND_ROLE = /\b(sound|audio|mix|soundmix|vo\b|voice)/i;
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const weekOf = (d) => addDays(d, -new Date(utc(d)).getUTCDay());   // Sunday — the Israeli work week
 
@@ -118,7 +120,7 @@ const weekOf = (d) => addDays(d, -new Date(utc(d)).getUTCDay());   // Sunday —
 export function postPeople(p) {
   const out = new Map();
   for (const m of [...(p.team?.internal || []), ...(p.team?.external || [])]) {
-    if (!m?.name || /producer/i.test(m.role || '') || !POST_ROLE.test(m.role || '')) continue;
+    if (!m?.name || /producer/i.test(m.role || '') || !POST_ROLE.test(m.role || '') || SOUND_ROLE.test(m.role || '')) continue;
     out.set(norm(m.name), m.name);
   }
   return out;

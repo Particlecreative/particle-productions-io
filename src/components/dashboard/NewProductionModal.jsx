@@ -3,7 +3,7 @@ import { X, LayoutTemplate } from 'lucide-react';
 import { useLists } from '../../context/ListsContext';
 import { useAuth } from '../../context/AuthContext';
 import { generateId, bulkCreateLineItems, getAllLineItems, createLineItem } from '../../lib/dataService';
-import { TEMPLATES } from '../../lib/productionTemplates';
+import { templateFor } from '../../lib/productionTemplates';
 import clsx from 'clsx';
 
 const PROD_TYPES = ['Shoot', 'Remote Shoot', 'AI', 'Cuts / Iterations'];
@@ -131,7 +131,7 @@ export default function NewProductionModal({ brandId, onClose, onCreate, existin
 
     // Bulk-create template line items if toggled and we have a production back
     if (useTemplate && form.production_type && prod?.id) {
-      const tplItems = TEMPLATES[form.production_type] || [];
+      const tplItems = templateFor(form.production_type, form.production_year);
       if (tplItems.length > 0) {
         bulkCreateLineItems(tplItems.map(t => ({
           id: generateId('li'),
@@ -175,7 +175,8 @@ export default function NewProductionModal({ brandId, onClose, onCreate, existin
     }
   }
 
-  const templateCount = form.production_type ? (TEMPLATES[form.production_type]?.length || 0) : 0;
+  const templateLines = form.production_type ? templateFor(form.production_type, form.production_year) : [];
+  const templateCount = templateLines.length;
   const typeIcon = { 'AI': '🤖', 'Shoot': '🎬', 'Remote Shoot': '📡', 'Cuts / Iterations': '✂️' };
 
   return (
@@ -274,6 +275,9 @@ export default function NewProductionModal({ brandId, onClose, onCreate, existin
                   <div className="text-xs font-semibold text-blue-700">Use template</div>
                   <div className="text-[10px] text-blue-500 leading-tight">
                     Auto-fill {templateCount} line items for {form.production_type}
+                    {templateLines.length > 0 && templateLines.length <= 5 && (
+                      <>: {templateLines.map(l => l.planned_budget ? `${l.item} ${l.currency_code === 'USD' ? '$' : '₪'}${Number(l.planned_budget).toLocaleString()}` : l.item).join(' · ')}</>
+                    )}
                   </div>
                 </div>
                 <button

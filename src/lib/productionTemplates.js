@@ -61,6 +61,14 @@ export const AI_TEMPLATE = [
   { item: 'Scriptwriting', type: 'Crew',   planned_budget: 500,  currency_code: 'USD' },
 ];
 
+// The 2027 AI budget (Tomer, 29 Dec 2026: "AI credits: $3,000 · Sound design: ₪1,500 · Online Editor: ₪2,200").
+// Lines are added in this order. "AI Credits" keeps its name so Finance's auto rule (Paid, no invoice) still knows it.
+export const AI_TEMPLATE_2027 = [
+  { item: 'AI Credits',    type: 'Office', planned_budget: 3000, currency_code: 'USD' },
+  { item: 'Sound Design',  type: 'Post',   planned_budget: 1500, currency_code: 'ILS' },
+  { item: 'Online Editor', type: 'Post',   planned_budget: 2200, currency_code: 'ILS' },
+];
+
 // Cuts / Iterations — a new cut, length or version from footage we already have: post only
 export const CUTS_TEMPLATE = [
   { item: 'Offline Editor', type: 'Post' },
@@ -74,3 +82,16 @@ export const TEMPLATES = {
   'AI':           AI_TEMPLATE,
   'Cuts / Iterations': CUTS_TEMPLATE,
 };
+
+// A year's own template replaces the one above from that year on (a 2026 production keeps the 2026 lines)
+const BY_YEAR = {
+  2027: { 'AI': AI_TEMPLATE_2027 },
+};
+
+/** The line items a new production of this type and year opens with. (pure) */
+export function templateFor(type, year) {
+  const y = Number(year) || new Date().getFullYear();
+  const from = Object.keys(BY_YEAR).map(Number).filter(k => k <= y).sort((a, b) => b - a);
+  for (const k of from) if (BY_YEAR[k][type]) return BY_YEAR[k][type];
+  return TEMPLATES[type] || [];
+}

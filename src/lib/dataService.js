@@ -1225,7 +1225,11 @@ export function deleteCallSheet(id) {
 }
 
 // ========== BULK IMPORT HELPERS ==========
-export function bulkCreateLineItems(items) { items.forEach(createLineItem); }
+// One after another, so the lines keep the template's order (all at once, they landed shuffled — 29 Dec 2026).
+// A line that fails doesn't stop the rest.
+export async function bulkCreateLineItems(items) {
+  for (const it of items) { try { await createLineItem(it); } catch (e) { console.error('Line item not created', it.item, e); } }
+}
 export function bulkCreateCastMembers(members) { members.forEach(createCastMember); }
 
 // ========== PRODUCT DELIVERIES ==========
