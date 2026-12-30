@@ -4,6 +4,47 @@ const { verifyJWT, requireAdmin } = require('../middleware/auth');
 
 router.use(verifyJWT);
 
+// Monday board settings. Before /:brand_id on purpose: it used to come after, so "monday-config" was read as a brand and the
+// saved boards never loaded (fixed 30 Dec 2026). Only these four fields are kept — older saves carried a brand row's fields too.
+const MONDAY_FIELDS = ['video_board_id', 'design_board_id', 'video_dept_col', 'design_dept_col'];
+const mondayFields = (o) => (o && typeof o === 'object' ? Object.fromEntries(MONDAY_FIELDS.filter(k => typeof o[k] === 'string' && o[k].trim()).map(k => [k, o[k].trim()])) : null);
+// GET /api/settings/monday-config  (Admin only)
+router.get('/monday-config', requireAdmin, async (req, res) => {
+  const brand_id = req.user.brand_id || 'particle';
+  try {
+    const { rows } = await db.query(
+      'SELECT monday_config FROM settings WHERE brand_id = $1',
+      [brand_id]
+    );
+    res.json(mondayFields(rows[0]?.monday_config));
+  } catch (err) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// POST /api/settings/monday-config  (Admin)
+// Migration note: requires `monday_config JSONB` column on settings table:
+//   ALTER TABLE settings ADD COLUMN IF NOT EXISTS monday_config JSONB;
+router.post('/monday-config', requireAdmin, async (req, res) => {
+  const brand_id = req.user.brand_id || 'particle';
+  const monday_config = mondayFields(req.body);
+  if (!monday_config || !Object.keys(monday_config).length) return res.status(400).json({ error: 'Nothing to save' });
+  try {
+    const { rows } = await db.query(
+      `INSERT INTO settings (brand_id, monday_config)
+       VALUES ($1, $2)
+       ON CONFLICT (brand_id) DO UPDATE SET
+         monday_config = EXCLUDED.monday_config,
+         updated_at    = NOW()
+       RETURNING monday_config`,
+      [brand_id, JSON.stringify(monday_config)]
+    );
+    res.json(rows[0].monday_config);
+  } catch (err) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // GET /api/settings/:brand_id
 // Non-admins get the brand look only — the row also holds Google / Dropbox / Frame.io / Higgsfield tokens and the
 // integration configs, which used to go to any signed-in user (fixed 17 Nov 2026, before the Growth team joined)
@@ -34,42 +75,6 @@ router.patch('/:brand_id', requireAdmin, async (req, res) => {
       [req.params.brand_id, logo_url ?? null, JSON.stringify(colors ?? {}), JSON.stringify(fonts ?? {})]
     );
     res.json(rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-// GET /api/settings/monday-config  (Admin only)
-router.get('/monday-config', requireAdmin, async (req, res) => {
-  const brand_id = req.user.brand_id || 'particle';
-  try {
-    const { rows } = await db.query(
-      'SELECT monday_config FROM settings WHERE brand_id = $1',
-      [brand_id]
-    );
-    res.json(rows[0]?.monday_config ?? null);
-  } catch (err) {
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-// POST /api/settings/monday-config  (Admin)
-// Migration note: requires `monday_config JSONB` column on settings table:
-//   ALTER TABLE settings ADD COLUMN IF NOT EXISTS monday_config JSONB;
-router.post('/monday-config', requireAdmin, async (req, res) => {
-  const brand_id = req.user.brand_id || 'particle';
-  const monday_config = req.body;
-  try {
-    const { rows } = await db.query(
-      `INSERT INTO settings (brand_id, monday_config)
-       VALUES ($1, $2)
-       ON CONFLICT (brand_id) DO UPDATE SET
-         monday_config = EXCLUDED.monday_config,
-         updated_at    = NOW()
-       RETURNING monday_config`,
-      [brand_id, JSON.stringify(monday_config)]
-    );
-    res.json(rows[0].monday_config);
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }

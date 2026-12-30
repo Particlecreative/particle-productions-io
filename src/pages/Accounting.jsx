@@ -7,7 +7,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import { toast } from '../lib/toast';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
-import { getProductions, getAllLineItems, updateLineItem, createReceipt, updateReceipt, getReceipts, generateId } from '../lib/dataService';
+import { getProductions, getAllLineItems, updateLineItem, createReceipt, updateReceipt, getReceipts, generateId, deleteLineItem } from '../lib/dataService';
 import { getDownloadUrl } from '../lib/invoiceUtils';
 import { formatDateIST } from '../lib/timezone';
 import { useLists } from '../context/ListsContext';
@@ -1077,14 +1077,14 @@ function AccountingRow({ item, fmt, isEditor, showProduction, productionName, on
       {isEditor && (
         <td className="text-center">
           <button
-            onClick={() => {
-              if (confirm(`Delete "${item.full_name || item.item}"? This will remove this line item.`)) {
-                const token = localStorage.getItem('cp_token');
-                fetch(`/api/line-items/${item.id}?deleteContract=true&deleteCast=true`, {
-                  method: 'DELETE',
-                  headers: { Authorization: `Bearer ${token}` },
-                }).then(() => refresh()).catch(() => {});
-              }
+            onClick={async () => {
+              if (!confirm(`Delete "${item.full_name || item.item}" from the budget? Their contract and casting stay.`)) return;
+              try {
+                // only the line: a contract or a cast member is deleted from the production's Budget Table, which asks about each
+                const r = await Promise.resolve(deleteLineItem(item.id, { deleteContract: 'false', deleteCast: 'false' }));
+                if (r?.cancelled) return;
+                refresh();
+              } catch (e) { toast.error(e.message || 'Couldn’t delete this line'); }
             }}
             className="p-1 rounded hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors"
             title="Delete line"

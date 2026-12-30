@@ -17,6 +17,7 @@
  * Everything is written to Monday as the panel and logged with Undo (Workload → Auto-plan). Off / On in the Workload.
  */
 const db = require('../../db');
+const { nextSeen } = require('../seenEvents');
 const monday = require('../monday');
 const W = require('../creative/week');
 const { getCreativeConfig } = require('../creative/config');
@@ -161,10 +162,8 @@ async function watch(brandId = 'particle') {
     const seen = new Set(rows[0]?.seen || []);
     const { events } = await monday.activityLogs(b.board_id, { fromIso: new Date(since).toISOString(), columnIds: [b.columns.status], limit: 200, maxPages: 3 });
     let last = rows[0] ? Number(rows[0].last_ms) : since, queued = 0;
-    const keep = [];
     for (const e of events) {
       last = Math.max(last, e.at_ms || 0);
-      if ((e.at_ms || 0) > now - 30 * 60 * 1000) keep.push(e.id);
       if (seen.has(e.id)) continue;
       const to = statusText(e.value), from = statusText(e.prev);
       if (!inList(b.statuses.in_progress, to)) continue;
@@ -174,7 +173,7 @@ async function watch(brandId = 'particle') {
     }
     await db.query(`INSERT INTO studio_autoplan_cursor (board_id, last_ms, seen) VALUES ($1, $2, $3)
       ON CONFLICT (board_id) DO UPDATE SET last_ms = GREATEST(studio_autoplan_cursor.last_ms, EXCLUDED.last_ms), seen = EXCLUDED.seen, updated_at = NOW()`,
-      [b.board_id, last || now, JSON.stringify([...new Set([...keep, ...[...seen].slice(-300)])].slice(-500))]);
+      [b.board_id, last || now, JSON.stringify(nextSeen(events, seen))]);
     out[bk] = queued;
   }
   return out;

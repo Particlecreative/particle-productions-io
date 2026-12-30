@@ -678,12 +678,13 @@ function MondayConfigSection() {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [loaded, setLoaded] = useState(false);   // no saving before the saved values arrived — it would replace them with the defaults
 
   useEffect(() => {
     fetch('/api/settings/monday-config', { headers: { Authorization: `Bearer ${localStorage.getItem('cp_auth_token')}` } })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setConfig({ ...DEFAULT_MONDAY_CONFIG, ...d }); })
-      .catch(() => {});
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(d => { if (d) setConfig({ ...DEFAULT_MONDAY_CONFIG, ...d }); setLoaded(true); })
+      .catch(() => setError('Couldn’t load the saved boards. Refresh the page before changing anything.'));
   }, []);
 
   async function save() {
@@ -701,8 +702,9 @@ function MondayConfigSection() {
     finally { setSaving(false); }
   }
 
-  const Field = ({ label, field, placeholder, hint }) => (
-    <div>
+  // a function, not a component: as a component it was rebuilt on every key press and the cursor jumped out
+  const field = ({ label, field, placeholder, hint }) => (
+    <div key={field}>
       <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</label>
       {hint && <p className="text-xs text-gray-400 mb-1">{hint}</p>}
       <input
@@ -724,17 +726,15 @@ function MondayConfigSection() {
         <p className="text-xs text-gray-500">Configure which Monday.com boards and columns power the Studio page. Find Board IDs in Monday.com board URL. Column IDs via the API or board Settings → Columns.</p>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Video Board ID" field="video_board_id" placeholder="5433027071" />
-          <Field label="Design Board ID" field="design_board_id" placeholder="8036329818" />
-          <Field label="Video Dept Column ID" field="video_dept_col" placeholder="label"
-            hint="Column that holds 'TV' value on Video board" />
-          <Field label="Design Dept Column ID" field="design_dept_col" placeholder="status_1__1"
-            hint="Column that holds 'TV' value on Design board" />
+          {field({ label: 'Video Board ID', field: 'video_board_id', placeholder: '5433027071' })}
+          {field({ label: 'Design Board ID', field: 'design_board_id', placeholder: '8036329818' })}
+          {field({ label: 'Video Dept Column ID', field: 'video_dept_col', placeholder: 'label', hint: "Column that holds 'TV' value on Video board" })}
+          {field({ label: 'Design Dept Column ID', field: 'design_dept_col', placeholder: 'status_1__1', hint: "Column that holds 'TV' value on Design board" })}
         </div>
 
         {error && <p className="text-xs text-red-500">{error}</p>}
 
-        <button onClick={save} disabled={saving}
+        <button onClick={save} disabled={saving || !loaded}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold text-white disabled:opacity-50"
           style={{ background: 'var(--brand-primary)' }}>
           {saved ? <><Check size={13} /> Saved</> : <><Save size={13} /> {saving ? 'Saving…' : 'Save Config'}</>}

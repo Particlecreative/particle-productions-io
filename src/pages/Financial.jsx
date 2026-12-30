@@ -21,6 +21,7 @@ import clsx from 'clsx';
 const BudgetDashboard = lazy(() => import('../components/budget/BudgetDashboard'));
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
+const THIS_YEAR = Math.min(Math.max(new Date().getFullYear(), YEARS[0]), YEARS[YEARS.length - 1]);   // it was 2026 for everyone, all year
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const IL_VAT = 0.18; // Israeli VAT rate (18% as of Jan 2025)
 
@@ -313,12 +314,12 @@ export default function Financial() {
   const { isEditor } = useAuth();
 
   const [tab, setTab] = useState('overview');
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [selectedYear, setSelectedYear] = useState(THIS_YEAR);
   const [productions, setProductions] = useState([]);
   const [lineItems, setLineItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [yearlyBudget, setYearlyBudget] = useState(() =>
-    Number(localStorage.getItem(`cp_yearly_budget_${brandId}_${2026}`)) || 600_000
+    Number(localStorage.getItem(`cp_yearly_budget_${brandId}_${THIS_YEAR}`)) || 600_000
   );
   const [pendingBudget, setPendingBudget] = useState(null);
 
@@ -336,7 +337,12 @@ export default function Financial() {
   const [stageFilter, setStageFilter] = useState('');
 
   // Currency helpers
-  const { getAmt, getPlanned, toDisplay } = useMemo(() => makeHelpers(currency, rate), [currency, rate]);
+  // Everything on this page is added up in dollars and turned into ₪ once, by fmt. (Until 30 Dec 2026 both did it, so Cash
+  // Flow, Productions, Categories and the PDF showed ₪ totals about 3.7 times too high.)
+  const { getAmt, getPlanned } = useMemo(() => makeHelpers('USD', rate), [rate]);
+  // the navy overview prints its numbers as they are, so it gets them in the chosen currency
+  const shown = useMemo(() => makeHelpers(currency, rate), [currency, rate]);
+  const fmtAxis = v => `${currency === 'ILS' ? '₪' : '$'}${((currency === 'ILS' ? v * (rate || 3.7) : v) / 1000).toFixed(0)}k`;
 
   useEffect(() => {
     async function load() {
@@ -421,7 +427,7 @@ export default function Financial() {
         cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
       }
       if (!months.length) return;
-      const { toDisplay } = makeHelpers(currency, rate);
+      const { toDisplay } = makeHelpers('USD', rate);
       const perMonth = toDisplay(budget / months.length, 'USD'); // planned_budget_2026 is USD
       months.forEach(m => { arr[m] += perMonth; });
     });
@@ -494,7 +500,7 @@ export default function Financial() {
 
   // ── By-month grouping for Productions tab ────────────────────────────────
   const monthGroups = useMemo(() => {
-    const { toDisplay } = makeHelpers(currency, rate);
+    const { toDisplay } = makeHelpers('USD', rate);
     return MONTH_NAMES.map((monthName, mi) => {
       const firstDay = new Date(selectedYear, mi, 1);
       const lastDay  = new Date(selectedYear, mi + 1, 0);
@@ -555,7 +561,6 @@ export default function Financial() {
     try {
       const brandMap = { particle: { name: 'Particle', accent: '#0808f8', primary: '#030b2e' }, biomella: { name: 'Biomella', accent: '#C41E1E', primary: '#8B1515' }, blurr: { name: 'Blurr', accent: '#F86EE6', primary: '#B842A9' } };
       const brand = brandMap[brandId] || brandMap.particle;
-      const sym = currency === 'ILS' ? '₪' : '$';
 
       await exportBrandedReport({
         title: `Budget Overview — ${selectedYear}`,
@@ -582,10 +587,10 @@ export default function Financial() {
             ],
             rows: monthlyChartData.map(r => ({
               month: r.month,
-              timelinePlanned: r.timelinePlanned > 0 ? `${sym}${r.timelinePlanned.toLocaleString()}` : '—',
-              paid: r.paid > 0 ? `${sym}${r.paid.toLocaleString()}` : '—',
-              committed: r.committed > 0 ? `${sym}${r.committed.toLocaleString()}` : '—',
-              total: (r.paid + r.committed) > 0 ? `${sym}${(r.paid + r.committed).toLocaleString()}` : '—',
+              timelinePlanned: r.timelinePlanned > 0 ? fmt(r.timelinePlanned) : '—',
+              paid: r.paid > 0 ? fmt(r.paid) : '—',
+              committed: r.committed > 0 ? fmt(r.committed) : '—',
+              total: (r.paid + r.committed) > 0 ? fmt(r.paid + r.committed) : '—',
             })),
           },
           {
@@ -604,10 +609,10 @@ export default function Financial() {
               id: r.id,
               project_name: r.project_name,
               stage: r.stage || '—',
-              _planned: r._planned > 0 ? `${sym}${Math.round(r._planned).toLocaleString()}` : '—',
-              _paid: r._paid > 0 ? `${sym}${Math.round(r._paid).toLocaleString()}` : '—',
-              _committed: r._committed > 0 ? `${sym}${Math.round(r._committed).toLocaleString()}` : '—',
-              _variance: `${r._variance >= 0 ? '+' : ''}${sym}${Math.round(r._variance).toLocaleString()}`,
+              _planned: r._planned > 0 ? fmt(r._planned) : '—',
+              _paid: r._paid > 0 ? fmt(r._paid) : '—',
+              _committed: r._committed > 0 ? fmt(r._committed) : '—',
+              _variance: `${r._variance >= 0 ? '+' : ''}${fmt(r._variance)}`,
               _overdue: r._overdue > 0 ? `${r._overdue} overdue` : '—',
             })),
           },
@@ -621,9 +626,9 @@ export default function Financial() {
             ],
             rows: categoryData.map(c => ({
               name: c.name,
-              planned: c.planned > 0 ? `${sym}${Math.round(c.planned).toLocaleString()}` : '—',
-              paid: c.paid > 0 ? `${sym}${Math.round(c.paid).toLocaleString()}` : '—',
-              committed: c.committed > 0 ? `${sym}${Math.round(c.committed).toLocaleString()}` : '—',
+              planned: c.planned > 0 ? fmt(c.planned) : '—',
+              paid: c.paid > 0 ? fmt(c.paid) : '—',
+              committed: c.committed > 0 ? fmt(c.committed) : '—',
             })),
           },
         ],
@@ -725,9 +730,9 @@ export default function Financial() {
       {tab === 'overview' && (
         <Suspense fallback={<div className="brand-card"><div className="skeleton h-96 w-full rounded" /></div>}>
           <BudgetDashboard
-            productions={productions} lineItems={lineItems} getAmt={getAmt} getPlanned={getPlanned} toDisplay={toDisplay}
-            currency={currency} year={selectedYear} budget={yearlyBudget} isEditor={isEditor} brandName={brand?.name || brandId}
-            onEditBudget={(n) => setPendingBudget({ newVal: n })} onDrill={setDrillDown} onDetails={() => setTab('cashflow')}
+            productions={productions} lineItems={lineItems} getAmt={shown.getAmt} getPlanned={shown.getPlanned} toDisplay={shown.toDisplay}
+            currency={currency} year={selectedYear} budget={shown.toDisplay(yearlyBudget, 'USD')} isEditor={isEditor} brandName={brand?.name || brandId}
+            onEditBudget={(n) => setPendingBudget({ newVal: currency === 'ILS' ? Math.round(n / (rate || 3.7)) : n })} onDrill={setDrillDown} onDetails={() => setTab('cashflow')}
             overdueCount={overdueItems.length}
           />
         </Suspense>
@@ -808,7 +813,7 @@ export default function Financial() {
                 onClick={d => { if (d?.activePayload) { const mi = d.activePayload[0]?.payload?.monthIndex; if (mi != null) setDrillDown({ type: 'month', monthIndex: mi }); } }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                <YAxis tickFormatter={v => `${currency === 'ILS' ? '₪' : '$'}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} width={48} />
+                <YAxis tickFormatter={fmtAxis} tick={{ fontSize: 11 }} width={48} />
                 <Tooltip content={<MonthTooltip fmt={fmt} />} />
                 <Legend />
                 <Bar dataKey="paid" name="Paid" fill="var(--brand-accent, #6366f1)" radius={[3,3,0,0]} stackId="a" cursor="pointer" />
@@ -1068,7 +1073,7 @@ export default function Financial() {
                     onClick={d => { if (d?.activePayload) { const cat = d.activePayload[0]?.payload?.name; if (cat) setDrillDown({ type: 'category', cat }); } }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-35} textAnchor="end" height={55} />
-                    <YAxis tickFormatter={v => `${currency === 'ILS' ? '₪' : '$'}${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 11 }} width={48} />
+                    <YAxis tickFormatter={fmtAxis} tick={{ fontSize: 11 }} width={48} />
                     <Tooltip content={<MonthTooltip fmt={fmt} />} />
                     <Legend />
                     <Bar dataKey="planned" name="Planned" fill="#e0e7ff" radius={[3,3,0,0]} cursor="pointer" />

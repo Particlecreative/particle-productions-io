@@ -43,6 +43,7 @@ const FIELD_LABELS = {
 };
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
+const THIS_YEAR = Math.min(Math.max(new Date().getFullYear(), YEARS[0]), YEARS[YEARS.length - 1]);
 
 function serializeVal(v) {
   return Array.isArray(v) ? JSON.stringify(v) : String(v ?? '');
@@ -76,7 +77,7 @@ export default function Dashboard() {
   const { lists } = useLists();
   const navigate = useNavigate();
 
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [selectedYear, setSelectedYear] = useState(THIS_YEAR);
   const [showImportModal, setShowImportModal] = useState(false);
   const [pastProdDialog, setPastProdDialog] = useState(null); // production to show past-dialog for
 

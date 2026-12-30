@@ -22,6 +22,7 @@
  * Off / Test (only the listed test tickets) / Live — HQ → Settings → Autopilot.
  */
 const db = require('../../db');
+const { nextSeen } = require('../seenEvents');
 const mondayApi = require('../monday');
 const { getConfig, BOARDS, disciplineOfBoard, DEFAULTS: CONFIG_DEFAULTS } = require('./config');
 const { enqueue } = require('./queue');
@@ -113,10 +114,8 @@ async function watch() {
     const seen = new Set(rows[0]?.seen || []);
     const { events } = await mondayApi.activityLogs(b.board_id, { fromIso: new Date(since).toISOString(), columnIds: [b.columns.status], limit: 200, maxPages: 3 });
     let queued = 0, last = rows[0] ? Number(rows[0].last_ms) : since;
-    const keep = [];
     for (const e of events) {
       last = Math.max(last, e.at_ms || 0);
-      if ((e.at_ms || 0) > now - 30 * 60 * 1000) keep.push(e.id);
       if (seen.has(e.id)) continue;
       const to = statusText(e.value);
       if (!to || !inList(watched, to)) continue;
@@ -128,7 +127,7 @@ async function watch() {
     }
     await db.query(`INSERT INTO captain_autopilot_cursor (board_id, last_ms, seen) VALUES ($1, $2, $3)
       ON CONFLICT (board_id) DO UPDATE SET last_ms = GREATEST(captain_autopilot_cursor.last_ms, EXCLUDED.last_ms), seen = EXCLUDED.seen, updated_at = NOW()`,
-      [b.board_id, last || now, JSON.stringify([...new Set([...keep, ...[...seen].slice(-300)])].slice(-500))]);
+      [b.board_id, last || now, JSON.stringify(nextSeen(events, seen))]);
     out[discipline] = queued;
   }
   return out;
