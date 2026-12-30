@@ -17,6 +17,8 @@ import { GateScreen, ApprovalBar, DecisionModal, SuggestModal, StatusPill } from
 import { shareFetch, saveShareKey, unlockShare, logOpen, sendDecision, sendSuggestion, visitId } from '../components/scripts/share/shareApi';
 import { printScriptPack } from '../components/scripts/share/printPack';
 import { withShotFrames } from '../lib/boardFrames';
+import { useScriptSaver } from '../lib/scriptSaver';
+import SaveProblem from '../components/scripts/SaveProblem';
 import { fmtDate, roleMeta } from '../components/scripts/share/shareMeta';
 
 // Sanitize and render rich text (muted spans, bold, italic, colors)
@@ -107,8 +109,6 @@ export default function ScriptSharePage() {
   const [view, setView] = useState('table');
   const [presentMode, setPresentMode] = useState(false);
   const [presentIndex, setPresentIndex] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [playingSceneId, setPlayingSceneId] = useState(null);
   const [downloadingVO, setDownloadingVO] = useState(false);
   const [lightbox, setLightbox] = useState(null);     // { items, index } — scene frames or shot frames
@@ -121,7 +121,6 @@ export default function ScriptSharePage() {
   const [toast, setToast] = useState(null);
   const fullVORef = useRef(null);
   const audioRef = useRef(null);
-  const saveTimer = useRef(null);
   const prevScenesRef = useRef(null);
   const printedRef = useRef(false);
 
@@ -168,6 +167,20 @@ export default function ScriptSharePage() {
   const flash = (msg) => { setToast(msg); setTimeout(() => setToast((t) => (t === msg ? null : t)), 3200); };
   const api = useCallback((path, opts) => shareFetch(token, path, opts), [token]);
 
+  // one save at a time, never over someone else's changes, and a failed save says so (30 Dec 2026)
+  const saver = useScriptSaver({
+    key: `share:${token}`, delay: 1200,
+    send: async (payload, meta) => {
+      const change_summary = prevScenesRef.current ? buildChangeSummary(prevScenesRef.current, payload.scenes) : 'Edit saved';
+      const res = await api(`/api/scripts/share/${token}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, ...meta, editor_name: commenterName.trim() || 'Anonymous', change_summary }),
+      });
+      if (res.ok) { prevScenesRef.current = [...payload.scenes]; if (canComment) loadComments().catch(() => {}); }
+      return res;
+    },
+  });
+
   const loadComments = useCallback(async () => {
     const res = await api(`/api/scripts/share/${token}/comments`);
     if (res.ok) setComments(await res.json());
@@ -189,6 +202,7 @@ export default function ScriptSharePage() {
       setGate(null);
       setScript(data);
       if (!quiet) {
+        saver.reset(data.scenes_rev);
         setScenes(Array.isArray(data.scenes) ? data.scenes : []);
         prevScenesRef.current = Array.isArray(data.scenes) ? [...data.scenes] : [];
         if (data.voice_settings) {
@@ -254,23 +268,8 @@ export default function ScriptSharePage() {
   // Auto-save for edit links
   const debounceSave = useCallback((updatedScenes) => {
     if (readOnly) return;
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      setSaving(true);
-      const changeSummary = prevScenesRef.current ? buildChangeSummary(prevScenesRef.current, updatedScenes) : 'Edit saved';
-      try {
-        await api(`/api/scripts/share/${token}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scenes: updatedScenes, editor_name: commenterName.trim() || 'Anonymous', change_summary: changeSummary }),
-        });
-        prevScenesRef.current = [...updatedScenes];
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
-        if (canComment) await loadComments();
-      } catch (e) { console.error(e); }
-      setSaving(false);
-    }, 1200);
-  }, [api, token, readOnly, commenterName, canComment, loadComments]);
+    saver.queue({ scenes: updatedScenes });
+  }, [readOnly, saver.queue]);
 
   function handleCellChange(sceneId, field, value) {
     if (readOnly) return;
@@ -295,7 +294,7 @@ export default function ScriptSharePage() {
     try {
       await api(`/api/scripts/share/${token}`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenes, voice_settings: { voice_id: vid, speed: spd, stability: stab } }),
+        body: JSON.stringify({ voice_settings: { voice_id: vid, speed: spd, stability: stab } }),
       });
     } catch (e) { console.error('Failed to save voice settings:', e); }
   }
@@ -661,7 +660,7 @@ export default function ScriptSharePage() {
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end [&_button]:whitespace-nowrap">
                 {!readOnly && (
                   <>
-                    <span className="min-w-[44px] text-xs text-gray-400">{saving ? 'Saving…' : saved ? '✓ Saved' : ''}</span>
+                    <span className="min-w-[44px] text-xs text-gray-400">{saver.status === 'saving' ? 'Saving…' : saver.problem ? <b className="text-red-600">Not saved</b> : saver.status === 'saved' && saver.savedAt ? '✓ Saved' : ''}</span>
                     <button onClick={() => { setShowVoicePicker(true); loadVoices(); }} title="Voice settings"
                       className="flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-2.5 py-2 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50">
                       <Volume2 size={13} /> {accountVoices.find(v => v.voice_id === voiceId)?.name || 'Voice'}
@@ -755,6 +754,7 @@ export default function ScriptSharePage() {
 
         {/* ── Content ── */}
         <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6">
+          <SaveProblem problem={saver.problem} versions={false} floating onRetry={saver.retry} onUseMine={saver.useMine} onOpenNewest={async () => { if (await saver.keepMine()) await load(); }} />
           <div className="scripts-no-print">
             <ApprovalBar status={script.status} approval={script.approval} version={script.version} canDecide={showDecide}
               onApprove={() => setDecision('approve')} onRequestChanges={() => setDecision('changes')} />

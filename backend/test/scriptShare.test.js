@@ -86,6 +86,16 @@ db.query = async (sql, p = []) => {
   return { rows: [], rowCount: 0 };
 };
 
+// saving locks the script's row first (lib/scriptSaves.js, 30 Dec 2026)
+db.connect = async () => ({
+  release() {},
+  query: async (sql, p = []) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return { rows: [] };
+    if (/^SELECT save_log FROM scripts WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: mem.scripts.filter(x => x.id === p[0]).map(x => ({ save_log: x.save_log })) };
+    return db.query(sql, p);
+  },
+});
+
 const sent = [];
 notifyStore.notify = async (args) => { sent.push(args); return args.userIds.length; };
 
@@ -353,5 +363,6 @@ test('HTTP: the original link still opens, edits and refuses a bad mode', async 
   assert.equal(page.body.shoot.shots.length, 1, 'the original link shows every view');
   const put = await call(`/scripts/share/${LEGACY_TOKEN}`, { method: 'PUT', body: { scenes: [{ id: 's1', what_we_see: 'Edited' }] } });
   assert.equal(put.status, 200);
+  assert.equal(put.body.scenes[0].what_we_see, 'Edited'); assert.ok(!('save_log' in put.body), 'who saved is not for link visitors');
   assert.equal((await call(`/scripts/${SCRIPT_ID}/share`, { method: 'POST', headers: auth, body: { share_mode: 'owner' } })).status, 400);
 });

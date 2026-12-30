@@ -244,7 +244,8 @@ function publicShoot(shoot) {
 
 /** The script row as a share viewer gets it: no other link's token, the effective role, the allowed views. */
 function publicScript(row, r) {
-  const out = { ...row };
+  const out = require('./scriptSaves').strip(row);
+  if (row.scenes_rev !== undefined) out.scenes_rev = row.scenes_rev;   // stripped already
   for (const k of ['share_token', 'share_expires_at', 'created_by', 'shoot', 'shoot_refs', 'drive_url', 'source_url']) delete out[k];
   out.share_mode = r.role;     // the role, under the old name the page used
   out.share = {

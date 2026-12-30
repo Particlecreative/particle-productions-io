@@ -97,6 +97,7 @@ const CREATIVE_WHATS_NEW = [
     '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',
     '💡 Briefs Creator: writing your own idea works again (it failed every time) — you get your idea in house style and Medium’s sharper version, side by side.',
     '🔑 If you were given a temporary password, choosing your own now works — it was refused before.',
+    '💾 Scripts: two people can’t write over each other any more. If someone changed the script after you opened it, CP tells you who and when, and you choose: open the newest, or use yours. Both texts are kept in Versions. If a save doesn’t go through, the page says “Not saved” and keeps trying.',
   ] },
   { date: '28 Dec 2026', items: [
     '🃏 Swipe photos in our own look — Particle Life: on Particle tickets, lifestyle photos (people at home, at the mirror, a couple) are now made in a Higgsfield style trained on 18 photos from our hand-made ads, with no product in them; the real bottle (our cut-out) stands beside the words instead, in every layout. Problem shots (the flaw itself) and product shots stay on the usual engine, and problem shots are told to show the flaw plainly. Each draft has a Particle Life switch to make its photo again with it or without it, and the Regenerate box has the same choice. Admins can turn it off for new drafts in Swipe → Backpanel → Pictures.',
@@ -846,6 +847,7 @@ const CATEGORIES = [
             'Tools → Check the script: spelling, brand names (Gravité, Clearstep…), risky claims and unclear direction, with one-click fixes.',
           ]},
           { type: 'guide', title: 'Status & Sharing', steps: [
+            'Saving is automatic. If someone else changed the script after you opened it, a red bar says who and when: “Open the newest” shows their text, “Use mine instead” saves yours. Both texts are kept in Versions. “Not saved” means the save didn’t go through. Keep the page open, CP keeps trying.',
             'Draft → Review → Approved → In production (Archived for old scripts). The Scripts home shows every script as a card with its status, first frame and progress; filter by status, product, production or owner.',
             'Approved scripts get Hand off: link the production, add the crew note and links, post to the Monday ticket (only when you click), download the frames — then In production. Results shows the linked Meta creatives’ and TV codes’ spend, ROAS and CPA.',
             'On set (Shoot Mode → On set, or /scripts/<id>/set): the shot list on a phone, ticks saved even with a bad signal.',

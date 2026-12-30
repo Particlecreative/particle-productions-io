@@ -97,7 +97,7 @@ const TABS = [
 export function CommentSidebar({
   isOpen, comments = [], scenes = [], pendingComment, commenterName,
   onSubmitComment, onResolve, onReply, onClose, onChangeName,
-  scriptId, shareToken, currentUser, people: peopleProp, onRefresh, onSuggestionApplied, canDecideSuggestions,
+  scriptId, shareToken, currentUser, people: peopleProp, onRefresh, onSuggestionApplied, beforeApply, canDecideSuggestions,
   focusCommentId, onFocusComment, shots,
 }) {
   const api = useMemo(() => commentApi({ scriptId, shareToken }), [scriptId, shareToken]);
@@ -239,9 +239,11 @@ export function CommentSidebar({
   }
   async function doDecide(thread, accept, { apply = true } = {}) {
     try {
+      // the server puts the suggestion into the saved text, so what was typed a moment ago has to be saved first (30 Dec 2026)
+      if (accept && apply && beforeApply && !(await beforeApply())) { toast.error('Your last changes aren’t saved yet. Save them first, then accept the suggestion'); return; }
       const r = await api.decide(thread.id, accept, { apply, name: commenterName || me.name });
       patch(r.comment);
-      if (r.applied && Array.isArray(r.scenes)) onSuggestionApplied?.(r.scenes, r.comment);
+      if (r.applied && Array.isArray(r.scenes)) onSuggestionApplied?.(r.scenes, r.comment, r.scenes_rev);
       toast.success(accept ? (r.applied ? 'Suggestion applied to the script' : 'Marked as applied') : 'Suggestion rejected');
       onRefresh?.();
     } catch (e) { fail(e); }

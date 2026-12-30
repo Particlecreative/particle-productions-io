@@ -23,6 +23,8 @@ import SplitModal from './SplitModal';
 import UniversalBlocks from './UniversalBlocks';
 import AIChatPanel from './AIChatPanel';
 import VideoMatchModal from './VideoMatchModal';
+import SaveProblem from './SaveProblem';
+import { TAB, useScriptSaver, waitForSaves } from '../../lib/scriptSaver';
 import ImageGalleryModal from './ImageGalleryModal';
 import { CommentSidebar, NameModal } from './CommentPanel';
 import ProductionPicker from '../ui/ProductionPicker';
@@ -631,9 +633,18 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
   const [script, setScript] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(true);
-  const [savedAt, setSavedAt] = useState(null);
+  // one save at a time, never over someone else's changes, and a failed save says so (30 Dec 2026)
+  const saver = useScriptSaver({
+    key: scriptId,
+    send: (payload, meta) => fetch(`${API}/api/scripts/${scriptId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
+      body: JSON.stringify({ ...payload, ...meta }),
+    }),
+  });
+  const saving = saver.status === 'saving';
+  const saved = saver.status === 'saved';
+  const savedAt = saver.savedAt;
   // Script · VO · Storyboard — Storyboard has Scenes | Shots (2 Dec 2026: Storyboard and Shoot Mode are one board now)
   const [activeView, setActiveView] = useState(() => { const v = localStorage.getItem(`script_view_${scriptId}`) || 'table'; return v === 'shoot' ? 'storyboard' : v; });
   const [boardMode, setBoardModeState] = useState(() => {
@@ -767,7 +778,6 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const [sharingLoading, setSharingLoading] = useState(false);
   const [versionLabel, setVersionLabel] = useState('');
   const [approvingLoading, setApprovingLoading] = useState(false);
-  const saveTimer = useRef(null);
   const autoVersionTimer = useRef(null);
   const lastChangeRef = useRef(null);
   const importFileRef = useRef();
@@ -785,9 +795,11 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const loadScript = async () => {
     setLoading(true);
     try {
+      await waitForSaves(scriptId);   // a save still on its way from a moment ago lands first
       const res = await fetch(`${API}/api/scripts/${scriptId}`, { headers: { Authorization: `Bearer ${jwt()}` } });
       if (!res.ok) throw new Error('Script not found');
       const data = await res.json();
+      saver.reset(data.scenes_rev);
       setScript(data);
       setShareMode(data.share_mode || 'none');
       setShareToken(data.share_token || '');
@@ -839,8 +851,6 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   };
 
   const debounceSave = useCallback((updatedScript) => {
-    setSaved(false);
-    clearTimeout(saveTimer.current);
     lastChangeRef.current = Date.now();
     // Schedule auto-version snapshot 5 minutes after last change (if no activity)
     clearTimeout(autoVersionTimer.current);
@@ -853,18 +863,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         });
       } catch (e) { /* silent fail */ }
     }, 5 * 60 * 1000); // 5 minutes
-    saveTimer.current = setTimeout(async () => {
-      setSaving(true);
-      await fetch(`${API}/api/scripts/${scriptId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
-        body: JSON.stringify({ scenes: updatedScript.scenes, title: updatedScript.title, description: updatedScript.description }),
-      });
-      setSaving(false);
-      setSaved(true);
-      setSavedAt(new Date());
-    }, 1500);
-  }, [scriptId]);
+    saver.queue({ scenes: updatedScript.scenes, title: updatedScript.title, description: updatedScript.description });
+  }, [scriptId, saver.queue]);
 
   const updateScene = useCallback((sceneId, field, value) => {
     setScript(prev => {
@@ -1025,7 +1025,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     const res = await fetch(`${API}/api/scripts/${scriptId}/ai-image`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, tab: TAB }),
     });
     // A non-JSON reply is nginx's own error page
     const data = await res.json().catch(() => ({ error: res.status === 504 ? 'That took too long and timed out — try again' : `Image generation failed (${res.status})` }));
@@ -1047,6 +1047,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
     setGeneratingIds(prev => new Set(prev).add(sceneId));
     let result = { ok: false };
     try {
+      await saver.flush();   // the picture is made from the saved text
       const charProfiles = getCharProfiles();
       // Read from localStorage with fallback to current wizard state (in case localStorage quota exceeded)
       const styleNotes = localStorage.getItem(`script_style_${scriptId}`) || wizardStyleNotes || '';
@@ -1080,7 +1081,14 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
       const { status, data } = await runAiImage(body);
       if (data.url) {
-        await loadScript();
+        // put the new picture into the script as it is on this page now — reloading it here dropped what was typed meanwhile
+        setScript(prev => {
+          if (!prev) return prev;
+          const picture = { id: data.image_id, url: data.url, prompt: data.prompt, source: 'ai', engine: data.engine };
+          const updated = { ...prev, scenes: (prev.scenes || []).map(s => (s.id === sceneId && !(s.images || []).some(i => i.id === picture.id) ? { ...s, images: [...(s.images || []), picture] } : s)) };
+          debounceSave(updated);
+          return updated;
+        });
         onUpdated?.({ id: scriptId });
         result = { ok: true };
       } else {
@@ -1310,13 +1318,14 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   const handleApprove = async () => {
     if (!confirm(`Approve "${script.title}"? This will update the status and export to Google Drive.`)) return;
     setApprovingLoading(true);
+    if (!(await saver.flush())) { setApprovingLoading(false); toast.error('Your last changes aren’t saved yet. Save them first, then approve'); return; }
     const res = await fetch(`${API}/api/scripts/${scriptId}/approve`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${jwt()}` },
     });
     const data = await res.json();
     setApprovingLoading(false);
-    if (data.id) { setScript(data); }
+    if (data.id) { saver.reset(data.scenes_rev); setScript(data); }
     else { toast.error(data.error || 'Approval failed'); }
   };
 
@@ -1472,16 +1481,19 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
   };
 
   const handleStatusChange = async (status) => {
+    if (!(await saver.flush())) { toast.error('Your last changes aren’t saved yet. Save them first, then change the status'); return; }
     const res = await fetch(`${API}/api/scripts/${scriptId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
       body: JSON.stringify({ status }),
     });
     const data = await res.json();
-    if (data.id) { setScript(data); onUpdated?.(data); }   // the list and the cards follow the new status
+    if (data.id) { saver.reset(data.scenes_rev); setScript(data); onUpdated?.(data); }
+    else toast.error(data.error || 'The status didn’t change. Try again');   // the list and the cards follow the new status
   };
 
   const handleSaveVersion = async () => {
+    if (!(await saver.flush())) { toast.error('Your last changes aren’t saved yet, so this version would miss them'); return; }
     await fetch(`${API}/api/scripts/${scriptId}/save-version`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
@@ -1493,12 +1505,15 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
 
   const handleRestoreVersion = async (vId) => {
     if (!confirm('Restore this version? Current state will be saved automatically.')) return;
+    await saver.flush();   // after a conflict this stays false, and both texts are already in Versions
     const res = await fetch(`${API}/api/scripts/${scriptId}/restore/${vId}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${jwt()}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
+      body: JSON.stringify({ tab: TAB }),
     });
-    const data = await res.json();
-    if (data.id) { setScript(data); setShowVersions(false); }
+    const data = await res.json().catch(() => ({}));
+    if (data.id) { saver.reset(data.scenes_rev); setScript(data); setShowVersions(false); }
+    else toast.error(data.error || 'That version couldn’t be restored');
   };
 
   const handleDeleteScript = async () => {
@@ -2074,11 +2089,15 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                 ? <><Loader2 size={12} className="animate-spin" /><span>Saving…</span></>
                 : saved
                   ? <><Check size={12} className="text-green-500" /><span className="text-green-600">Saved{savedAt ? ` ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</span></>
-                  : <span className="text-amber-500">Unsaved</span>
+                  : saver.problem
+                    ? <span className="font-semibold text-red-600">Not saved</span>
+                    : <span className="text-amber-500">Unsaved</span>
               }
             </span>
           </div>
         </div>
+
+        <SaveProblem problem={saver.problem} onRetry={saver.retry} onUseMine={saver.useMine} onOpenNewest={async () => { if (await saver.keepMine()) await loadScript(); }} />
 
         {/* ── Compact timing bar ── */}
         {totalVoSeconds > 0 && (
@@ -2745,9 +2764,10 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
         scriptId={scriptId}
         currentUser={user ? { id: user.id, name: user.name } : undefined}
         onRefresh={loadComments}
-        onSuggestionApplied={readOnly ? undefined : (newScenes) => {
+        beforeApply={readOnly ? undefined : saver.flush}
+        onSuggestionApplied={readOnly ? undefined : (newScenes, _comment, rev) => {
           // an accepted suggestion is already saved on the server — drop any pending autosave so it can't write the old text back
-          clearTimeout(saveTimer.current);
+          saver.reset(rev);
           setScript(prev => ({ ...prev, scenes: newScenes }));
         }}
         focusCommentId={focusCommentId}
@@ -3046,7 +3066,7 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                     await fetch(`${API}/api/scripts/${scriptId}`, {
                       method: 'PUT',
                       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt()}` },
-                      body: JSON.stringify({ scenes: script.scenes, voice_settings: { voice_id: voiceId, speed: voiceSpeed, stability: voiceStability } }),
+                      body: JSON.stringify({ voice_settings: { voice_id: voiceId, speed: voiceSpeed, stability: voiceStability } }),
                     });
                   } catch {}
                   setShowVoicePicker(false);

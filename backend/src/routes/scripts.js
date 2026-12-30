@@ -6,6 +6,7 @@ const { verifyJWT } = require('../middleware/auth');
 const higgsfield = require('../lib/higgsfield');
 const ScriptText = require('../lib/scriptText');
 const ScriptComments = require('../lib/scriptComments');
+const Saves = require('../lib/scriptSaves');   // two tabs can't write over each other (30 Dec 2026)
 
 const { execFile } = require('child_process');
 const os = require('os');
@@ -397,21 +398,22 @@ router.put('/share/:token', async (req, res) => {
     if (!access) return;
     if (!Share.can(access.role, 'edit')) return res.status(404).json({ error: 'Script not found or not in edit mode' });
     const { scenes, title, voice_settings } = req.body;
-    if (!Array.isArray(scenes)) return res.status(400).json({ error: 'scenes is required' });
-    const sets = ['scenes = $1', 'title = COALESCE($2, title)', 'updated_at = NOW()'];
-    const vals = [JSON.stringify(scenes), title || null];
-    if (voice_settings !== undefined) {
-      vals.push(JSON.stringify(voice_settings));
-      sets.push(`voice_settings = $${vals.length}`);
+    if (!Array.isArray(scenes)) {
+      if (scenes !== undefined || !voice_settings) return res.status(400).json({ error: 'scenes is required' });
+      const { rows } = await db.query('UPDATE scripts SET voice_settings = $1, updated_at = NOW() WHERE id = $2 RETURNING id', [JSON.stringify(voice_settings), access.script_id]);   // the voice alone
+      return rows[0] ? res.json({ ok: true }) : res.status(404).json({ error: 'Script not found or not in edit mode' });
     }
-    vals.push(access.script_id);
-    const { rows } = await db.query(
-      `UPDATE scripts SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`,
-      vals
-    );
-    if (!rows[0]) return res.status(404).json({ error: 'Script not found or not in edit mode' });
-    const out = Share.publicScript(rows[0], access);
-    res.json(out);
+    const guest = `${String(req.body.editor_name || '').trim().slice(0, 60) || 'Someone'} (shared link)`;
+    const r = await Saves.save({
+      scriptId: access.script_id, scenes, title, body: req.body, name: guest,
+      write: async (client, log) => (await client.query(
+        `UPDATE scripts SET scenes = $1, title = COALESCE($2, title), voice_settings = COALESCE($3, voice_settings), save_log = $4::jsonb, updated_at = NOW() WHERE id = $5 RETURNING *`,
+        [JSON.stringify(scenes), title || null, voice_settings !== undefined ? JSON.stringify(voice_settings) : null, log, access.script_id])).rows[0],
+    });
+    if (r.missing) return res.status(404).json({ error: 'Script not found or not in edit mode' });
+    if (r.conflict) return res.status(409).json(Saves.conflictBody(r.conflict));
+    if (req.body.brief === true) return res.json({ id: r.row.id, updated_at: r.row.updated_at, scenes_rev: r.row.scenes_rev });
+    res.json(Share.publicScript(r.row, access));
   } catch (err) {
     console.error('PUT /scripts/share/:token error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -791,7 +793,7 @@ router.get('/:id', async (req, res) => {
       [req.params.id, brand_id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Not found' });
-    res.json(rows[0]);
+    res.json(Saves.strip(rows[0]));
   } catch (err) {
     console.error('GET /scripts/:id error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -1219,7 +1221,7 @@ router.post('/:id/ai-image', async (req, res) => {
   aiImageJobs.set(job.id, job);
   res.status(202).json({ job_id: job.id });
   try {
-    Object.assign(job, { status: 'done' }, await makeAiImage(req.params.id, req.body));
+    Object.assign(job, { status: 'done' }, await makeAiImage(req.params.id, { ...req.body, by: req.user?.name || req.user?.email }));
   } catch (err) {
     releaseAiImageRate(req.params.id);
     console.error('POST /scripts/:id/ai-image error:', err);
@@ -1282,6 +1284,7 @@ async function makeAiImage(scriptId, body) {
   const { scene_id, prompt: promptOverride, replace_image_id, character_profiles, style_notes, reference_image, reference_image_url, product_info, character_photos, reference_images, independent } = body;
 
   // Load full script to get context
+  await Saves.ensure();
   const { rows } = await db.query('SELECT scenes, title FROM scripts WHERE id = $1', [scriptId]);
   if (!rows[0]) throw imageFail('Script not found', 404);
   const scenes = rows[0].scenes || [];
@@ -1377,7 +1380,7 @@ async function makeAiImage(scriptId, body) {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    const { rows: [current] } = await client.query('SELECT scenes FROM scripts WHERE id = $1 FOR UPDATE', [scriptId]);
+    const { rows: [current] } = await client.query('SELECT scenes, save_log FROM scripts WHERE id = $1 FOR UPDATE', [scriptId]);
     if (!current?.scenes?.some(s => s.id === scene_id)) throw imageFail('That scene was deleted while its image was being made', 409);
     const updated = current.scenes.map(s => {
       if (s.id !== scene_id) return s;
@@ -1387,7 +1390,7 @@ async function makeAiImage(scriptId, body) {
       }
       return { ...s, images: [...imgs, newImageEntry] };
     });
-    await client.query('UPDATE scripts SET scenes = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(updated), scriptId]);
+    await client.query('UPDATE scripts SET scenes = $1, save_log = $3::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(updated), scriptId, JSON.stringify(Saves.next(current.save_log, { tab: body.tab, name: body.by || 'A new picture' }))]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -1396,7 +1399,7 @@ async function makeAiImage(scriptId, body) {
     client.release();
   }
 
-  return { url: finalUrl, prompt: imagePrompt, image_id: newImageEntry.id };
+  return { url: finalUrl, prompt: imagePrompt, image_id: newImageEntry.id, engine: newImageEntry.engine };
 }
 
 // POST /api/scripts/:id/extract-characters — Claude reads all scenes and extracts characters
@@ -1541,11 +1544,13 @@ router.post('/:id/restore/:vId', async (req, res) => {
       );
     }
 
+    await Saves.ensure();
+    const { rows: [log] } = await db.query('SELECT save_log FROM scripts WHERE id = $1', [req.params.id]);
     const { rows } = await db.query(
-      'UPDATE scripts SET scenes = $1, updated_at = NOW() WHERE id = $2 RETURNING *',
-      [JSON.stringify(ver[0].scenes), req.params.id]
+      'UPDATE scripts SET scenes = $1, save_log = $3::jsonb, updated_at = NOW() WHERE id = $2 RETURNING *',
+      [JSON.stringify(ver[0].scenes), req.params.id, JSON.stringify(Saves.next(log?.save_log, { tab: req.body?.tab, name: req.user?.name || req.user?.email }))]
     );
-    res.json(rows[0]);
+    res.json(Saves.strip(rows[0]));
   } catch (err) {
     console.error('POST /scripts/:id/restore/:vId error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -2005,7 +2010,8 @@ router.post('/:id/video-match/:jobId/apply', async (req, res) => {
     if (!jobRows[0]) return res.status(404).json({ error: 'Job not found' });
     const matches = jobRows[0].match_results || [];
 
-    const { rows: scriptRows } = await db.query('SELECT scenes FROM scripts WHERE id = $1', [req.params.id]);
+    await Saves.ensure();
+    const { rows: scriptRows } = await db.query('SELECT scenes, save_log FROM scripts WHERE id = $1', [req.params.id]);
     if (!scriptRows[0]) return res.status(404).json({ error: 'Script not found' });
     const scenes = scriptRows[0].scenes || [];
 
@@ -2025,7 +2031,7 @@ router.post('/:id/video-match/:jobId/apply', async (req, res) => {
       };
     });
 
-    await db.query('UPDATE scripts SET scenes = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(updatedScenes), req.params.id]);
+    await db.query('UPDATE scripts SET scenes = $1, save_log = $3::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(updatedScenes), req.params.id, JSON.stringify(Saves.next(scriptRows[0].save_log, { name: req.user?.name || req.user?.email }))]);
     res.json({ success: true, updated: updatedScenes.length });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2083,7 +2089,7 @@ router.post('/:id/approve', async (req, res) => {
         driveUrl ? `*Drive:* <${driveUrl}|View PDF>` : null,
       ].filter(Boolean),
     }));
-    res.json(rows[0]);
+    res.json(Saves.strip(rows[0]));
   } catch (err) {
     console.error('POST /scripts/:id/approve error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -2148,14 +2154,14 @@ router.put('/:id', async (req, res) => {
     if (!prev[0]) return res.status(404).json({ error: 'Not found' });
     const prevStatus = prev[0].status;
 
-    const { rows } = await db.query(
+    const update = (q, log) => q.query(
       `UPDATE scripts SET
         scenes        = COALESCE($1, scenes),
         title         = COALESCE($2, title),
         description   = COALESCE($3, description),
         status        = COALESCE($4, status),
         production_id = COALESCE($5, production_id),
-        voice_settings = COALESCE($8, voice_settings),
+        voice_settings = COALESCE($8, voice_settings),${log ? '\n        save_log      = $9::jsonb,' : ''}
         updated_at    = NOW()
        WHERE id = $6 AND ($7::text IS NULL OR brand_id = $7)
        RETURNING *,
@@ -2169,8 +2175,15 @@ router.put('/:id', async (req, res) => {
         req.params.id,
         brand_id,
         voice_settings !== undefined ? JSON.stringify(voice_settings) : null,
+        ...(log ? [log] : []),
       ]
     );
+    let rows;
+    if (scenes !== undefined) {
+      const r = await Saves.save({ scriptId: req.params.id, scenes, title, body: req.body, name: req.user?.name || req.user?.email, write: async (client, log) => (await update(client, log)).rows[0] });
+      if (r.conflict) return res.status(409).json(Saves.conflictBody(r.conflict));
+      rows = r.missing ? [] : [r.row];
+    } else rows = (await update(db)).rows.map(Saves.strip);
     if (!rows[0]) return res.status(404).json({ error: 'Not found' });
 
     // Slack on status changes
@@ -2198,6 +2211,7 @@ router.put('/:id', async (req, res) => {
         }));
       }
     }
+    if (req.body.brief === true) return res.json({ id: rows[0].id, updated_at: rows[0].updated_at, scenes_rev: rows[0].scenes_rev });   // autosave needs no more
     res.json(rows[0]);
   } catch (err) {
     console.error('PUT /scripts/:id error:', err);

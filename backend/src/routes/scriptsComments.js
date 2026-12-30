@@ -88,16 +88,19 @@ async function removeComment(comment) {
 
 /** Accept a suggestion: apply it to the scenes (snapshot first), resolve the thread, record who. apply=false → "applied by hand". */
 async function decide({ commentId, scriptId, accept, apply = true, actor }) {
+  const Saves = require('../lib/scriptSaves');
+  await Saves.ensure();
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    const { rows: sr } = await client.query('SELECT id, title, scenes, production_id, created_by FROM scripts WHERE id = $1 FOR UPDATE', [scriptId]);
+    const { rows: sr } = await client.query('SELECT id, title, scenes, production_id, created_by, save_log FROM scripts WHERE id = $1 FOR UPDATE', [scriptId]);
     const { rows: cr } = await client.query('SELECT * FROM script_comments WHERE id = $1 AND script_id = $2 FOR UPDATE', [commentId, scriptId]);
     const c = cr[0];
     if (!sr[0] || !c) throw httpErr(404, 'Comment not found');
     if (!c.suggestion) throw httpErr(400, 'This comment has no suggested edit');
     if (c.suggestion_status && c.suggestion_status !== 'pending') throw httpErr(409, `Already ${c.suggestion_status}`, { code: 'already_decided', comment: c });
     let scenes = null;
+    let scenes_rev;
     let applied = false;
     if (accept && apply) {
       const r = C.applySuggestion(sr[0].scenes || [], c.suggestion);
@@ -111,7 +114,9 @@ async function decide({ commentId, scriptId, accept, apply = true, actor }) {
         [crypto.randomUUID(), scriptId, v[0].next, JSON.stringify(sr[0].scenes || []), sr[0].title, actor.name || 'Unknown',
           `Before accepting a suggested edit from ${c.author_name || 'someone'}`],
       );
-      await client.query('UPDATE scripts SET scenes = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(r.scenes), scriptId]);
+      const log = Saves.next(sr[0].save_log, { name: actor.name });
+      await client.query('UPDATE scripts SET scenes = $1, save_log = $3::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(r.scenes), scriptId, JSON.stringify(log)]);
+      scenes_rev = Saves.revOf(log);
       scenes = r.scenes;
       applied = true;
     }
@@ -130,7 +135,7 @@ async function decide({ commentId, scriptId, accept, apply = true, actor }) {
         extra: { accepted: !!accept },
       });
     }
-    return { comment, scenes, applied };
+    return { comment, scenes, scenes_rev, applied };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
