@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useBrand } from '../context/BrandContext';
 import BrandSwitcher from '../components/layout/BrandSwitcher';
+import TwoFactorStep from '../components/auth/TwoFactorStep';
+import { toast } from '../lib/toast';
 
 /* ── Countdown circle for rate-limit lockout ── */
 function CountdownTimer({ seconds, onComplete }) {
@@ -58,6 +60,9 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(false);
 
+  // After the right password: the code from Google Authenticator (30 Dec 2026) — { twofa, ticket, … } or null
+  const [step, setStep] = useState(null);
+
   // Force change password flow (after login with must_change_password)
   const [forceChange, setForceChange] = useState(false);
   const [newPw, setNewPw] = useState('');
@@ -72,7 +77,7 @@ export default function Login() {
   const [fpConfirm, setFpConfirm] = useState('');
   const [fpDone, setFpDone] = useState(false);
 
-  const { login, resetPassword } = useAuth();
+  const { login, adoptSession } = useAuth();
   const { brand, brandId } = useBrand();
   const navigate = useNavigate();
   // Support redirect after login (e.g., HOCP signing page)
@@ -84,12 +89,10 @@ export default function Login() {
     setLoading(true);
     const result = await login(email, password);
     setLoading(false);
-    if (result.success) {
-      if (result.user?.must_change_password) {
-        setForceChange(true);
-      } else {
-        navigate(redirectTo || '/');
-      }
+    if (result.step) {
+      setStep(result.step);
+    } else if (result.success) {
+      enter(result.user);
     } else {
       // Parse error - handle JSON strings and system states
       let errMsg = result.error || 'Login failed';
@@ -107,6 +110,20 @@ export default function Login() {
     }
   }
 
+  function enter(user) {
+    if (user?.must_change_password) setForceChange(true);
+    else navigate(redirectTo || '/');
+  }
+  function handleStepDone(r) {
+    adoptSession(r.token, r.user);
+    setStep(null);
+    setPassword('');
+    if (typeof r.recovery_left === 'number' && r.recovery_left <= 3) {
+      setTimeout(() => toast.warning(`${r.recovery_left} recovery codes left. Next time, tick “I have a new phone” to get ten new ones.`, 9000), 1500);
+    }
+    enter(r.user);
+  }
+
   async function handleForceChange(e) {
     e.preventDefault();
     if (newPw.length < 8) { setError('Password must be at least 8 characters.'); return; }
@@ -114,7 +131,7 @@ export default function Login() {
     setChangingPw(true);
     setError('');
     try {
-      const token = localStorage.getItem('cp_token');
+      const token = localStorage.getItem('cp_auth_token');
       const res = await fetch('/api/auth/set-password', {
         method: 'POST',
         headers: {
@@ -296,8 +313,13 @@ export default function Login() {
             </>
           )}
 
+          {/* ---- The code from Google Authenticator ---- */}
+          {step && (
+            <TwoFactorStep step={step} onDone={handleStepDone} onRestart={(msg) => { setStep(null); setPassword(''); setError(msg || ''); }} />
+          )}
+
           {/* ---- Normal Login ---- */}
-          {fpStep === null && !forceChange && (
+          {fpStep === null && !forceChange && !step && (
             <>
               <h2 className="text-lg font-bold text-gray-800 mb-6">Sign in</h2>
               <form onSubmit={handleSubmit} className="space-y-4">

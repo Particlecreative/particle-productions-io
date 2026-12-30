@@ -4,6 +4,7 @@
  * Local dev without the API keeps invites in sessionStorage so the whole flow can be tried on a laptop.
  */
 import { api, apiGet, apiPost } from './apiClient';
+import { devStep } from './twofaService';
 
 const LIVE = !import.meta.env.DEV || import.meta.env.VITE_ME_LIVE === '1';
 
@@ -62,7 +63,7 @@ export const inviteApi = {
     if (!inv) return token === 'demo' ? { status: 'opened', email: 'yael@particleformen.com', name: 'Yael', role: 'Creative', invited_by: 'Tomer' } : { status: 'invalid' };
     return { status: inv.status === 'joined' ? 'joined' : 'opened', email: inv.email, name: inv.name, role: inv.role, invited_by: inv.invited_by };
   },
-  /** Name + password → signed in. → { token, user } */
+  /** Name + password → the Google Authenticator setup ({ twofa: 'setup', … }), or { token, user } when that's off. */
   accept: async (token, { name, password }) => {
     if (LIVE) return publicCall(`/auth/invite/${encodeURIComponent(token)}/accept`, { method: 'POST', body: { name, password } });
     if (String(password).length < 8) throw new Error('Choose a password of at least 8 characters');
@@ -72,6 +73,6 @@ export const inviteApi = {
     const user = { id: `dev-inv-${Date.now()}`, email: inv.email, name: name.trim(), role: inv.role || 'Creative', brand_id: 'particle', brand: 'particle', brand_ids: ['particle'], active: true };
     if (inv.id) { inv.status = 'joined'; inv.joined_at = new Date().toISOString(); inv.user_id = user.id; inv.name = user.name; devSave(all); }
     try { sessionStorage.setItem(DEV_ONB, JSON.stringify({ monday: false, bamboo: false, bamboo_skipped: false })); } catch { /* ignore */ }
-    return { token: 'dev', user };
+    return devStep(user.email, 'setup', user);
   },
 };

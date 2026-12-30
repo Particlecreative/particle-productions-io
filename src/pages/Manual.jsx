@@ -9,6 +9,11 @@ import clsx from 'clsx';
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '30 Dec 2026', items: [
+    '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',
+    '💡 Briefs Creator: writing your own idea works again (it failed every time) — you get your idea in house style and Medium’s sharper version, side by side.',
+    '🔑 If you were given a temporary password, choosing your own now works — it was refused before.',
+  ] },
   { date: '28 Dec 2026', items: [
     '🔗 The studio’s request link: connect your Monday once (Monday asks you to authorise the studio’s app, in a small window — a ticket you’re writing stays put). Then your tickets and their briefs go to Monday from your own account, Requested by you — not from Tomer’s. Not on Particle’s Monday? Type your name, as before.',
     '🎟️ The request link no longer stops at 20 tickets a day for the whole team: it’s 60 a day per person, and a ticket that failed doesn’t count.',
@@ -88,6 +93,11 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '30 Dec 2026', items: [
+    '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',
+    '💡 Briefs Creator: writing your own idea works again (it failed every time) — you get your idea in house style and Medium’s sharper version, side by side.',
+    '🔑 If you were given a temporary password, choosing your own now works — it was refused before.',
+  ] },
   { date: '28 Dec 2026', items: [
     '🃏 Swipe photos in our own look — Particle Life: on Particle tickets, lifestyle photos (people at home, at the mirror, a couple) are now made in a Higgsfield style trained on 18 photos from our hand-made ads, with no product in them; the real bottle (our cut-out) stands beside the words instead, in every layout. Problem shots (the flaw itself) and product shots stay on the usual engine, and problem shots are told to show the flaw plainly. Each draft has a Particle Life switch to make its photo again with it or without it, and the Regenerate box has the same choice. Admins can turn it off for new drafts in Swipe → Backpanel → Pictures.',
   ] },
@@ -658,7 +668,9 @@ const CATEGORIES = [
         keywords: ['login', 'role', 'admin', 'editor', 'viewer', 'intro', 'start', 'begin'],
         content: [
           { type: 'guide', title: 'What is CP Panel?', steps: [
-            'CP Panel is a Creative Production management platform for tracking productions, budgets, timelines, cast, suppliers, scripts, and weekly reports across multiple brands.',
+            'CP Panel is a Creative Production management platform for tracking productions, budgets, timelines, cast, scripts, and weekly reports across multiple brands.',
+            'Signing in takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, scan the QR code CP shows and save the ten recovery codes. An admin can reset it for someone who lost their phone: Users → the phone icon next to their name.',
+            'Archived on 30 Dec 2026 (hidden, nothing deleted): Call Sheets, People on Set, Suppliers, the card payment form and Product Delivery. Tell Tomer if you need one back.',
             'All data is stored per-brand — switching brands (top-left in sidebar) shows only that brand\'s data.',
             'Three permission levels: Admin (full access), Editor (create & edit), Viewer (read-only).',
           ]},
@@ -687,7 +699,7 @@ const CATEGORIES = [
             'Toggle visibility with the eye icon. On mobile, use the bottom tab bar and "More" menu.',
           ]},
           { type: 'guide', title: 'Global Search (Ctrl+K)', steps: [
-            'Searches productions, budget items, cast members, and suppliers.',
+            'Searches productions, scripts, budget items and cast members.',
             'Type any part of a name, ID, or keyword — results appear instantly.',
           ]},
           { type: 'guide', title: 'Currency Toggle', steps: [
@@ -750,7 +762,7 @@ const CATEGORIES = [
             'Click stage or name to edit inline. Budget card shows progress bar (green/orange/red).',
           ]},
           { type: 'guide', title: 'Tabs', steps: [
-            'Budget Table, People on Set, Credit Card, Cast, Accounting, Financial, Links, Scripts, Updates, History, Gantt, Call Sheet, Studio (Particle only).',
+            'Budget Table, Cast, Payments, Financial, Finance, Links, Scripts, Updates, History, Gantt.',
             'Click the gear icon to rearrange, show/hide, and save tab layout for yourself or everyone.',
           ]},
           { type: 'guide', title: 'Taxi Wizard', steps: [
@@ -914,18 +926,6 @@ const CATEGORIES = [
         ],
       },
       {
-        id: 'callsheets', icon: '📋', label: 'Call Sheets',
-        summary: 'Shoot-day logistics — crew times, locations, recipients.',
-        keywords: ['call sheet', 'shoot', 'crew', 'time', 'print'],
-        content: [
-          { type: 'guide', title: 'Call Sheets', steps: [
-            'Open a Shoot production → Call Sheet tab. Fill in details and generate.',
-            'Recipients: All, Crew Only, Cast Only, Stakeholders, Custom.',
-            'Global Call Sheets page lists all across productions. Print with Ctrl/⌘+P.',
-          ]},
-        ],
-      },
-      {
         id: 'casting', icon: '⭐', label: 'Casting & Rights',
         summary: 'Contract tracking, usage rights, risk badges, daily automation checks.',
         keywords: ['cast', 'rights', 'contract', 'expiry', 'actor', 'model', 'overdue', 'automation'],
@@ -991,18 +991,6 @@ const CATEGORIES = [
           { type: 'guide', title: 'Contracts', steps: [
             'Filter by status: In Progress, Approved, Signed, Rejected.',
             'Click row to edit details. Delete with optional Google Drive file removal.',
-          ]},
-        ],
-      },
-      {
-        id: 'suppliers', icon: '🏢', label: 'Suppliers',
-        summary: 'Vendor management with banking, type badges, production linking, and CSV import.',
-        keywords: ['supplier', 'vendor', 'banking', 'dealer', 'import', 'type'],
-        content: [
-          { type: 'guide', title: 'Suppliers', steps: [
-            'Add suppliers with 3-tab modal: Info, Banking, Productions.',
-            'Types: color-coded badges. Dealer types: Osek Patur, Osek Murshe, Ltd, Foreign.',
-            'Import from CSV/Excel. Toggle between List and Dashboard (analytics) views.',
           ]},
         ],
       },

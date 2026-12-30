@@ -11,6 +11,7 @@ const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Growth: 1, Creative: 1, Bran
  */
 const GROWTH_ALLOW = [
   [/^GET$/, /^\/api\/auth\/me$/],
+  [/^POST$/, /^\/api\/auth\/(set|change)-password$/],            // their own password (30 Dec 2026: they were asked for a new one and refused)
   [/^GET$/, /^\/api\/timetrack\/task\/(video|design)\/\d+$/],   // a task's time (timetrack.js)
   [/^(GET|POST|PATCH|DELETE)$/, /^\/api\/notifications(\/[^/]+(\/read)?|\/read-all)?$/],
   [/^GET$/, /^\/api\/brands$/],
@@ -66,6 +67,7 @@ GROWTH_ALLOW.push(...PERSONAL);
  */
 const CREATIVE_ALLOW = [
   [/^GET$/, /^\/api\/auth\/me$/],
+  [/^POST$/, /^\/api\/auth\/(set|change)-password$/],            // their own password (30 Dec 2026: they were asked for a new one and refused)
   [/^(GET|POST|PATCH|DELETE)$/, /^\/api\/notifications(\/[^/]+(\/read)?|\/read-all)?$/],
   [/^GET$/, /^\/api\/brands$/],
   [/^GET$/, /^\/api\/settings\/[a-z0-9_]+$/i],
@@ -122,6 +124,7 @@ const creativeMay = (method, path) => CREATIVE_ALLOW.some(([m, p]) => m.test(met
  */
 const BRAND_ALLOW = [
   [/^GET$/, /^\/api\/auth\/me$/],
+  [/^POST$/, /^\/api\/auth\/(set|change)-password$/],            // their own password (30 Dec 2026: they were asked for a new one and refused)
   [/^(GET|POST|PATCH|DELETE)$/, /^\/api\/notifications(\/[^/]+(\/read)?|\/read-all)?$/],
   [/^(GET|PUT)$/, /^\/api\/notifications\/settings$/],
   [/^GET$/, /^\/api\/brands$/],

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { SAMPLE_USERS } from '../lib/mockData';
-import { api, apiGet } from '../lib/apiClient';
+import { apiGet } from '../lib/apiClient';
+import { devStep } from '../lib/twofaService';
 
 const AuthContext = createContext(null);
 const TOKEN_KEY  = 'cp_auth_token';
@@ -36,15 +37,24 @@ export function AuthProvider({ children }) {
         return;
       }
     } catch {} // malformed token — let server validate below
-    apiGet('/auth/me')
-      .then(u => { if (u) setUser(u); })
-      .catch(() => { localStorage.removeItem(TOKEN_KEY); })
-      .finally(() => setLoading(false));
+    // Only a refused session signs someone out. While CP restarts or is busy we try again and keep the session — it used to
+    // be thrown away, and signing in now also takes a code from the phone (30 Dec 2026)
+    const check = (left) => apiGet('/auth/me')
+      .then(u => { if (u) setUser(u); setLoading(false); })
+      .catch((e) => {
+        if (e?.status && e.status < 500) { localStorage.removeItem(TOKEN_KEY); setLoading(false); return; }
+        if (left > 0) setTimeout(() => check(left - 1), 2000);
+        else setLoading(false);
+      });
+    check(3);
   }, []);
 
   // ── Login ──────────────────────────────────────────────────
   async function login(email, password) {
     if (IS_DEV) {
+      // local preview only: the two-step login screens (the right code is 123456)
+      const demo = { 'setup@demo.com': 'setup', 'code@demo.com': 'code' }[email.toLowerCase()];
+      if (demo) return { success: false, step: devStep(email, demo) };
       const found = SAMPLE_USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
       const match = found
         ?? (email === 'admin@demo.com'
@@ -68,6 +78,8 @@ export function AuthProvider({ children }) {
       // password (or an invite not finished yet), and its message is what the person needs to see (29 Nov 2026)
       const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
       const data = await res.json().catch(() => null);
+      // right password → the code from Google Authenticator comes next (30 Dec 2026); no session yet
+      if (res.ok && data?.twofa) return { success: false, step: data };
       if (!res.ok || !data?.token) {
         const msg = data?.error || (res.status === 429 ? 'Too many tries — wait a few minutes and try again' : res.status >= 502 ? 'The server is updating — try again in a moment' : 'Wrong e-mail or password');
         return { success: false, error: msg, code: data?.code || null };
@@ -80,7 +92,7 @@ export function AuthProvider({ children }) {
     }
   }
 
-  // ── A session handed over by the server (an accepted invite, 29 Nov 2026) ──
+  // ── A session handed over by the server (the second login step, or an accepted invite) ──
   function adoptSession(token, nextUser) {
     if (IS_DEV) sessionStorage.setItem('cp_user', JSON.stringify(nextUser));
     else localStorage.setItem(TOKEN_KEY, token);
@@ -94,17 +106,6 @@ export function AuthProvider({ children }) {
       sessionStorage.removeItem('cp_user');
     } else {
       localStorage.removeItem(TOKEN_KEY);
-    }
-  }
-
-  // ── Change password ────────────────────────────────────────
-  async function resetPassword(email, newPassword) {
-    if (IS_DEV) return { success: true }; // no-op in dev
-    try {
-      await api('/auth/change-password', { method: 'POST', body: { new_password: newPassword } });
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
     }
   }
 
@@ -126,7 +127,6 @@ export function AuthProvider({ children }) {
       login,
       adoptSession,
       logout,
-      resetPassword,
       isAdmin,
       isEditor,
       isViewer,

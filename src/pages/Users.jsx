@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserPlus, Check, X, Shield, Copy, Users2, Plus, Trash2, Pencil, Clock, KeyRound, RotateCcw, Eye, EyeOff, Send } from 'lucide-react';
+import { UserPlus, Check, X, Shield, Copy, Users2, Plus, Trash2, Pencil, Clock, KeyRound, RotateCcw, Eye, EyeOff, Send, Smartphone, ShieldCheck } from 'lucide-react';
 import InvitesTab from '../components/users/InvitesTab';
 import { SAMPLE_USERS } from '../lib/mockData';
 import { getGroups, createGroup, updateGroup, deleteGroup, getBrands } from '../lib/dataService';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { twofaApi } from '../lib/twofaService';
+import { toast } from '../lib/toast';
+import { notArchived } from '../lib/archived';
 import clsx from 'clsx';
 import { StudioBrandPicker } from '../components/growth/BrandScope';
 
@@ -55,6 +58,17 @@ function UsersTab() {
   const [showDeleted, setShowDeleted] = useState(false);
   const [deletedUsers, setDeletedUsers] = useState([]);
   const [loadingDeleted, setLoadingDeleted] = useState(false);
+  // Two-step login (30 Dec 2026): { user id → { since, recovery_left } }, null until it loads
+  const [twofa, setTwofa] = useState(null);
+  useEffect(() => { twofaApi.users().then(r => setTwofa(Object.fromEntries((r?.users || []).map(x => [String(x.user_id), x])))).catch(() => {}); }, []);
+  async function handleResetTwofa(u) {
+    if (!confirm(`Reset the two-step login of ${u.name}? Do this only if you know it’s really them asking. They’ll connect Google Authenticator again the next time they sign in.`)) return;
+    try {
+      await twofaApi.reset(u.id);
+      setTwofa(m => { const n = { ...m }; delete n[String(u.id)]; return n; });
+      toast.success(`${u.name} will set up Google Authenticator again at the next sign-in`);
+    } catch (e) { toast.error(e.message || 'Couldn’t reset it'); }
+  }
 
   useEffect(() => {
     async function load() {
@@ -392,6 +406,9 @@ function UsersTab() {
                       <div>
                         <div className="font-semibold text-sm">{u.name}</div>
                         {u.must_change_password && <div className="text-xs text-orange-500">Must change password</div>}
+                        {twofa && u.active && (twofa[String(u.id)]
+                          ? <div className="text-xs text-emerald-600 inline-flex items-center gap-1 whitespace-nowrap"><ShieldCheck size={11} /> Two-step login on</div>
+                          : <div className="text-xs text-gray-400 whitespace-nowrap" title="They set it up the next time they sign in">Two-step login: not yet</div>)}
                       </div>
                     </div>
                   </td>
@@ -467,6 +484,16 @@ function UsersTab() {
                       >
                         <KeyRound size={13} />
                       </button>
+                      {twofa?.[String(u.id)] && (
+                        <button
+                          onClick={() => handleResetTwofa(u)}
+                          title="Lost phone: reset the two-step login"
+                          aria-label={`Reset the two-step login of ${u.name}`}
+                          className="p-1.5 rounded text-gray-300 hover:text-orange-500 hover:bg-orange-50 transition-all"
+                        >
+                          <Smartphone size={13} />
+                        </button>
+                      )}
                       {u.id !== currentUser?.id && (
                         <button
                           onClick={() => setConfirmDelete(u)}
@@ -880,7 +907,7 @@ function GroupForm({ data, setData, allUsers, onSubmit, onCancel, submitLabel, t
           <span className="ml-1 text-gray-400 normal-case font-normal">(leave all unchecked = full access)</span>
         </label>
         <div className="flex flex-wrap gap-2">
-          {ALL_PAGES.map(p => {
+          {ALL_PAGES.filter(notArchived).map(p => {
             const checked = (data.page_access || []).includes(p.to);
             return (
               <button

@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, Eye, EyeOff, Check, ArrowRight, AlertTriangle, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { inviteApi } from '../lib/inviteService';
+import TwoFactorStep from '../components/auth/TwoFactorStep';
 
 const display = { fontFamily: '"Sofia Sans Extra Condensed", sans-serif' };
 const first = (n) => String(n || '').trim().split(/\s+/)[0];
@@ -41,6 +42,7 @@ export default function Join() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [step, setStep] = useState(null);   // Google Authenticator, before the first session (30 Dec 2026)
 
   useEffect(() => {
     document.title = 'Join Particle CP';
@@ -49,14 +51,15 @@ export default function Join() {
 
   const rules = useMemo(() => checks(pw, inv?.email), [pw, inv]);
   const ok = name.trim().length >= 2 && rules.every(r => r[1]) && pw === pw2;
+  const finish = (r) => { adoptSession(r.token, r.user); nav('/welcome', { replace: true }); };
   const submit = async (e) => {
     e.preventDefault();
     if (!ok) { setErr(pw !== pw2 ? 'The two passwords aren’t the same' : 'Check the password rules above'); return; }
     setBusy(true); setErr(null);
     try {
       const r = await inviteApi.accept(token, { name: name.trim(), password: pw });
-      adoptSession(r.token, r.user);
-      nav('/welcome', { replace: true });
+      if (r.twofa) { setStep(r); setBusy(false); return; }
+      finish(r);
     } catch (e2) {
       setErr(e2.message);
       if (e2.code === 'used' || e2.code === 'exists') setInv(v => ({ ...v, status: 'joined' }));
@@ -77,7 +80,13 @@ export default function Join() {
         <div className="rounded-[28px] bg-white shadow-[0_30px_80px_rgba(3,11,46,.5)] overflow-hidden">
           {!inv && <div className="py-16 text-center text-gray-400"><Loader2 className="inline animate-spin" /></div>}
 
-          {inv && (inv.status === 'opened' || inv.status === 'sent') && (
+          {step && (
+            <div className="p-7 sm:p-8">
+              <TwoFactorStep step={step} onDone={finish} onRestart={() => { setStep(null); setInv(v => ({ ...v, status: 'joined' })); }} />
+            </div>
+          )}
+
+          {!step && inv && (inv.status === 'opened' || inv.status === 'sent') && (
             <form onSubmit={submit} className="p-7 sm:p-8 flex flex-col gap-4">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0808f8]">{inv.invited_by ? `${first(inv.invited_by)} invited you` : 'You’re invited'}</div>
@@ -112,7 +121,7 @@ export default function Join() {
               <button type="submit" disabled={busy || !ok} className="flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-white font-bold text-[15px] bg-[#0808f8] hover:bg-[#0606d0] disabled:opacity-40 transition-colors">
                 {busy ? <Loader2 size={17} className="animate-spin" /> : null} Join CP <ArrowRight size={17} />
               </button>
-              <div className="flex items-start gap-2 text-[11.5px] text-gray-400 leading-relaxed"><Lock size={12} className="flex-none mt-0.5" />Your password is yours — nobody at Particle can see it. Next you’ll connect your Monday and BambooHR (a minute each).</div>
+              <div className="flex items-start gap-2 text-[11.5px] text-gray-400 leading-relaxed"><Lock size={12} className="flex-none mt-0.5" />Your password is yours — nobody at Particle can see it. Next you’ll connect Google Authenticator on your phone, then your Monday and BambooHR (a minute each).</div>
             </form>
           )}
 
