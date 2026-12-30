@@ -1,11 +1,12 @@
 const router = require('express').Router();
 const db     = require('../db');
+const { closed } = require('../lib/archived');
 
 // Public endpoints for unauthenticated forms (CC payment, supplier form)
 // NO verifyJWT — these are intentionally public
 
 // GET /api/public/production/:id — limited fields for form display
-router.get('/production/:id', async (req, res) => {
+router.get('/production/:id', closed('card-form', 'supplier-form'), async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT id, project_name, brand_id, product_type, producer, planned_start, planned_end
@@ -21,7 +22,7 @@ router.get('/production/:id', async (req, res) => {
 });
 
 // GET /api/public/form-config/:productionId — branding (logo/background) for public forms
-router.get('/form-config/:productionId', async (req, res) => {
+router.get('/form-config/:productionId', closed('card-form', 'supplier-form'), async (req, res) => {
   try {
     const { rows } = await db.query(
       'SELECT config FROM form_configs WHERE production_id = $1',
@@ -35,7 +36,7 @@ router.get('/form-config/:productionId', async (req, res) => {
 });
 
 // GET /api/public/line-items/:productionId — for linking CC purchase to line item
-router.get('/line-items/:productionId', async (req, res) => {
+router.get('/line-items/:productionId', closed('card-form'), async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT id, item, full_name, type FROM production_line_items
@@ -50,7 +51,7 @@ router.get('/line-items/:productionId', async (req, res) => {
 });
 
 // POST /api/public/cc-purchase — submit a CC purchase from public form
-router.post('/cc-purchase', async (req, res) => {
+router.post('/cc-purchase', closed('card-form'), async (req, res) => {
   const {
     production_id, store_name, description,
     amount_without_vat, total_amount, purchase_date,

@@ -21,6 +21,7 @@ import BrandSwitcher from './BrandSwitcher';
 import { saveViewOrder, getViewOrder, getAllCasting } from '../../lib/dataService';
 import { useNotifications } from '../../context/NotificationsContext';
 import clsx from 'clsx';
+import { notArchived } from '../../lib/archived';
 
 const DEFAULT_NAV_ITEMS = [
   // Growth team (17 Nov 2026): each page its own entry — only they see these (growthOnly)
@@ -81,7 +82,7 @@ const DEFAULT_NAV_ITEMS = [
   // My HR (25 Nov 2026): each person's own BambooHR — clock in / out, time off — for everyone, every role
   { to: '/my-hr',          icon: Timer,            label: 'My HR',       sub: 'clock · time off', growth: true, creative: true, everyone: true },
   { to: '/manual',         icon: BookOpen,         label: 'Manual',      accountingHide: true },
-];
+].filter(notArchived);
 
 const ADMIN_ITEMS = [
   { to: '/finance',  icon: Landmark, label: 'Finance' },
@@ -561,7 +562,7 @@ export default function Sidebar({ open, onToggle }) {
                   { to: '/activity', icon: Activity, label: 'Activity' },
                   { to: '/hr',       icon: Timer,    label: 'Team HR' },
                 ] : []),
-              ]).filter(({ to }) => !hidden.includes(to) && !(user?.hr_off && to === '/my-hr')).map(({ to, icon: Icon, label }) => (
+              ]).filter(notArchived).filter(({ to }) => !hidden.includes(to) && !(user?.hr_off && to === '/my-hr')).map(({ to, icon: Icon, label }) => (
                 <button
                   key={to}
                   onClick={() => { navigate(to); setShowMoreMenu(false); }}

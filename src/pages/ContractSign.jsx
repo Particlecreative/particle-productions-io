@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
+import { ARCHIVED_FORMS } from '../lib/archived';
 
 // Company details — used across all contract templates
 const COMPANY_NAME = 'Particle Aesthetic Science Ltd.';
@@ -250,7 +251,7 @@ export default function ContractSign() {
         return;
       }
       // Check if delivery form needed before showing success
-      if (data.needs_delivery_info) {
+      if (data.needs_delivery_info && !ARCHIVED_FORMS.has('delivery-form')) {
         setDeliveryProductionId(data.production_id);
         setShowDeliveryForm(true);
         setSubmitting(false);

@@ -102,7 +102,7 @@ router.post('/', requireEditor, async (req, res) => {
 });
 
 // POST /api/suppliers/submit  (public supplier form submission)
-router.post('/submit', submitLimiter, async (req, res) => {
+router.post('/submit', submitLimiter, require('../lib/archived').closed('supplier-form'), async (req, res) => {
   const data = req.body;
   try {
     // Log submission

@@ -7,11 +7,13 @@ import {
   getProductions, getAllLineItems, getAllCasting, getSuppliers,
 } from '../../lib/dataService';
 import clsx from 'clsx';
+import { ARCHIVED_PAGES } from '../../lib/archived';
 
 const ALL_YEARS = [2024, 2025, 2026, 2027, 2028];
 const API = import.meta.env.VITE_API_URL || '';
 function jwt() { return localStorage.getItem('cp_auth_token'); }
 
+const SUPPLIERS = !ARCHIVED_PAGES.has('/suppliers');   // archived 30 Dec 2026
 const CATEGORIES = {
   production: { icon: '📋', label: 'Productions' },
   lineitem:   { icon: '💰', label: 'Budget Items' },
@@ -74,7 +76,7 @@ function GlobalSearchInner({ open, onClose }) {
         const [lineItems, casting, suppliers, scriptsRes] = await Promise.all([
           Promise.resolve(getAllLineItems()),
           Promise.resolve(getAllCasting()),
-          Promise.resolve(getSuppliers(brandId)),
+          SUPPLIERS ? Promise.resolve(getSuppliers(brandId)) : [],
           jwt() ? fetch(`${API}/api/scripts`, { headers: { Authorization: `Bearer ${jwt()}` } }).then(r => r.ok ? r.json() : []) : Promise.resolve([]),
         ]);
         setCachedLineItems(Array.isArray(lineItems) ? lineItems : []);
@@ -181,7 +183,7 @@ function GlobalSearchInner({ open, onClose }) {
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search productions, scripts, cast, budget items, suppliers…"
+            placeholder={`Search productions, scripts, cast, budget items${SUPPLIERS ? ', suppliers' : ''}…`}
             value={query}
             onChange={e => setQuery(e.target.value)}
             className="flex-1 text-base outline-none bg-transparent text-gray-800 placeholder-gray-400"
@@ -195,9 +197,9 @@ function GlobalSearchInner({ open, onClose }) {
           {query.length < 2 ? (
             <div className="py-10 text-center text-gray-400">
               <Search size={22} className="mx-auto mb-2 opacity-40" />
-              <p className="text-sm">Type to search across productions, scripts, cast, budget items, suppliers…</p>
+              <p className="text-sm">Type to search across productions, scripts, cast, budget items{SUPPLIERS ? ', suppliers' : ''}…</p>
               <div className="mt-3 flex flex-wrap gap-2 justify-center">
-                {['production name', 'script title', 'cast member', 'budget item', 'supplier'].map(h => (
+                {['production name', 'script title', 'cast member', 'budget item', ...(SUPPLIERS ? ['supplier'] : [])].map(h => (
                   <span key={h} className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-500">{h}</span>
                 ))}
               </div>

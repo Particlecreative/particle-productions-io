@@ -35,6 +35,7 @@ import StudioTab from '../components/production/StudioTab';
 import { CompanyChips, LockControl, PlannedCard, ApproveModal, FinanceTab } from '../components/finance/ProductionFinance';
 import { financeApi } from '../lib/financeService';
 import clsx from 'clsx';
+import { ARCHIVED_TABS } from '../lib/archived';
 
 const SHOOT_TYPES = ['Shoot', 'Remote Shoot'];
 
@@ -128,7 +129,7 @@ export default function ProductionBoard() {
   // Filter out Studio tab; force-show tabs that should always appear for this production type
   const forceVisible = new Set(isShootType ? [...(!isRemoteShoot ? ['People on Set'] : []), 'Cast', 'Call Sheet'] : []);
   if (isRemoteShoot) forceVisible.add('Product Delivery');
-  const visibleTabs = tabConfig.filter(t => (t.visible || forceVisible.has(t.id)) && t.id !== 'Studio').map(t => t.id);
+  const visibleTabs = tabConfig.filter(t => (t.visible || forceVisible.has(t.id)) && t.id !== 'Studio' && !ARCHIVED_TABS.has(t.id)).map(t => t.id);
 
   useEffect(() => {
     async function load() {
@@ -618,7 +619,7 @@ export default function ProductionBoard() {
               <p className="text-xs text-gray-400 mt-0.5">Drag to reorder, toggle visibility</p>
             </div>
             <div className="px-6 py-4 max-h-80 overflow-y-auto">
-              {tabConfig.map((tab, idx) => (
+              {tabConfig.map((tab, idx) => ARCHIVED_TABS.has(tab.id) ? null : (
                 <div key={tab.id} className="flex items-center gap-3 py-2 border-b border-gray-100 last:border-0">
                   <div className="flex gap-1">
                     <button

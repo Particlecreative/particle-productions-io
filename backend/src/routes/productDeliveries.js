@@ -16,7 +16,7 @@ function detectCarrier(tracking) {
 }
 
 // ── Public route: create delivery from contract signing (no auth) ──────────────
-router.post('/from-contract', async (req, res) => {
+router.post('/from-contract', require('../lib/archived').closed('delivery-form'), async (req, res) => {
   try {
     const { production_id, recipient_name, recipient_email, recipient_phone, phone_country_code,
             address_street, address_apt, address_city, address_state, address_zip, address_country,

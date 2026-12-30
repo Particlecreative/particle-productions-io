@@ -30,6 +30,8 @@ import CCPaymentForm from './pages/CCPaymentForm';
 import CastingRights from './pages/CastingRights';
 import Gantts from './pages/Gantts';
 import CallSheets from './pages/CallSheets';
+import FormClosed from './pages/FormClosed';
+import { ARCHIVED_PAGES, ARCHIVED_FORMS } from './lib/archived';
 import Manual from './pages/Manual';
 import ContractSign from './pages/ContractSign';
 import WeeklySharePage from './pages/WeeklySharePage';
@@ -200,7 +202,7 @@ function AppRoutes() {
         {/* The Library replaced Links */}
         <Route path="/links" element={<Navigate to="/library" replace />} />
         <Route path="/contracts" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Contracts /></ErrorBoundary></AppShell></ProtectedRoute>} />
-        <Route path="/suppliers" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Suppliers /></ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/suppliers" element={ARCHIVED_PAGES.has('/suppliers') ? <Navigate to="/" replace /> : <ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Suppliers /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/studio-tickets" element={<ProtectedRoute><AppShell><ErrorBoundary><StudioTickets /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/library" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<LibraryPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         {/* Growth team (17 Nov 2026): each page is its own entry in the left panel */}
@@ -237,7 +239,7 @@ function AppRoutes() {
         <Route path="/swipe/*" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<SwipePage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/gantts" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary><Gantts /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/casting-rights" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><CastingRights /></ErrorBoundary></AppShell></ProtectedRoute>} />
-        <Route path="/call-sheets" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary><CallSheets /></ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/call-sheets" element={ARCHIVED_PAGES.has('/call-sheets') ? <Navigate to="/" replace /> : <ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary><CallSheets /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/manual" element={<ProtectedRoute><AppShell><ErrorBoundary><Manual /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/tasks" element={<ProtectedRoute><AppShell><ErrorBoundary><Tasks /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/creative-reports" element={<ProtectedRoute blockForAccounting blockForStudio><AppShell><ErrorBoundary>{lazyEl(<CreativeReportsPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
@@ -247,8 +249,8 @@ function AppRoutes() {
         <Route path="/finance" element={<ProtectedRoute adminOnly><AppShell><ErrorBoundary>{lazyEl(<FinancePage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/finance-view" element={<ErrorBoundary>{lazyEl(<FinanceViewPage />)}</ErrorBoundary>} />
         {/* Public forms — no auth required */}
-        <Route path="/supplier-form/:productionId" element={<SupplierForm />} />
-        <Route path="/cc-payment/:productionId" element={<CCPaymentForm />} />
+        <Route path="/supplier-form/:productionId" element={ARCHIVED_FORMS.has('supplier-form') ? <FormClosed /> : <SupplierForm />} />
+        <Route path="/cc-payment/:productionId" element={ARCHIVED_FORMS.has('card-form') ? <FormClosed /> : <CCPaymentForm />} />
         <Route path="/sign/:contractId/:token" element={<ErrorBoundary><ContractSign /></ErrorBoundary>} />
         <Route path="/weekly/:token" element={<WeeklySharePage />} />
         <Route path="/request/:token" element={<ErrorBoundary>{lazyEl(<TicketRequestPage />, <div className="min-h-screen" style={{ background: '#f5f6fb' }} />)}</ErrorBoundary>} />
