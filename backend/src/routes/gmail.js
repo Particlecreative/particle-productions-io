@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const { google } = require('googleapis');
 const db = require('../db');
-const { verifyJWT } = require('../middleware/auth');
+const { verifyJWT, requireEditor } = require('../middleware/auth');
 
 const GOOGLE_CLIENT_ID     = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
@@ -65,8 +65,8 @@ function buildEmail({ to, cc, subject, htmlBody, from, skipDefaultCc, replyTo })
 
 router.use(verifyJWT);
 
-// POST /api/gmail/send — send email from connected Google account
-router.post('/send', async (req, res) => {
+// POST /api/gmail/send — send email from connected Google account: Editors and Admins only (30 Dec 2026)
+router.post('/send', requireEditor, async (req, res) => {
   const { to, cc, subject, htmlBody, textBody, skipDefaultCc } = req.body;
   if (!to || !subject) return res.status(400).json({ error: 'to and subject required' });
 

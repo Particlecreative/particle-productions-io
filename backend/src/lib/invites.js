@@ -163,6 +163,7 @@ async function accept(token, { name, password } = {}) {
     throw e;
   } finally { client?.release?.(); }
 
+  require('./liveUser').forget(user.id);   // an old account that came back
   const payload = { id: user.id, email: user.email, name: user.name, role: user.role, brand_id: user.brand_id, super_admin: false, brand_ids: i.brand_ids || ['particle'], must_change_password: false, studio_brands: i.studio_brands || [], hr_off: i.hr_off === true };
   const signed = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '24h' });
   require('./activity').record(payload, { kind: 'joined', label: 'Joined CP from the invite' });

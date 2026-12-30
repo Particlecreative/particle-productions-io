@@ -4,6 +4,7 @@
 //   cd backend && node --test test/ticketShareLimits.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
+require('../src/lib/liveUser').setLookup(() => ({ active: true }));   // everyone here has a working account
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-share';
 const jwt = require('jsonwebtoken');

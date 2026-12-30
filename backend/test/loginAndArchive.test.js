@@ -3,6 +3,7 @@
 //   cd backend && node --test test/loginAndArchive.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
+require('../src/lib/liveUser').setLookup(() => ({ active: true }));   // everyone here has a working account
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');

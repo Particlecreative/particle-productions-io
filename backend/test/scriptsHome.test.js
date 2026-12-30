@@ -4,6 +4,7 @@
 //   cd backend && node --test test/scriptsHome.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
+require('../src/lib/liveUser').setLookup(() => ({ active: true }));   // everyone here has a working account
 const path = require('path');
 const { pathToFileURL } = require('url');
 

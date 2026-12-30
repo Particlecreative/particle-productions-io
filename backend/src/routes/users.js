@@ -4,6 +4,8 @@ const db      = require('../db');
 const { verifyJWT, requireAdmin } = require('../middleware/auth');
 const guard   = require('../lib/userGuard');   // super admins: only a super admin changes or makes one (30 Dec 2026)
 
+const live = require('../lib/liveUser');
+
 router.use(verifyJWT);
 
 // GET /api/users
@@ -103,6 +105,7 @@ router.patch('/:id', async (req, res) => {
         [req.params.id]
       );
       if (!rows.length) return res.status(404).json({ error: 'User not found' });
+      live.forget(req.params.id);
       const access = await db.query('SELECT brand_ids FROM user_brand_access WHERE user_id = $1', [req.params.id]);
       return res.json({ ...rows[0], brand_ids: access.rows[0]?.brand_ids ?? ['particle'] });
     } catch (err) {
@@ -140,6 +143,7 @@ router.patch('/:id', async (req, res) => {
         `UPDATE users SET ${set}, updated_at = NOW() WHERE id = $1`,
         [req.params.id, ...values]
       );
+      live.forget(req.params.id);   // counts from their next click
     }
 
     // Update brand access
@@ -179,6 +183,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
       'UPDATE users SET deleted_at = NOW(), super_admin = false, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL',
       [req.params.id]
     );
+    live.forget(req.params.id);
     if (rowCount === 0) return res.status(404).json({ error: 'User not found or already deleted' });
     res.json({ success: true });
   } catch (err) {

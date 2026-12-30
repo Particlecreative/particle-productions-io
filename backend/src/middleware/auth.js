@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const liveUser = require('../lib/liveUser');
 
 const RANK = { Viewer: 0, Accounting: 1, Studio: 1, Growth: 1, Creative: 1, Brand: 1, Editor: 2, Admin: 3 };
 
@@ -146,8 +147,9 @@ const BRAND_ALLOW = [
 const brandMay = (method, path) => BRAND_ALLOW.some(([m, p]) => m.test(method) && p.test(path));
 
 /**
- * Middleware: verifies JWT from Authorization: Bearer <token>
- * Attaches decoded payload to req.user.
+ * Middleware: verifies JWT from Authorization: Bearer <token>, then looks at the account as it is now
+ * (lib/liveUser.js, 30 Dec 2026): switched off or deleted → signed out, another role → that role's rights.
+ * Attaches the person to req.user.
  */
 function verifyJWT(req, res, next) {
   const header = req.headers.authorization || '';
@@ -155,11 +157,26 @@ function verifyJWT(req, res, next) {
 
   if (!token) return res.status(401).json({ error: 'No token provided' });
 
+  let user;
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    user = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
+  if (!user?.id) return res.status(401).json({ error: 'Invalid or expired token' });   // signed by us, but not a sign-in
+  const enter = (row) => {
+    if (liveUser.off(row)) return res.status(401).json({ error: 'This account is switched off', code: 'signed_out' });
+    req.user = liveUser.merge(user, row);
+    return admit(req, res, next);
+  };
+  const busy = (e) => { console.error('[auth] could not look up the account:', e.message); res.status(503).json({ error: 'CP is busy, try again in a moment' }); };
+  let row;
+  try { row = liveUser.get(user.id); } catch (e) { return busy(e); }
+  return typeof row?.then === 'function' ? row.then(enter, busy) : enter(row);
+}
+
+/** What each of the small roles may call; everyone else goes on to the route's own checks. */
+function admit(req, res, next) {
   try { require('../lib/activity').watch(req, res); } catch { /* the activity log never blocks a request */ }
   if (req.user?.role === 'Growth') {
     const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/';

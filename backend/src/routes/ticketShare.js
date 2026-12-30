@@ -122,6 +122,8 @@ async function signedInAs(req, match) {
   let who;
   try { who = require('jsonwebtoken').verify(header.slice(7), process.env.JWT_SECRET); } catch { return null; }
   if (!who?.id) return null;
+  const live = require('../lib/liveUser');
+  if (live.off(await Promise.resolve().then(() => live.get(who.id)).catch(() => null))) return null;   // switched off since
   const mine = await require('../lib/mondayUser').tokenFor(who.id).catch(() => null);
   return mine?.token && String(mine.monday_user_id) === String(match.id) ? { id: String(who.id) } : null;
 }

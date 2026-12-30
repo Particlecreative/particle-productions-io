@@ -1,13 +1,13 @@
 const router = require('express').Router();
-const { verifyJWT } = require('../middleware/auth');
+const { verifyJWT, requireEditor } = require('../middleware/auth');
 
 const MONDAY_TOKEN = process.env.MONDAY_API_TOKEN;
 const MONDAY_URL = 'https://api.monday.com/v2';
 
 router.use(verifyJWT);
 
-// POST /api/monday/query — proxy Monday.com GraphQL queries
-router.post('/query', async (req, res) => {
+// POST /api/monday/query — proxy Monday.com GraphQL queries. Runs with the company's Monday key: Editors and Admins only (30 Dec 2026)
+router.post('/query', requireEditor, async (req, res) => {
   console.log('[monday/query] hit, token configured:', !!MONDAY_TOKEN, 'query length:', (req.body.query||'').length);
   if (!MONDAY_TOKEN) return res.status(400).json({ error: 'Monday.com API token not configured' });
   try {
