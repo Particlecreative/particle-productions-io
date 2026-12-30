@@ -144,7 +144,7 @@ async function accept(token, { name, password } = {}) {
     if (!claim.rowCount) throw bad('This invite was already used — sign in with your e-mail and password', 409, 'used');
     if (existing.length) {
       // An old, deactivated / deleted account with this e-mail comes back with the new name, role and password
-      const { rows } = await q(`UPDATE users SET name = $2, role = $3, password_hash = $4, active = true, deleted_at = NULL, must_change_password = false,
+      const { rows } = await q(`UPDATE users SET name = $2, role = $3, password_hash = $4, active = true, deleted_at = NULL, must_change_password = false, super_admin = false,
         updated_at = NOW() WHERE id = $1 RETURNING id, email, name, role, brand_id, super_admin, must_change_password`, [existing[0].id, fullName, i.role, hash]);
       user = rows[0];
     } else {

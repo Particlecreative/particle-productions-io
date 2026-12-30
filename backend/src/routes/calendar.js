@@ -55,7 +55,8 @@ router.get('/:brandId.ics', async (req, res) => {
     if (!expectedToken) {
       return res.status(403).send('Calendar not configured');
     }
-    if (req.query.token !== expectedToken) {
+    const given = Buffer.from(String(req.query.token || '')); const want = Buffer.from(expectedToken);
+    if (given.length !== want.length || !require('crypto').timingSafeEqual(given, want)) {
       return res.status(403).send('Forbidden');
     }
 

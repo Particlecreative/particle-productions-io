@@ -2,6 +2,7 @@ const router  = require('express').Router();
 const bcrypt  = require('bcrypt');
 const db      = require('../db');
 const { verifyJWT, requireAdmin } = require('../middleware/auth');
+const guard   = require('../lib/userGuard');   // super admins: only a super admin changes or makes one (30 Dec 2026)
 
 router.use(verifyJWT);
 
@@ -51,11 +52,13 @@ router.post('/', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'email, name, role, password required' });
   }
   try {
+    const no = await guard.check({ db, actorId: req.user.id, patch: { super_admin: super_admin === true } });
+    if (no) return res.status(403).json({ error: no });
     const hash = await bcrypt.hash(password, 10);
     const { rows } = await db.query(
       `INSERT INTO users (email, name, role, brand_id, active, must_change_password, super_admin, password_hash)
        VALUES ($1,$2,$3,$4,true,$5,$6,$7) RETURNING id, email, name, role, brand_id, active, super_admin, must_change_password`,
-      [email, name, role, brand_id || null, must_change_password || false, super_admin || false, hash]
+      [email, name, role, brand_id || null, must_change_password || false, super_admin === true, hash]
     );
     const user = rows[0];
 
@@ -84,6 +87,13 @@ router.patch('/:id', async (req, res) => {
   const isSelf  = req.user.id === req.params.id;
 
   if (!isAdmin && !isSelf) return res.status(403).json({ error: 'Forbidden' });
+  try {
+    const no = await guard.check({ db, actorId: req.user.id, targetId: req.params.id, patch: req.body || {} });
+    if (no) return res.status(403).json({ error: no });
+  } catch (err) {
+    console.error('PATCH /users guard error:', err);
+    return res.status(500).json({ error: 'Server error' });
+  }
 
   // Handle restore (admin only)
   if (isAdmin && req.body.restore === true) {
@@ -163,8 +173,10 @@ router.delete('/:id', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Cannot delete yourself' });
   }
   try {
+    const no = await guard.check({ db, actorId: req.user.id, targetId: req.params.id, removing: true });
+    if (no) return res.status(403).json({ error: no });
     const { rowCount } = await db.query(
-      'UPDATE users SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL',
+      'UPDATE users SET deleted_at = NOW(), super_admin = false, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL',
       [req.params.id]
     );
     if (rowCount === 0) return res.status(404).json({ error: 'User not found or already deleted' });

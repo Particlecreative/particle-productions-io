@@ -1,7 +1,8 @@
 const router = require('express').Router();
 const { google } = require('googleapis');
 const db     = require('../db');
-const { verifyJWT } = require('../middleware/auth');
+const { verifyJWT, requireAdmin } = require('../middleware/auth');
+const oauthState = require('../lib/oauthState');   // who started the connection, signed (30 Dec 2026)
 
 const GOOGLE_CLIENT_ID     = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
@@ -60,7 +61,7 @@ function getOAuth2Client() {
 }
 
 // ── GET /api/drive/auth — redirect to Google consent screen ──────────────────
-router.get('/auth', verifyJWT, (req, res) => {
+router.get('/auth', verifyJWT, requireAdmin, (req, res) => {
   const oauth2 = getOAuth2Client();
   const url = oauth2.generateAuthUrl({
     access_type: 'offline',
@@ -73,7 +74,7 @@ router.get('/auth', verifyJWT, (req, res) => {
       'https://www.googleapis.com/auth/gmail.readonly',
     ],
     prompt: 'consent',
-    state: String(req.user.id),
+    state: oauthState.make('google', req.user.id),
   });
   res.json({ url });
 });
@@ -82,6 +83,11 @@ router.get('/auth', verifyJWT, (req, res) => {
 router.get('/callback', async (req, res) => {
   const { code } = req.query;
   try {
+    const by = await oauthState.starter('google', req.query.state);
+    if (!code || !by) {
+      console.warn('[drive] Google connection refused: not started by an admin in CP, or the 15 minutes passed');
+      return res.redirect('/settings?google=error');
+    }
     const oauth2 = getOAuth2Client();
     const { tokens } = await oauth2.getToken(code);
     // Store tokens in settings table
@@ -282,9 +288,9 @@ router.post('/upload-dual', verifyJWT, async (req, res) => {
 });
 
 // ── GET /api/drive/dropbox-auth — redirect to Dropbox OAuth ─────────────────
-router.get('/dropbox-auth', verifyJWT, (req, res) => {
+router.get('/dropbox-auth', verifyJWT, requireAdmin, (req, res) => {
   if (!DROPBOX_APP_KEY) return res.status(500).json({ error: 'DROPBOX_APP_KEY not configured' });
-  const url = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&redirect_uri=${encodeURIComponent(DROPBOX_REDIRECT_URI)}&response_type=code&token_access_type=offline`;
+  const url = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&redirect_uri=${encodeURIComponent(DROPBOX_REDIRECT_URI)}&response_type=code&token_access_type=offline&state=${encodeURIComponent(oauthState.make('dropbox', req.user.id))}`;
   res.json({ url });
 });
 
@@ -293,6 +299,10 @@ router.get('/dropbox-callback', async (req, res) => {
   const { code } = req.query;
   if (!code) return res.redirect('/settings?dropbox=error');
   try {
+    if (!(await oauthState.starter('dropbox', req.query.state))) {
+      console.warn('[drive] Dropbox connection refused: not started by an admin in CP, or the 15 minutes passed');
+      return res.redirect('/settings?dropbox=error');
+    }
     const body = new URLSearchParams({
       code,
       grant_type: 'authorization_code',

@@ -47,13 +47,7 @@ app.use(cors({
 app.use(express.json({ limit: '50mb' })); // base64 reference images for AI image gen can exceed 10mb
 
 // ── Rate limiting on auth ────────────────────────────
-const authLimiter = rateLimit({
-  windowMs: 5 * 60 * 1000,  // 5 minutes
-  max: 30,                   // 30 attempts per 5-min window
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many login attempts, please try again later' },
-});
+const { authLimiter, loginLimiter } = require('./lib/authLimits');   // only wrong tries count (30 Dec 2026)
 
 // General API rate limiter (500 requests per minute per IP)
 const apiLimiter = rateLimit({
@@ -66,11 +60,13 @@ const apiLimiter = rateLimit({
 app.use('/api', apiLimiter);
 
 // ── Routes ──────────────────────────────────────────
+app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', authLimiter, require('./routes/auth'));
 app.use('/api/productions',   require('./routes/productions'));
 app.use('/api/line-items',    require('./routes/lineItems'));
 app.use('/api/comments',      require('./routes/comments'));
 app.use('/api/links',         require('./routes/links'));
+app.post('/api/contracts/:id/upload-signed-pdf', require('./lib/signedPdf').guard);   // one signed PDF per contract (30 Dec 2026)
 app.use('/api/contracts',     require('./routes/contracts'));
 app.use('/api/invoices',      require('./routes/invoices'));
 app.use('/api/receipts',      require('./routes/receipts'));
@@ -274,6 +270,7 @@ cron.schedule('*/10 * * * *', async () => {
           const url = result.drive?.viewLink;
           if (url) {
             await db.query('UPDATE contracts SET drive_url = $1 WHERE id = $2', [url, c.id]);
+            await require('./lib/signedPdf').note(c.id, { type: 'pdf_standin' }).catch(() => {});   // the real one may still replace it, once
             console.log(`[CRON] Fallback PDF uploaded for ${c.provider_name}: ${url}`);
           }
         }
@@ -288,6 +285,8 @@ cron.schedule('*/10 * * * *', async () => {
 
 // ── Global error handler ─────────────────────────────
 app.use((err, _req, res, _next) => {
+  // too big to take (a script with its pictures inside it can pass 50 MB): say so, the page shows it (30 Dec 2026)
+  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'This is too big to save (over 50 MB)', code: 'too_large' });
   console.error('Unhandled error:', err);
   // Don't expose internal error details in production
   res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : (err.message || 'Internal server error') });
