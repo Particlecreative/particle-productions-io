@@ -13,7 +13,7 @@ const db = require('../src/db');
 const linkRows = new Map();
 db.query = async (sql, params = []) => {
   const s = String(sql);
-  if (/INSERT INTO link_monday/.test(s)) { linkRows.set(params[0], { token_sealed: params[1], name: params[2] }); return { rows: [] }; }
+  if (/INSERT INTO link_monday/.test(s)) { linkRows.set(params[0], { token_sealed: params[1], name: params[2], refresh_sealed: params[5], expires_at: params[6] }); return { rows: [] }; }
   if (/FROM link_monday/.test(s)) return { rows: linkRows.has(params[0]) ? [linkRows.get(params[0])] : [] };
   if (/DELETE FROM link_monday/.test(s)) { linkRows.delete(params[0]); return { rows: [] }; }
   if (/FROM user_monday WHERE monday_user_id/.test(s)) return { rows: [] };
@@ -32,11 +32,15 @@ stub('../src/lib/monday', {
 stub('../src/lib/activity', { record: () => {}, watch: () => {} });
 stub('../src/lib/invites', { milestone: () => {} });
 const realFetch = global.fetch;
+let challenge = null;   // the PKCE challenge the authorize URL carried (OAuth 2.1, 30 Dec 2026)
 global.fetch = async (url, init) => {
-  if (String(url) === 'https://auth.monday.com/oauth2/token') {
+  if (String(url) === 'https://auth.monday.com/oauth_ms/oauth/token') {
     const body = JSON.parse(init.body);
     assert.equal(body.redirect_uri, 'https://cp.example/api/me/monday/callback');
-    return new Response(JSON.stringify({ access_token: 'oauth-token-A' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    assert.equal(body.grant_type, 'authorization_code');
+    assert.equal(body.client_secret, 'csecret');
+    assert.equal(require('crypto').createHash('sha256').update(body.code_verifier).digest('base64url'), challenge, 'the verifier matches the challenge');
+    return new Response(JSON.stringify({ access_token: 'oauth-token-A', refresh_token: 'refresh-A1', expires_in: 86400 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   return realFetch(url, init);
 };
@@ -59,6 +63,11 @@ test('Monday sign-in from the request link comes back to the link, connected', a
   assert.equal(url.searchParams.get('redirect_uri'), 'https://cp.example/api/me/monday/callback');
   const state = url.searchParams.get('state');
   assert.equal(MU.readState(state).k, 'link');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('force_install_if_needed'), 'true');
+  challenge = url.searchParams.get('code_challenge');
+  assert.match(challenge, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(!url.href.includes('code_verifier'), 'the verifier never goes through the browser');
 
   const r = await realFetch(`${base}/api/me/monday/callback?code=abc&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
   assert.equal(r.status, 302);
@@ -66,7 +75,9 @@ test('Monday sign-in from the request link comes back to the link, connected', a
   assert.equal(to.pathname, `/request/${LINK}`);
   const identity = new URLSearchParams(to.hash.slice(1)).get('monday');
   assert.deepEqual(MU.readLinkId(identity), { id: '41', name: 'Person A' });
-  assert.equal((await MU.tokenForMonday('41')).token, 'oauth-token-A', 'the token stays on the server, sealed');
+  assert.equal((await MU.tokenForMonday('41')).token, 'Bearer oauth-token-A', 'the token stays on the server, sealed — sent as Bearer');
+  assert.equal(linkRows.get('41').refresh_sealed, 'sealed:refresh-A1', 'the refresh token is kept, sealed');
+  assert.ok(linkRows.get('41').expires_at > new Date(Date.now() + 23 * 3600000), 'expires in about a day');
   assert.ok(!to.href.includes('oauth-token-A'), 'the token never goes to the browser');
 
   // Monday said no → back to the link with the reason
