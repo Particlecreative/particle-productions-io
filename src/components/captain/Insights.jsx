@@ -12,7 +12,7 @@ const FAMILY = {
   leftover_date: 'Offer, code & price', campaign_code: 'Offer, code & price', campaign_date: 'Offer, code & price', campaign_price: 'Offer, code & price', missing_code: 'Offer, code & price', missing_end_date: 'Offer, code & price',
   claim: 'Claims', claim_unverified: 'Claims', claim_article: 'Claims',
   rule: 'House & lane rules', lane: 'House & lane rules', placeholder: 'House & lane rules', translation: 'House & lane rules', translation_currency: 'House & lane rules', missing_cta: 'House & lane rules', missing_disclaimer: 'House & lane rules',
-  reading_speed: 'Timing & fit', vo_speed: 'Timing & fit', timing: 'Timing & fit', fit: 'Timing & fit', overflow: 'Timing & fit', cut_off: 'Timing & fit',
+  reading_speed: 'Timing & fit', vo_speed: 'Timing & fit', timing: 'Timing & fit', fit: 'Timing & fit', overflow: 'Timing & fit', cut_off: 'Timing & fit', spacing: 'Timing & fit', covers_product: 'Timing & fit',
   vo_unclear: 'Voiceover', vo_pronunciation: 'Voiceover', vo_script_mismatch: 'Voiceover', vo_order: 'Voiceover',
   script_mismatch: 'Differs from the brief',
 };

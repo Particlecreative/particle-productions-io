@@ -36,7 +36,7 @@ export const ISSUE_TYPES = {
   spelling: 'Spelling', wrong_word: 'Wrong word', inconsistent: 'Inconsistent', brand_name: 'Brand name', cut_off: 'Cut off',
   caption_vs_voiceover: 'Caption ≠ voice', vo_unclear: 'Voice unclear', vo_wrong_word: 'Voice: wrong word', vo_script_mismatch: 'Voice ≠ script',
   vo_order: 'Sentence order', script_mismatch: 'Differs from brief', size_mismatch: 'Differs from master', placeholder: 'Placeholder', overflow: 'Overflow',
-  vo_pronunciation: 'Pronunciation', label_mismatch: 'Label', claim: 'Claim not in the sheet', baked_text: 'Text in image', grammar: 'Grammar', rule: 'House rule', lane: 'Lane rule', translation: 'Translation',
+  spacing: 'Missing space', covers_product: 'Covers the product', vo_pronunciation: 'Pronunciation', label_mismatch: 'Label', claim: 'Claim not in the sheet', baked_text: 'Text in image', grammar: 'Grammar', rule: 'House rule', lane: 'Lane rule', translation: 'Translation',
   // brief pre-flight
   reading_speed: 'Reading speed', vo_speed: 'VO pace', timing: 'Timing', fit: 'Too long for the layout', offer_code: 'Offer code', offer_date: 'End date', offer_tier: 'Discount %',
   price: 'Price math', leftover_code: 'Old code', leftover_date: 'Old date', translation_currency: 'Currency in translation', inconsistent_code: 'Code differs',

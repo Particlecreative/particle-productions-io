@@ -101,4 +101,32 @@ async function checkVideo({ path, name, prompt, model = 'gemini-3.8-flash', pric
   }
 }
 
-module.exports = { configured, checkVideo, DEFAULT_PRICES };
+/**
+ * The second look: still frames in one request, sharp (lib/captain/frames.js). frames: [{ t, data }] → { frames, usage, ms, cost_usd }.
+ */
+async function checkFrames({ frames, prompt, model = 'gemini-3.8-flash', prices = {} }) {
+  if (!configured()) throw new Error('GEMINI_API_KEY is not set on the server');
+  if (!frames?.length) return { frames: [], usage: null, ms: 0, cost_usd: 0 };
+  const t0 = Date.now();
+  const parts = frames.flatMap(f => [{ text: `t=${f.t}` }, { inline_data: { mime_type: 'image/jpeg', data: f.data } }]);
+  const ask = async () => {
+    const r = await fetch(`${G}/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), signal: AbortSignal.timeout(180000),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [...parts, { text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 32768, thinkingConfig: { thinkingLevel: 'low' }, mediaResolution: 'MEDIA_RESOLUTION_HIGH' } }),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error(`Gemini ${r.status}: ${d?.error?.message?.slice(0, 300) || 'request failed'}`), { status: r.status });
+    return d;
+  };
+  let d;
+  try { d = await ask(); } catch (e) { if (!(e.status === 429 || e.status >= 500)) throw e; await sleep(4000); d = await ask(); }
+  const json = parseJson(d?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '');
+  if (!Array.isArray(json?.frames)) throw new Error(`Gemini did not return valid JSON for the frames (finish: ${d?.candidates?.[0]?.finishReason || '?'})`);
+  const u = d.usageMetadata || {};
+  const p = prices[model] || DEFAULT_PRICES[model] || DEFAULT_PRICES['gemini-3.8-flash'];
+  const cost = ((u.promptTokenCount || 0) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
+  return { frames: json.frames, usage: u, ms: Date.now() - t0, cost_usd: Number(cost.toFixed(5)) };
+}
+
+module.exports = { configured, checkVideo, checkFrames, DEFAULT_PRICES };

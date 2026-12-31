@@ -30,6 +30,7 @@ const EP = require('./endPunct');   // end punctuation — the house rule, judge
 const { briefRawOf, BRIEF_SPIRIT } = require('./briefed');
 const prices = require('./prices');   // prices vs the price sheet — code, no AI cost (13 Dec 2026)
 const { pingPrices, priceComment } = require('./priceNotes');
+const Frames = require('./frames');   // the second look at stills: missing spaces, captions over the product; product names (31 Dec 2026)
 
 const PREFIX = monday.PREFIX;
 const PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'qc-video.txt'), 'utf8');
@@ -81,6 +82,8 @@ function buildPrompt({ brain, item, master, brand = null }) {
 const WHOLE_LINES = new Set(['price', 'script_mismatch', 'vo_script_mismatch', 'size_mismatch', 'brief_mismatch', 'brief_missing', 'vo_order', 'vo_unclear', 'vo_pronunciation']);
 function commentText(issue, { full = false } = {}) {
   const q = (s) => `"${String(s ?? '').trim()}"`;
+  if (issue?.type === 'spacing') return `${PREFIX} missing space between words: ${q(issue.found)} → ${q(issue.fix)}${issue.severity === 'check' ? ' (please check)' : ''}${issue.note ? `. ${issue.note}` : ''}`;
+  if (issue?.type === 'covers_product') return `${PREFIX} the caption covers the product${issue.found ? ` (${q(issue.found)})` : ''} — move it so the label stays visible${issue.severity === 'check' ? ' (please check)' : ''}${issue.note ? `. ${issue.note}` : ''}`;
   if (!full && issue?.note) issue = { ...issue, note: shortNote(issue.note) };
   if (!full && !WHOLE_LINES.has(issue?.type) && issue?.found && issue?.fix) {
     const c = changedPart(issue.found, issue.fix);
@@ -201,7 +204,16 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
 
     const prompt = buildPrompt({ brain, item, master, brand });
     if (engine.engine !== 'gemini') throw new Error(`Video engine "${engine.engine}" isn't available yet — set Gemini in Settings`);
-    const r = await gemini.checkVideo({ path: tmp, name: `${base.item_name} · ${d.label} · r${round.round}`, prompt, model: engine.model, prices: cfg.prices || {} });
+    const seconds = info.duration || (await probeDuration(tmp));
+    // The second look runs beside the first. If it fails, the review still stands — the check says the stills weren't read.
+    const look = (async () => {
+      const t0 = Date.now();
+      const frames = await Frames.extractFrames(tmp, seconds);
+      const s = await gemini.checkFrames({ frames, prompt: Frames.buildFramesPrompt(brand?.name), model: engine.model, prices: cfg.prices || {} });
+      return { ...s, count: frames.length, total_ms: Date.now() - t0 };
+    })().catch(e => ({ frames: [], cost_usd: 0, error: String(e.message).slice(0, 300) }));
+    const [r, stills] = await Promise.all([gemini.checkVideo({ path: tmp, name: `${base.item_name} · ${d.label} · r${round.round}`, prompt, model: engine.model, prices: cfg.prices || {} }).catch(async (e) => { await look; throw e; }), look]);
+    if (stills.error) console.error('[captain] second look failed:', stills.error);
     // Brief-match: the item's brief passed pre-flight → compare with the approved on-screen text and voiceover
     const matched = ctx.approved ? matchVideo(ctx.approved.lines, { onScreen: r.on_screen_text || [], voiceover: r.voiceover || [] }, { variant: d.variant, size: d.size }) : [];
     // End punctuation (17 Nov 2026 rule spec): code judges the closing marks on the transcribed on-screen text; the AI's
@@ -211,8 +223,11 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     // added after the "as briefed" tidy — a brief with a wrong price is still wrong
     const priceList = await prices.loadPriceList(cfg).catch(e => ({ list: [], error: e.message }));
     const priced = prices.forVideo({ onScreen: r.on_screen_text || [], voiceover: r.voiceover || [], item, list: priceList.list, struckKnown: true });
-    const ai = prices.dropAiPriceNotes((r.issues || []).filter(i => !(EP.endOnly(i) && punct.covers(i.found))), priced.issues);
-    const issues = overEndCard(normIssues([...require('./briefed').tidy([...ai, ...matched, ...punct.issues], item), ...priced.issues], fps, info.duration || (await probeDuration(tmp))), r.on_screen_text);
+    // the price sheet is Particle's, so its product names are too
+    const names = !brand || brand.name === 'Particle' ? Frames.nameIssues(r.on_screen_text || [], priceList.list.map(p => p.name)) : [];
+    const seen = Frames.framesIssues(stills.frames);
+    const ai = Frames.withoutRepeats(prices.dropAiPriceNotes((r.issues || []).filter(i => !(EP.endOnly(i) && punct.covers(i.found))), priced.issues), [...names, ...seen]);
+    const issues = overEndCard(normIssues([...require('./briefed').tidy([...ai, ...matched, ...punct.issues, ...names], item), ...seen, ...priced.issues], fps, seconds), r.on_screen_text);
 
     // notes the team already corrected on this ticket (a reply on his comment, or 👎 in HQ) — kept as "not a typo": they
     // don't count and aren't posted again (Tomer's team, 1 Dec 2026)
@@ -220,8 +235,9 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     for (const i of issues) if (corrected(i)) i.feedback = 'not_a_typo';
     for (const i of issues) await insertIssue(checkId, i);
     await updateCheck(checkId, {
-      status: issues.length ? 'issues' : 'passed', issue_count: issues.length, cost_usd: r.cost_usd, duration_ms: r.ms, usage: r.usage,
+      status: issues.length ? 'issues' : 'passed', issue_count: issues.length, cost_usd: Number((Number(r.cost_usd || 0) + Number(stills.cost_usd || 0)).toFixed(5)), duration_ms: r.ms, usage: r.usage,
       raw: { on_screen_text: r.on_screen_text, voiceover: r.voiceover, issues: r.issues, brain_ids: brain.ids, prompt_chars: prompt.length, struck_read: true,
+        stills: stills.error ? { error: stills.error } : { count: stills.count, cost_usd: stills.cost_usd, ms: stills.total_ms, flagged: stills.frames.filter(f => f?.covers === 'label' || (f?.gaps || []).length).slice(0, 60) },
         prices: { pct: priced.pct, pct_from: priced.pct_from, products: priced.products, found: priced.issues.length, list_from: priceList.from, list_at: priceList.fetched_at || null, ...(priceList.error ? { list_error: priceList.error } : {}) },
         ...(ctx.approved ? { brief_match: { approved_check: ctx.approved.check_id, lines: ctx.approved.lines.length, found: matched.length } } : {}) },
       thumb, finished_at: new Date(),

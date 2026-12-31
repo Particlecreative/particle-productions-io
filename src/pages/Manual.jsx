@@ -95,6 +95,7 @@ const GROWTH_WHATS_NEW = [
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
     '🌴 My Studio still shows who’s away and when, but no longer why. Vacation or sick leave is now between you and your manager.',
+    '🧢 Captain Caption takes a second look at every video, at still frames: words that run together (“myforehead,” — usually the highlighted word growing over the space), captions that cover the product’s label, and product names with a missing capital (“Particle Skin vitamin” → “Particle Skin Vitamin Gummies”).',
   ] },
   { date: '30 Dec 2026', items: [
     '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',

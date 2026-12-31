@@ -1,0 +1,10 @@
+These are still frames from a video ad for {{BRAND}}, in order; each is preceded by its time. Your job is to LOOK at how the text is drawn, not to read it for meaning. Never repair what you see.
+For every frame that has caption text laid over the picture (not text printed on objects):
+- "drawn": the caption copied exactly as drawn. If two words touch or have no clear space between them, write them stuck together, e.g. "somewords" — do not add the space a reader would expect.
+- "gaps": only the pairs of neighbouring words on the same line whose space is wrong, as ["word|word", "none"] when the letters or their outlines touch or overlap, or ["word|word", "tight"] when the space is a thin sliver, much narrower than the caption's other spaces. Compare every pair with the caption's own letters. Leave out normal spaces; [] when all are normal.
+- "covers": where the caption lies on the product itself (the bottle, jar, tube or pouch — not a shipping box, hands or the background). Look at the product's outline and at the text printed on it:
+  "label" — the caption runs across the body of the product, over its label: any letter of the printed brand name or product name is behind the caption, or the caption crosses the product from side to side through its label. A tilted, small or partly blurred product counts too.
+  "edge" — the caption only touches the product's outer edge, its cap, or the small print at the very bottom, and the whole brand name and product name stay uncovered.
+  "no" — the caption doesn't lie on the product.
+- "product": when "covers" is "label", what is hidden, in a few words; otherwise null.
+Skip frames without a caption. Return ONLY JSON: {"frames":[{"t":1.5,"drawn":"...","gaps":[],"covers":"no","product":null}]}
