@@ -81,7 +81,7 @@ export function fixtureCall(path, { method = 'GET', body } = {}) {
         { id: 4, lane: 'SFY', url: 'opportunity:sfy-hand-skin', title: 'Why hands give your age away', products: ['Hand Cream'], opportunity: true },
       ],
       digest: { enabled: false, weekday: 1, hour: 9, webhook: true },
-      autopilot: { enabled: true, weekday: 0, hour: 7, per_week: 12, headline_hooks: 3 }, monday_submit: true, market: { new_ads: 3, brands: 3, run_at: ago(60 * 26) },
+      autopilot: { enabled: true, weekday: 0, hour: 7, video: 3, design: 3 }, monday_submit: true, market: { new_ads: 3, brands: 3, run_at: ago(60 * 26) },
       mix: { current: { Particle: { video: 4, static: 3 }, SFY: { video: 0, static: 2 }, GT: { video: 0, static: 1 }, WAC: { video: 0, static: 1 }, transfers: { video: 1, static: 0 } },
         history: [{ at: ago(60 * 24 * 3), changes: [{ lane: 'SFY', format: 'static', from: 1, to: 2, why: 'SFY statics won 4 of 5 tests — one more slot a week (1 → 2).' }, { lane: 'Particle', format: 'static', from: 4, to: 3, why: 'Particle statics won 1 of 6 tests — one slot fewer a week (4 → 3).' }] }] },
       language_bank: ['Barber asked if I dyed my hair.', 'My wife said I look younger.', 'No mess on the pillowcase.'],
@@ -214,7 +214,7 @@ export function fixtureCall(path, { method = 'GET', body } = {}) {
     const card = (id, title, subtitle, style, realistic, seconds, poster) => ({ id, title, subtitle, style, style_id: style, realistic, seconds, poster: `https://static-public-media.higgsfield.ai/ads-story-presets/${poster}.webp`, video: null });
     return {
       connected: true, lengths: [40, 60, 90, 120], read_at: new Date(Date.now() - 3 * 3600000).toISOString(), error: null,
-      settings: { enabled: true, per_day: 1, hour: 7, realistic_share: 0.8, length: 60 },
+      settings: { enabled: true, per_week: 2, hour: 7, realistic_share: 0.8, length: 60 },
       catalog: {
         styles: [], brand: { id: 'b1', name: 'Particle for Men' },
         cards: [

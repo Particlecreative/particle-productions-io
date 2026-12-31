@@ -11,6 +11,8 @@ import { shown } from '../lib/archived';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '🔮 Medium writes fewer briefs by itself: 8 a week at most (it was about 45), with the story films included. The products that spend the most come first. Briefs you ask for don’t count.',
+    '🔮 Medium’s briefs are built on what a winning ad really shows and says: it reads the ad scene by scene, its text and its headline, and the brief says what to keep from it and what is new. Before, it only knew the ad’s name and its numbers.',
     '📅 Dates in the Workload change only when someone in the studio changes them: the planner that used to move tasks by itself now only suggests.',
     '🔗 The studio’s request link is now for people who connect their Monday: press Connect with Monday once and every ticket is really from you. If you’re signed in to CP in the same browser with your Monday connected, you’re in already. There is no list of names to pick from any more.',
     '🤝 Partners outside Particle can still use the request link: they write their full name and work e-mail, and the ticket says NOT VERIFIED at the top so the studio checks with them first.',
@@ -103,6 +105,8 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '🔮 Medium writes fewer briefs by itself: 8 a week at most (it was about 45), with the story films included. The products that spend the most come first. Briefs you ask for don’t count.',
+    '🔮 Medium’s briefs are built on what a winning ad really shows and says: it reads the ad scene by scene, its text and its headline, and the brief says what to keep from it and what is new. Before, it only knew the ad’s name and its numbers.',
     '📅 The planner no longer moves your tasks by itself. When you start a task off its planned dates, or a day gets too full, it only suggests new dates, and someone in the studio decides. If a waiting task of yours moves to make room, you get a notification with the old and the new dates.',
     '🕘 When someone edits a script through a share link, CP first saves the script as it was. Open Versions to see it or bring it back.',
     '🔗 Tickets from the studio’s request link now come from people who connected their Monday, so the name on them is real. A ticket from an outside partner says NOT VERIFIED at the top: check with them before you start.',

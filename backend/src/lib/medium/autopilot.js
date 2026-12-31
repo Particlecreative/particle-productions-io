@@ -1,7 +1,8 @@
 /**
  * MEDIUM — the weekly run (spec §12) and the worker's clock.
- *   Autopilot (off until switched on): Sunday 07:00 Asia/Jerusalem — 20 videos + 20 statics for Particle direct across the
- *   top products by last-30-day spend (productPlan.js); the older mode plans Upspring's winners per lane (lane mix
+ *   Autopilot (off until switched on): Sunday 07:00 Asia/Jerusalem — a few videos + statics for Particle direct, shared
+ *   between the products by last-30-day spend (productPlan.js), 8 automatic briefs a week at most with the story films
+ *   (week.js; Tomer, 31 Dec 2026); the older mode plans Upspring's winners per lane (lane mix
  *   §5.7), skipping winners briefed in the last 30 days (cap 3 open briefs per winner) → ITERATE for video winners,
  *   REFRESH for static winners, plus transfers along the affinity map's strongest edges (§6.6). Caps: per_week.
  *   Outcomes (always on, free): once a day, AfterLife results → corpus winners + Medium's tests (outcomes.js).
@@ -10,6 +11,7 @@ const db = require('../../db');
 const { enqueue } = require('../captain/queue');
 const ranks = require('./ranks');   // Upspring ranks
 const { getConfig } = require('./config');
+const week = require('./week');
 
 const MONDAY_URL = (board, item) => `https://particle-for-men.monday.com/boards/${board}/pulses/${item}`;
 
@@ -64,7 +66,6 @@ async function runAutopilot({ actor = 'Medium autopilot', force = false } = {}) 
   const r = await ranks.winners({ limit: 500 });
   if (!r.available) return { skipped: `Upspring winners unavailable: ${r.reason}` };
   const { rows: rec } = await db.query(`SELECT request->>'source_key' AS k, COUNT(*)::int AS n FROM medium_briefs WHERE request->>'source_key' IS NOT NULL AND created_at > NOW() - INTERVAL '30 days' AND status NOT IN ('REJECTED', 'ERROR') GROUP BY 1`);
-  const { rows: thisWeek } = await db.query(`SELECT COUNT(*)::int AS n FROM medium_briefs WHERE created_at > NOW() - INTERVAL '7 days' AND source IN ('autopilot', 'generator', 'holiday')`);
   const { rows: edges } = await db.query('SELECT source, target, score FROM medium_affinity');
   const { rows: hk } = await db.query(`SELECT DISTINCT request->>'source_key' AS k FROM medium_briefs WHERE move = 'HEADLINE_HOOK' AND status NOT IN ('REJECTED', 'ERROR') AND created_at > NOW() - INTERVAL '60 days'`);
   const statics = (r.winners || []).filter(w => w.format === 'static' && w.product);
@@ -73,16 +74,21 @@ async function runAutopilot({ actor = 'Medium autopilot', force = false } = {}) 
   const hl = new Map(withHl.map(w => [w.key, w]));
   const winners = (r.winners || []).map(w => hl.get(w.key) || w);
   const ap = cfg.autopilot || {};
-  let plan, room;
+  let plan;
+  // what's left of the week: the films keep their own places, and nothing goes over the limit (week.js)
+  const q = week.quota(cfg), done = await week.written();
+  const room = Math.max(0, Math.min(q.video + q.design - done.briefs, week.WEEK_MAX - done.total));
+  if (!room) return { skipped: `Medium already wrote this week’s briefs (${done.total} since Sunday, ${week.WEEK_MAX} at most)` };
   if ((ap.mode || 'products') === 'products') {
     const products = await ranks.monthProducts();
     if (!products.length) return { skipped: 'No product spend from Upspring for the last 30 days yet' };
-    const v = Math.min(Math.max(Number(ap.video ?? 20), 0), 40), d = Math.min(Math.max(Number(ap.design ?? 20), 0), 40);
-    room = v + d;
-    plan = require('./productPlan').planProducts({ products, winners, recent: Object.fromEntries(rec.map(x => [x.k, x.n])), video: v, design: d, cap: Number(ap.max_per_product) || 4, lanes: ap.lanes?.length ? ap.lanes : ['Particle'], perWinner: Number(cfg.caps?.per_winner) || 3 });
+    const v = Math.min(q.video, Math.ceil(room * q.video / (q.video + q.design))), d = Math.min(q.design, room - v);
+    const { rows: mine } = await db.query(`SELECT product, format, COUNT(*)::int AS n FROM medium_briefs WHERE source = 'autopilot' AND request->>'week_plan' = 'true' AND move <> 'HIGGSFIELD_DRAMA' AND status <> 'ERROR' AND created_at > NOW() - INTERVAL '28 days' GROUP BY 1, 2`);
+    const had = {};
+    for (const x of mine) (had[x.product] ||= { video: 0, design: 0 })[x.format === 'video' ? 'video' : 'design'] += x.n;
+    plan = require('./productPlan').planProducts({ products, winners, recent: Object.fromEntries(rec.map(x => [x.k, x.n])), video: v, design: d, cap: Number(ap.max_per_product) || 2, had, lanes: ap.lanes?.length ? ap.lanes : ['Particle'], perWinner: Number(cfg.caps?.per_winner) || 3 });
     plan.forEach(p => { p.rank = products.findIndex(x => x.product === p.product) + 1; });
   } else {
-  room = Math.max(0, Math.min(Number(cfg.autopilot?.per_week) || 12, (Number(cfg.caps?.per_week) || 40) - thisWeek[0].n));
   plan = planWeek(winners, { mix: cfg.lane_mix, recent: Object.fromEntries(rec.map(x => [x.k, x.n])), perWeek: room, perWinner: Number(cfg.caps?.per_winner) || 3, edges, hooks: Number(cfg.autopilot?.headline_hooks ?? 3), hooked: Object.fromEntries(hk.map(x => [x.k, 1])) });
   }
   const batch = require('crypto').randomUUID();
@@ -94,10 +100,10 @@ async function runAutopilot({ actor = 'Medium autopilot', force = false } = {}) 
     const source = [why, built ? `Built on: ${built}` : (why ? 'No strong ad for this product yet — a new angle' : null)].filter(Boolean).join(' · ');
     const request = { lane: p.lane, format: p.format, move: p.move, product: p.product, source, source_key: w?.key || null, source_format: p.source_format || null, source_product: p.source_product || null, note: null, author: actor, batch_id: batch, autopilot: true,
       ...(p.move === 'HEADLINE_HOOK' ? { headline: p.headline, headline_from: p.headline_from, thumb: null } : {}) };
-    const { rows } = await db.query(`INSERT INTO medium_briefs (status, source, author, lane, product, format, move, request) VALUES ('QUEUED', 'autopilot', $1, $2, $3, $4, $5, $6) RETURNING id`,
-      [actor, p.lane, p.product, p.format, p.move, JSON.stringify(request)]);
-    ids.push(rows[0].id);
-    await enqueue('medium_generate', { brief_id: rows[0].id }, { dedupeKey: `medium_generate:${rows[0].id}`, priority: 6, maxAttempts: 1 });
+    const id = await week.addAutomatic({ author: actor, lane: p.lane, product: p.product, format: p.format, move: p.move, request });
+    if (!id) break;   // the week is full
+    ids.push(id);
+    await enqueue('medium_generate', { brief_id: id }, { dedupeKey: `medium_generate:${id}`, priority: 6, maxAttempts: 1 });
   }
   return { queued: ids.length, ids, room };
 }

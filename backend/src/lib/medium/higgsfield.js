@@ -14,6 +14,7 @@
 const db = require('../../db');
 const { enqueue } = require('../captain/queue');
 const { getConfig, PRODUCTS } = require('./config');
+const week = require('./week');
 
 // Live-action looks first; the rest are stylized (cartoon, clay, doll…). Singing ads aren't a drama.
 const REALISTIC = /^(micro drama|cinematic story)$/i;
@@ -215,10 +216,12 @@ async function queue(items, { author = 'Medium', source = 'manual', note = null,
         brand, ads_studio: it.product.ads_studio !== false, brand_in_ads_studio: !!it.brand_in_ads_studio || brand === 'Particle', product_url: it.product.url || null, brand_site: reg.site || null,
         ...(items.length > 1 ? { variant: { n: i + 1, of: items.length } } : {}) },
     };
-    const { rows } = await db.query(`INSERT INTO medium_briefs (status, source, author, lane, product, format, move, request) VALUES ('QUEUED', $1, $2, 'Particle', $3, 'video', 'HIGGSFIELD_DRAMA', $4) RETURNING id`,
-      [source === 'daily' ? 'autopilot' : 'generator', author, it.product.product, JSON.stringify(request)]);
-    ids.push(rows[0].id);
-    await enqueue('medium_generate', { brief_id: rows[0].id }, { dedupeKey: `medium_generate:${rows[0].id}`, priority: 6, maxAttempts: 1 });
+    let id;
+    if (source === 'daily') id = await week.addAutomatic({ author, lane: 'Particle', product: it.product.product, format: 'video', move: 'HIGGSFIELD_DRAMA', request });
+    else id = (await db.query(`INSERT INTO medium_briefs (status, source, author, lane, product, format, move, request) VALUES ('QUEUED', 'generator', $1, 'Particle', $2, 'video', 'HIGGSFIELD_DRAMA', $3) RETURNING id`, [author, it.product.product, JSON.stringify(request)])).rows[0].id;
+    if (!id) break;   // the week is full
+    ids.push(id);
+    await enqueue('medium_generate', { brief_id: id }, { dedupeKey: `medium_generate:${id}`, priority: 6, maxAttempts: 1 });
   }
   return { queued: ids.length, ids };
 }
@@ -231,19 +234,22 @@ async function usage() {
   return { used: Object.fromEntries(cards.rows.map(r => [r.k, r.n])), productsUsed: Object.fromEntries(prods.rows.map(r => [r.k, r.n])) };
 }
 
-/** The day's run: read the catalog, then queue today's briefs when switched on. */
+/** The day's run: read the catalog, then queue a film when one is due this week (2 a week → Sunday and Wednesday). */
 async function daily({ now = new Date() } = {}) {
   const cfg = await getConfig();
   const h = cfg.higgsfield || {};
   const out = { refreshed: await refresh().catch(e => ({ error: e.message })) };
   if (!h.enabled || out.refreshed.error) return out;
+  const done = await week.written();
+  const due = Math.min(week.filmsDue(week.quota(cfg).films, require('./autopilot').jerusalemNow(now).weekday) - done.films, week.WEEK_MAX - done.total);
+  if (due < 1) { out.queued = { queued: 0, reason: 'this week’s films are written' }; return out; }
   const st = await loadState();
   const added = (st.changes || []).filter(c => Date.now() - new Date(c.at).getTime() < 7 * 86400000).flatMap(c => (c.added_cards || []).map(x => x.id));
   const top = await require('./ranks').monthProducts().then(list => (list || []).map(p => p.product)).catch(() => []);
   const dayIndex = Math.floor(now.getTime() / 86400000);
   // the daily films are Particle's (its Ads Studio products, top sellers first)
   const particle = st.catalog ? { ...st.catalog, products: (st.catalog.products || []).filter(p => (p.brand || 'Particle') === 'Particle') } : null;
-  const items = pickDaily({ catalog: particle, n: Math.min(5, Math.max(1, Number(h.per_day) || 1)), realisticShare: Number(h.realistic_share ?? 0.8), added, ...(await usage()), topProducts: top, dayIndex, length: lengthOf(h.length || 60) });
+  const items = pickDaily({ catalog: particle, n: due, realisticShare: Number(h.realistic_share ?? 0.8), added, ...(await usage()), topProducts: top, dayIndex, length: lengthOf(h.length || 60) });
   out.queued = items.length ? await queue(items, { author: 'Medium (daily Higgsfield brief)', source: 'daily' }) : { queued: 0, reason: 'no catalog or products' };
   return out;
 }

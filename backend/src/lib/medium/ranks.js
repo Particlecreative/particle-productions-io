@@ -119,6 +119,9 @@ async function refresh() {
     const seen = new Set();
     const uniq = rows.filter(r => (seen.has(r.key) ? false : seen.add(r.key)));
     const prev = (await cached())?.data || {};
+    // Upspring's list no longer carries descriptions (seen 31 Dec 2026): ask for the new statics', the strongest spenders first
+    const known = prev.on_image || {};
+    await require('./adRead').describe(uniq.filter(r => r.format === 'static' && !r.descriptors && !(r.key in known)).sort((a, b) => b.spend - a.spend).slice(0, 60)).catch(() => 0);
     const { map, cost } = await readOnImage(uniq, prev.on_image || {}).catch(() => ({ map: prev.on_image || {}, cost: 0 }));
     const data = { rows: rank(uniq).map(r => ({ ...r, on_image: map[r.key] || null })), on_image: map, month, accounts: accounts.map(a => a.name), window: { start: ymd(start), end: ymd(end) }, rules: RULES, cost };
     await db.query('UPDATE medium_upspring_ranks SET data = $1, at = NOW(), error = NULL WHERE id = 1', [JSON.stringify(data)]);
@@ -148,7 +151,10 @@ async function status() {
     top_products: (c?.data?.month?.products || []).slice(0, 12) };
 }
 
+/** One ranked ad by its Upspring id. */
+async function byKey(key) { if (!key) return null; const c = await cached().catch(() => null); return (c?.data?.rows || []).find(r => r.key === String(key)) || null; }
+
 /** Last-30-day product spend (Particle direct), for the autopilot. */
 async function monthProducts() { const c = await cached().catch(() => null); return c?.data?.month?.products || []; }
 
-module.exports = { refresh, winners, status, monthProducts, rank, laneOf, productOf, fromUpspring, RULES };
+module.exports = { refresh, winners, status, byKey, monthProducts, rank, laneOf, productOf, fromUpspring, RULES };

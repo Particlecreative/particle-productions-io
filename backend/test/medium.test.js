@@ -534,10 +534,15 @@ test('language bank: comments are scrubbed of names, handles, links and emails',
   assert.equal(scrub('x'.repeat(500)).length, 400);
 });
 
-test('autopilot by product: 20 + 20, Particle only, spread across top spenders, built on each product\'s best ads', () => {
+test('autopilot by product: Particle only, shared by spend, built on each product\'s best ads', () => {
   const P = require('../src/lib/medium/productPlan');
-  assert.deepEqual(P.allocate(['A', 'B', 'C'], 7, 4).map(x => x.product), ['A', 'B', 'C', 'A', 'B', 'C', 'A']);
-  assert.equal(P.allocate(['A', 'B'], 20, 4).length, 8);                    // capped at 4 each
+  // by spend: the biggest gets a video and a static, then the next ones; nobody more than 2 a week
+  const list = [{ product: 'A', spend: 100 }, { product: 'B', spend: 40 }, { product: 'C', spend: 30 }, { product: 'D', spend: 20 }, { product: 'E', spend: 1 }];
+  const names = (had) => P.allocate(list, { video: 3, design: 3, had }).map(x => `${x.product}:${x.format}`);
+  assert.deepEqual(names(), ['A:video', 'A:design', 'B:video', 'C:design', 'D:video', 'B:design']);
+  assert.equal(P.allocate(list.slice(0, 2), { video: 3, design: 3 }).length, 4);          // capped at 2 each
+  // the next week remembers what they had: C and D come before a third for B
+  assert.deepEqual(names({ A: { video: 1, design: 1 }, B: { video: 1, design: 1 }, C: { video: 1, design: 0 }, D: { video: 0, design: 1 } }).slice(0, 4), ['A:video', 'A:design', 'C:design', 'B:video']);
   const spend = P.productSpend([
     { product: 'Neck Cream', lane: 'Particle', format: 'video', spend: 9000 }, { product: 'Neck Cream', lane: 'Particle', format: 'static', spend: 3000 },
     { product: 'Face Cream', lane: 'Particle', format: 'video', spend: 20000 }, { product: 'Face Cream', lane: 'SFY', format: 'static', spend: 50000 },
@@ -548,18 +553,20 @@ test('autopilot by product: 20 + 20, Particle only, spread across top spenders, 
   const winners = [W('fv1', 'Face Cream', 'video', 95), W('fv2', 'Face Cream', 'video', 70), W('fs1', 'Face Cream', 'static', 88),
     W('ns1', 'Neck Cream', 'static', 90, { headline: 'Your Neck Is Telling Everyone Your Age', headline_from: 'on the ad' }),
     W('hv1', 'Hand Cream', 'video', 40), W('sfy', 'Hand Cream', 'video', 99, { lane: 'SFY' })];
-  const plan = P.planProducts({ products, winners, video: 20, design: 20, cap: 4 });
-  assert.equal(plan.length, 40);
+  const plan = P.planProducts({ products, winners, video: 3, design: 3 });
+  assert.equal(plan.length, 6);
   assert.ok(plan.every(p => p.lane === 'Particle'));
   const vids = plan.filter(p => p.format === 'video'), stat = plan.filter(p => p.format === 'design');
-  assert.equal(vids.length, 20); assert.equal(stat.length, 20);
-  assert.equal(new Set(vids.map(p => p.product)).size, 6);                    // every top product gets videos
+  assert.equal(vids.length, 3); assert.equal(stat.length, 3);
+  // Face Cream spends three times the sixth product, so it gets a video and a static, and the sixth waits for next week
+  assert.deepEqual([...new Set(plan.map(p => p.product))].sort(), ['Face Cream', 'Face Wash', 'Hand Cream', 'Instant Eye Firming Cream', 'Neck Cream']);
   assert.deepEqual([vids[0].product, vids[0].move, vids[0].winner.key], ['Face Cream', 'ITERATE', 'fv1']);
-  assert.deepEqual([vids[1].product, vids[1].move, vids[1].headline], ['Neck Cream', 'HEADLINE_HOOK', 'Your Neck Is Telling Everyone Your Age']);
-  assert.deepEqual([vids[2].product, vids[2].move, vids[2].winner], ['Hand Cream', 'NEW_ANGLE', null]);   // 40th pct isn't strong; the SFY ad doesn't count
-  assert.deepEqual([stat[0].move, stat[0].winner.key], ['ITERATE', 'fs1']);
-  assert.deepEqual([stat[1].product, stat[1].move], ['Neck Cream', 'ITERATE']);
-  assert.ok(plan.filter(p => p.winner?.key === 'fv1').length <= 3);           // one ad isn't briefed more than 3 times
+  assert.deepEqual([stat[0].product, stat[0].move, stat[0].winner.key], ['Neck Cream', 'ITERATE', 'ns1']);
+  assert.deepEqual([vids[1].product, vids[1].move, vids[1].winner], ['Hand Cream', 'NEW_ANGLE', null]);   // 40th pct isn't strong; the SFY ad doesn't count
+  const neck = P.planProducts({ products: products.slice(1, 2), winners, video: 1, design: 0 });
+  assert.deepEqual([neck[0].move, neck[0].headline], ['HEADLINE_HOOK', 'Your Neck Is Telling Everyone Your Age']);
+  const much = P.planProducts({ products, winners, video: 20, design: 20, cap: 10 });
+  assert.ok(much.filter(p => p.winner?.key === 'fv1').length <= 3);           // one ad isn't briefed more than 3 times
 });
 
 test('request link: files uploaded through a link only work through that same link', () => {

@@ -47,8 +47,8 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
     try { await mediumApi.saveConfig(patch); notify(msg); await load(); reload?.(); } catch (e) { notify(e.message, true); } finally { setBusy(null); }
   };
   const runNow = async () => {
-    const n = cfg.autopilot?.mode === 'lanes' ? (cfg.autopilot?.per_week ?? 12) : (Number(cfg.autopilot?.video ?? 20) + Number(cfg.autopilot?.design ?? 20));
-    if (!window.confirm(`Run the autopilot now? Medium writes ${n} briefs for Particle’s top products by spend (about ${money(n * 0.15)}). They arrive over the next hour or two.`)) return;
+    const n = cfg.autopilot?.mode === 'lanes' ? (cfg.autopilot?.per_week ?? 6) : (Number(cfg.autopilot?.video ?? 3) + Number(cfg.autopilot?.design ?? 3));
+    if (!window.confirm(`Run the autopilot now? Medium writes what’s left of this week’s ${n} briefs (about ${money(n * 0.15)} for all of them). If they’re already written, nothing happens.`)) return;
     setBusy('ap');
     try { const r = await mediumApi.runAutopilot(); notify(r.skipped ? r.skipped : `${r.queued} briefs queued — they appear in the Strategy Room`); reload?.(); } catch (e) { notify(e.message, true); } finally { setBusy(null); }
   };
@@ -194,11 +194,11 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
               <input type="checkbox" checked={!!cfg.autopilot?.enabled} disabled={!isAdmin || busy === 'sw'} onChange={(e) => toggleSwitch({ autopilot: { ...cfg.autopilot, enabled: e.target.checked } }, e.target.checked ? 'Autopilot on — every Sunday 07:00' : 'Autopilot off')} />
               Weekly autopilot
             </label>
-            <p className="mt-1 text-[12.5px] trk-muted">Every Sunday 07:00 (Israel): <b>{cfg.autopilot?.video ?? 20} videos + {cfg.autopilot?.design ?? 20} statics</b> for Particle direct only (no SFY, GT or WAC), spread across the top products by spend over the last 30 days (Upspring) — up to {cfg.autopilot?.max_per_product ?? 4} per product, each built on that product’s best ads. About {money((Number(cfg.autopilot?.video ?? 20) + Number(cfg.autopilot?.design ?? 20)) * 0.15)} a week.</p>
+            <p className="mt-1 text-[12.5px] trk-muted">Every Sunday 07:00 (Israel): <b>{cfg.autopilot?.video ?? 3} videos + {cfg.autopilot?.design ?? 3} statics</b> for Particle direct only (no SFY, GT or WAC), shared between the products by spend over the last 30 days (Upspring), up to {cfg.autopilot?.max_per_product ?? 2} per product, each built on that product’s best ads. <b>8 automatic briefs a week at most</b>, story films included{cfg.higgsfield?.enabled === false ? '' : ` (${cfg.higgsfield?.per_week ?? 2} a week now)`}. Briefs someone asks for don’t count.</p>
             {isAdmin && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px]">
-                <label className="flex items-center gap-1.5">Videos <input type="number" min="0" max="40" className="trk-input !py-1 !w-[70px]" defaultValue={cfg.autopilot?.video ?? 20} onBlur={(e) => Number(e.target.value) !== Number(cfg.autopilot?.video ?? 20) && toggleSwitch({ autopilot: { ...cfg.autopilot, video: Math.min(40, Math.max(0, Number(e.target.value) || 0)) } }, 'Saved — from next Sunday')} /></label>
-                <label className="flex items-center gap-1.5">Statics <input type="number" min="0" max="40" className="trk-input !py-1 !w-[70px]" defaultValue={cfg.autopilot?.design ?? 20} onBlur={(e) => Number(e.target.value) !== Number(cfg.autopilot?.design ?? 20) && toggleSwitch({ autopilot: { ...cfg.autopilot, design: Math.min(40, Math.max(0, Number(e.target.value) || 0)) } }, 'Saved — from next Sunday')} /></label>
+                <label className="flex items-center gap-1.5">Videos <input type="number" min="0" max="8" key={`v${cfg.autopilot?.video ?? 3}`} className="trk-input !py-1 !w-[70px]" defaultValue={cfg.autopilot?.video ?? 3} onBlur={(e) => Number(e.target.value) !== Number(cfg.autopilot?.video ?? 3) && toggleSwitch({ autopilot: { ...cfg.autopilot, video: Math.min(8, Math.max(0, Number(e.target.value) || 0)) } }, 'Saved — from next Sunday')} /></label>
+                <label className="flex items-center gap-1.5">Statics <input type="number" min="0" max="8" key={`d${cfg.autopilot?.design ?? 3}`} className="trk-input !py-1 !w-[70px]" defaultValue={cfg.autopilot?.design ?? 3} onBlur={(e) => Number(e.target.value) !== Number(cfg.autopilot?.design ?? 3) && toggleSwitch({ autopilot: { ...cfg.autopilot, design: Math.min(8, Math.max(0, Number(e.target.value) || 0)) } }, 'Saved — from next Sunday')} /></label>
               </div>
             )}
             {isAdmin && <button type="button" className="trk-btn !py-1.5 mt-2" disabled={busy === 'ap'} onClick={runNow}>{busy === 'ap' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Run it now</button>}

@@ -109,6 +109,13 @@ async function buildContext(req, cfg) {
   const brand = [mustKnow, brainText(brain), claims.length ? `Approved claims for ${req.product}:\n${claims.map(c => `- ${c.title}`).join('\n')}` : `No approved claims sheet for ${req.product || 'this product'} yet — make the claims the brand already makes on its website (the website block above) in the same strength, and only those the brand rules support.`,
     offer ? `Offer calendar — ${offer.title}: ${offer.content}` : null].filter(Boolean).join('\n\n');
   const ev = [];
+  // what the ad behind this brief really shows and says, and two more of the product's best (31 Dec 2026)
+  let ads = { text: null, built_on: null };
+  if (winners.available && req.move !== 'HIGGSFIELD_DRAMA') {   // a story film isn't modelled on a 30-second ad
+    const source = await ranks.byKey(req.source_key).catch(() => null);
+    ads = await require('./adRead').adBlock({ source, others: (winners.winners || []).filter(w => w.winner || Number(w.percentile) >= 60) }).catch(() => ads);
+    if (ads.text) ev.push(ads.text);
+  }
   const fmtName = format === 'design' ? 'static' : 'video';
   if (winners.available && (winners.winners || []).length) ev.push(`${winners.other_products ? `Upspring winners — no ${fmtName} ad for ${winners.for_product} is ranked yet, so these are the lane's best ${fmtName} ads from other products. Borrow their pattern (hook, structure, proof device), never their product claims` : 'Upspring winners — Particle\'s own ads ranked on ROAS within their lane'} (last 90 days):\n${winners.winners.slice(0, 5).map(w => `- ${w.label} — ${w.product || ''} · ${w.percentile != null ? `${w.percentile}th pct` : ''} · spend $${Math.round(w.spend || 0).toLocaleString()} · ROAS ${w.roas != null ? Number(w.roas).toFixed(2) : '?'}${w.on_image ? ` · on-image headline “${w.on_image}”` : ''}${w.headlines?.[0] ? ` · Meta headline “${w.headlines[0]}”` : ''} (Upspring)`).join('\n')}`);
   else ev.push(`Upspring winners: ${winners.available ? `none ranked for ${req.product || 'this product'} as ${fmtName} yet` : `not available (${winners.reason || 'unknown'})`}. Don't invent numbers — write [Upspring] where a number would go and base the Why on the corpus or the account read.`);
@@ -127,7 +134,7 @@ async function buildContext(req, cfg) {
     if (signal) ev.push(signal);
   }
   if ((cfg.language_bank || []).length) ev.push(`Customer language bank — how customers talk. Borrow their words and themes for hooks and supers where they fit naturally. Phrases that report a result someone noticed ("my wife said I look younger") are testimonial lines — give them to the AI Creator (Higgsfield) or real creator delivering the testimonial, keeping the result within the approved claims.\n${cfg.language_bank.slice(0, 20).map(p => `- “${p}”`).join('\n')}`);
-  return { lane, format, kind, move: req.move || null, brain, facts, claims, examples, templates, donors, winners, brand, surveys: surveys.used, evidence: ev.join('\n\n') };
+  return { lane, format, kind, move: req.move || null, brain, facts, claims, examples, templates, donors, winners, brand, surveys: surveys.used, built_on: ads.built_on, evidence: ev.join('\n\n') };
 }
 
 /** The Higgsfield story-film instructions for one brief (pure — tested). h = request.higgsfield (+ recipe). */
@@ -453,7 +460,7 @@ async function runGenerate({ brief_id }) {
     const w = await writeWithStyle(writerPrompt(ctx, req, cfg), cfg, meta);
     cost += w.cost;
     const base = { kind: w.out.kind || ctx.kind, ticket_name: w.out.ticket_name, fields: w.out.fields, lines: w.out.lines, style: w.style, exemplar_ids: ctx.examples.map(e => e.id),
-      evidence: { items: w.out.evidence, winners: ctx.winners.available ? (ctx.winners.winners || []).slice(0, 5).map(({ descriptors, copy, ...x }) => x) : { available: false, reason: ctx.winners.reason, source: 'Upspring' }, examples: ctx.examples.map(e => ({ id: e.id, item_id: e.item_id, name: e.name })), ...(transfer ? { transfer } : {}), ...(headline ? { headline } : {}), ...(ctx.surveys?.length ? { surveys: ctx.surveys } : {}) } };
+      evidence: { items: w.out.evidence, winners: ctx.winners.available ? (ctx.winners.winners || []).slice(0, 5).map(({ descriptors, copy, ...x }) => x) : { available: false, reason: ctx.winners.reason, source: 'Upspring' }, ...(ctx.built_on ? { built_on: ctx.built_on } : {}), examples: ctx.examples.map(e => ({ id: e.id, item_id: e.item_id, name: e.name })), ...(transfer ? { transfer } : {}), ...(headline ? { headline } : {}), ...(ctx.surveys?.length ? { surveys: ctx.surveys } : {}) } };
     if (!w.style.passed) {
       await setRow(row.id, { ...base, status: 'DROPPED', error: `Failed the house-style check twice: ${w.style.failures.join(' · ')}`, cost_usd: cost });
       return { dropped: true };

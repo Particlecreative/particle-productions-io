@@ -30,12 +30,12 @@ const DEFAULTS = {
   // Where Medium's tickets land (CP's token; lane in the name — Tomer's choices, 11 Nov 2026). "Form Requests" on both boards.
   monday_groups: { video: 'new_group__1', design: 'new_group__1' },
   // Weekly autopilot (spec §12): Sunday 07:00 Asia/Jerusalem Medium picks winners and queues briefs. Off until switched on.
-  // Weekly autopilot (Tomer, 11 Nov 2026): 20 videos + 20 statics, Particle direct only, across the top products by
-  // last-30-day spend (Upspring), at most 4 per product per format. mode 'lanes' = the older lane-mix plan.
-  autopilot: { enabled: false, weekday: 0, hour: 7, mode: 'products', video: 20, design: 20, lanes: ['Particle'], max_per_product: 4, per_week: 12, headline_hooks: 3 },
-  // Higgsfield story films (Tomer, 15 Nov 2026): every day from `hour`, read the Ads Studio catalog (free) and write
-  // `per_day` drama briefs — mostly realistic (realistic_share), new story cards first, top products by spend.
-  higgsfield: { enabled: true, per_day: 1, hour: 7, realistic_share: 0.8, length: 60 },
+  // 31 Dec 2026 (Tomer: "8 at most, instead of about 45"): 3 videos + 3 statics on Sunday + 2 story films in the week, Particle
+  // direct only, shared by last-30-day spend (Upspring), at most 2 per product. week.js holds the limit. mode 'lanes' = the older plan.
+  autopilot: { enabled: false, weekday: 0, hour: 7, mode: 'products', video: 3, design: 3, lanes: ['Particle'], max_per_product: 2, per_week: 6, headline_hooks: 3 },
+  // Higgsfield story films (Tomer, 15 Nov 2026): every day from `hour`, read the Ads Studio catalog (free); `per_week` drama
+  // briefs, spread over the week and inside the limit of 8 (week.js) — mostly realistic (realistic_share), new story cards first, top products by spend.
+  higgsfield: { enabled: true, per_week: 2, hour: 7, realistic_share: 0.8, length: 60 },
   // Market Watch (Upspring Public API): brands to watch (empty → Upspring's peers of Particle on the first run), Sundays 06:00
   market_watch: { countries: 'US', brands: [], max_brands: 10 },
   // A link to one creative in the Upspring app, with {id} where the creative id goes (set from one real link)
@@ -56,7 +56,7 @@ const DEFAULTS = {
     { name: 'Clearstep', tokens: ['clearstep', 'clear step'], campaigns: ['Clearstep Launch'], products: ['Antifungal Foot Treatment', 'Antifungal Nail Repair'] },
   ],
   lane_mix: { Particle: { video: 3, static: 3 }, SFY: { video: 2, static: 2 }, GT: { video: 1, static: 0 }, WAC: { video: 0, static: 2 }, transfers: { video: 2, static: 2 } },
-  caps: { per_week: 40, per_winner: 3, transfer_tests_per_product: 2 },
+  caps: { per_winner: 3, transfer_tests_per_product: 2 },
   models: { writer: 'claude-sonnet-5-5', analyst: 'claude-opus-5-5', scorer: 'claude-sonnet-5-5' },
   // The full house style guide (learned from the corpus). Empty = the built-in summary in prompts/writer.txt.
   style_guide: '',
@@ -177,6 +177,7 @@ async function saveConfig(patch, brandId = 'particle') {
   const current = rows[0]?.medium_config || {};
   // arrays and long text replace, objects merge
   const next = merge(typeof current === 'string' ? JSON.parse(current) : current, clean);
+  if ('autopilot' in clean || 'higgsfield' in clean) require('./week').check(merge(DEFAULTS, next));
   await db.query('UPDATE settings SET medium_config = $1 WHERE brand_id = $2', [JSON.stringify(next), brandId]);
   return getConfig(brandId);
 }

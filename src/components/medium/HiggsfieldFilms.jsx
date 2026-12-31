@@ -210,18 +210,18 @@ export default function HiggsfieldFilms({ notify, onOpen, onQueued, isAdmin }) {
         <div className="flex flex-wrap items-center gap-3">
           <CalendarClock size={18} />
           <div className="flex-1 min-w-[240px]">
-            <div className="font-semibold" style={{ color: 'var(--trk-text)' }}>Every day, on its own</div>
+            <div className="font-semibold" style={{ color: 'var(--trk-text)' }}>Every week, on its own</div>
             <div className="text-[13.5px] trk-muted">
               {s.enabled
-                ? `From ${String(s.hour ?? 7).padStart(2, '0')}:00 Medium reads what changed in Ads Studio and writes ${s.per_day || 1} film brief${(s.per_day || 1) === 1 ? '' : 's'} — ${(SHARE.find(([v]) => v === Number(s.realistic_share ?? 0.8)) || [0, 'mostly realistic'])[1].toLowerCase()}, ${LENGTH_LABEL[s.length || 60] || `${s.length}s`}. They wait for you in Briefs.`
+                ? `${s.per_week ?? 2} film brief${(s.per_week ?? 2) === 1 ? '' : 's'} a week${{ 1: ' (Sunday)', 2: ' (Sunday and Wednesday)' }[s.per_week ?? 2] || ''}, inside the limit of 8 automatic briefs — ${(SHARE.find(([v]) => v === Number(s.realistic_share ?? 0.8)) || [0, 'mostly realistic'])[1].toLowerCase()}, ${LENGTH_LABEL[s.length || 60] || `${s.length}s`}. They wait for you in Briefs.`
                 : 'Off — Medium still reads what changed in Ads Studio every morning, but writes no films on its own.'}
             </div>
           </div>
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={`trk-btn ${s.enabled ? 'primary' : ''}`} disabled={busy === 'daily'} onClick={() => saveDaily({ enabled: !s.enabled })}>{s.enabled ? 'On' : 'Off'}</button>
-              <select className="trk-input !w-auto" aria-label="Films per day" value={s.per_day || 1} onChange={(e) => saveDaily({ per_day: Number(e.target.value) })}>
-                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} a day</option>)}
+              <select className="trk-input !w-auto" aria-label="Films per week" value={s.per_week ?? 2} onChange={(e) => saveDaily({ per_week: Number(e.target.value) })}>
+                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} a week</option>)}
               </select>
               <select className="trk-input !w-auto" aria-label="Look" value={Number(s.realistic_share ?? 0.8)} onChange={(e) => saveDaily({ realistic_share: Number(e.target.value) })}>
                 {SHARE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
