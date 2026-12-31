@@ -1027,7 +1027,7 @@ const CATEGORIES = [
       {
         id: 'settings', icon: '⚙️', label: 'Settings',
         summary: 'List customization, integrations, branding, improvement tickets.',
-        keywords: ['settings', 'stage', 'type', 'list', 'integration', 'drive', 'monday', 'branding', 'ticket', 'connection', 'health', 'not working'],
+        keywords: ['settings', 'stage', 'type', 'list', 'integration', 'drive', 'monday', 'branding', 'ticket', 'connection', 'health', 'not working', 'ai', 'spend', 'limit', 'cost', 'credits'],
         content: [
           { type: 'guide', title: 'Lists', steps: [
             'Customize: Stages, Statuses, Product Types, Crew Positions, Dealer Types, Payment Methods, Invoice Types.',
@@ -1042,6 +1042,11 @@ const CATEGORIES = [
             'Shows whether every service CP needs works: Monday, Frame.io, Figma, Dropbox, Google, Slack, BambooHR, the AI services, the TV numbers, and CP’s own backups and workers.',
             'CP looks by itself every few minutes. When something stops, admins get a notification that says what it affects and how to fix it, and another one when it works again.',
             'Problems are at the top, with a button that opens the right place to fix them. “Check now” looks at everything at once.',
+          ]},
+          { type: 'guide', title: 'AI spend (admins)', steps: [
+            'Shows what CP pays for AI (Claude, Gemini, voices and pictures), per month and per day, and which part of CP used it. Click a part to see its features.',
+            'Monthly limit: write an amount in dollars. When the month reaches it, CP starts no more paid AI until the 1st or until you raise it. A brief or check that’s already running finishes; the next ones wait and continue by themselves. Admins get a message at 80% and at the limit.',
+            'The whole team in Higgsfield: the credits everyone used this month, per day and per model. People make these in Higgsfield itself, so CP’s limit doesn’t stop them.',
           ]},
           { type: 'guide', title: 'Branding', steps: [
             'Set colors (primary, secondary, accent), upload logo, choose font.',

@@ -62,7 +62,7 @@ async function analyzeTransfer(req, ctx, cfg) {
     "- prerequisites: one entry each for 'claims allow the promise', 'proof exists', 'lane article exists' (only for SFY/GT/WAC; otherwise ok=yes, note 'not a magazine lane'), 'not saturated in the last 60 days'",
     "- verdict: go | rewrite (the promise must change to fit the target's claims) | block (the target can't carry this concept). Missing claims-sheet entries alone are 'rewrite', not 'block'.",
   ].filter(Boolean).join('\n\n');
-  const r = await claude.ask({ content: [{ type: 'text', text: prompt }], schema: PLAN_SCHEMA, model: cfg.models?.analyst || 'claude-opus-5-5', effort: 'medium', maxTokens: 6000, what: 'transfer plan' });
+  const r = await claude.ask({ feature: 'medium.transfer', content: [{ type: 'text', text: prompt }], schema: PLAN_SCHEMA, model: cfg.models?.analyst || 'claude-opus-5-5', effort: 'medium', maxTokens: 6000, what: 'transfer plan' });
   return { plan: { axis, source, target, edge: edge ? { score: Number(edge.score), note: edge.note } : null, ...r.json, needs_article: target.lane !== 'Particle' && !req.article_url && !articles.length }, cost: r.cost_usd };
 }
 

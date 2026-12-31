@@ -46,7 +46,7 @@ async function parse(text) {
   const t = String(text || '').trim();
   if (t.length < 200) throw Object.assign(new Error('Paste the whole email (select all in Gmail, copy, paste)'), { status: 400 });
   if (!/outersignal|the signal|share of buyers|persona/i.test(t)) throw Object.assign(new Error('That doesn’t look like OuterSignal’s “The Signal” email'), { status: 400 });
-  const stream = getAnthropic().beta.messages.stream({
+  const stream = getAnthropic('medium.signal').beta.messages.stream({
     model: MODEL, max_tokens: 4000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
     system: SYSTEM, messages: [{ role: 'user', content: `<email>\n${t.slice(0, 30000)}\n</email>` }],

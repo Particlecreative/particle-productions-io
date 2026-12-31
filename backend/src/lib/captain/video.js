@@ -209,10 +209,10 @@ async function checkDeliverable({ d, round, ctx, cfg, posting, master }) {
     const look = (async () => {
       const t0 = Date.now();
       const frames = await Frames.extractFrames(tmp, seconds);
-      const s = await gemini.checkFrames({ frames, prompt: Frames.buildFramesPrompt(brand?.name), model: engine.model, prices: cfg.prices || {} });
+      const s = await gemini.checkFrames({ frames, prompt: Frames.buildFramesPrompt(brand?.name), model: engine.model });
       return { ...s, count: frames.length, total_ms: Date.now() - t0 };
     })().catch(e => ({ frames: [], cost_usd: 0, error: String(e.message).slice(0, 300) }));
-    const [r, stills] = await Promise.all([gemini.checkVideo({ path: tmp, name: `${base.item_name} · ${d.label} · r${round.round}`, prompt, model: engine.model, prices: cfg.prices || {} }).catch(async (e) => { await look; throw e; }), look]);
+    const [r, stills] = await Promise.all([gemini.checkVideo({ path: tmp, name: `${base.item_name} · ${d.label} · r${round.round}`, prompt, model: engine.model }).catch(async (e) => { await look; throw e; }), look]);
     if (stills.error) console.error('[captain] second look failed:', stills.error);
     // Brief-match: the item's brief passed pre-flight → compare with the approved on-screen text and voiceover
     const matched = ctx.approved ? matchVideo(ctx.approved.lines, { onScreen: r.on_screen_text || [], voiceover: r.voiceover || [] }, { variant: d.variant, size: d.size }) : [];

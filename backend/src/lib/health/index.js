@@ -80,16 +80,9 @@ function message(list, now = Date.now()) {
 
 async function tell(list) {
   if (!list.length) return;
-  const text = message(list);
-  const { rows } = await db.query("SELECT id, email, super_admin FROM users WHERE role = 'Admin' AND deleted_at IS NULL AND COALESCE(active, true)");
-  await require('../notify/store').notify({ userIds: rows.map(r => r.id), type: 'connection', message: text, link: PAGE,
-    meta: { good: list.every(x => x.tell === 'back') } }).catch(e => console.warn('[health] bell:', e.message));
-  if (await require('../notify/slackDm').dmOwner(text, PAGE)) return;
-  const to = rows.filter(r => r.super_admin && r.email).map(r => r.email);
-  const mailer = require('../finance/mailer');
   const first = list[0];
-  if (to.length) await mailer.queue({ kind: 'connection', to, noShadow: true, subject: list.length === 1 ? `CP: ${first.check.name} ${first.tell === 'back' ? 'works again' : 'needs attention'}` : `CP: ${list.length} connections changed`,
-    html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${mailer.esc(text).replace(/\n/g, '<br>')}</div>` }).catch(e => console.warn('[health] mail:', e.message));
+  await require('../notify/admins').tellAdmins({ text: message(list), link: PAGE, good: list.every(x => x.tell === 'back'),
+    subject: list.length === 1 ? `CP: ${first.check.name} ${first.tell === 'back' ? 'works again' : 'needs attention'}` : `CP: ${list.length} connections changed` });
 }
 
 async function ask(check, prev) {

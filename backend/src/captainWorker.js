@@ -23,6 +23,9 @@ const medium = { corpus: require('./lib/medium/corpus'), writer: require('./lib/
   const concurrency = Math.min(Math.max(Number(cfg?.worker?.concurrency) || 1, 1), 2);
   startWorker({
     concurrency,
+    // over CP's monthly AI limit these wait in the queue, so no ticket gets an error note
+    paid: new Set(['video_check', 'design_check', 'brief_check', 'brief_batch', 'medium_generate', 'medium_freeform', 'medium_improve', 'medium_market', 'medium_ranks',
+      'medium_account_read', 'brand_site_read', 'brain_brand_sort']),
     handlers: {
       video_check: runVideoJob,
       autopilot_review: (p) => require('./lib/captain/autopilot').review(p),   // a ticket entered a review status

@@ -124,7 +124,7 @@ const PDF_SCHEMA = {
 
 /** PDF → scenes, read by Claude (the words copied as written, line breaks kept). */
 async function readPdfWithClaude({ base64, fileName }, deps) {
-  const client = deps.client || core.getAnthropicClient();
+  const client = deps.client || require('../anthropic').getAnthropic('scripts.import');
   const stream = client.beta.messages.stream({
     model: 'claude-opus-5-5',
     max_tokens: 32000,

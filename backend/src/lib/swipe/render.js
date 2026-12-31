@@ -104,7 +104,7 @@ async function capCheck(runId, mode, cfg) {
 async function generate(prompt, refs, choice, { elements = [], context, aspect = '9:16', timeoutMs = 6 * 60 * 1000 }) {
   const hf = require('../higgsfield');
   const e = choice.engine?.info || {};
-  const opts = { aspect, model: choice.model, params: choice.params, refRole: e.ref_role || 'image_references', maxRefs: e.max_refs || 14, context, timeoutMs };
+  const opts = { aspect, model: choice.model, params: choice.params, refRole: e.ref_role || 'image_references', maxRefs: e.max_refs || 14, context, timeoutMs, feature: 'swipe.picture', credits: choice.engine?.credits };
   try {
     return await hf.generateImage(prompt, refs, opts);
   } catch (err) {

@@ -137,7 +137,7 @@ function marketOf(perf) {
  * Generate the narrative. Fields listed in `locked` (edited by a human) are kept from `previous`.
  */
 async function generateNarrative(report, { previous = null, force = false } = {}) {
-  const client = getAnthropic();
+  const client = getAnthropic('creative.summary');
   const input = compactInput(report);
 
   const stream = client.beta.messages.stream({

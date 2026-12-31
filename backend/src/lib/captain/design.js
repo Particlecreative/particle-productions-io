@@ -195,7 +195,7 @@ async function runDesignJob(payload) {
     const lane = brand.default ? laneOf({ names: [item?.name, name], text: item?.brief?.concept || '' }, cfg).name : null;
     const brain = await loadBrain({ discipline: 'design', product: item?.product, campaign: item?.campaign, department: item?.department, brand: brand.name, lane });
     const prompt = PROMPT.replaceAll('{{BRAND_ABOUT}}', brand.about).replaceAll('{{BRAND}}', brand.name).replace('{{END_PUNCT}}', () => EP.PROMPT_RULE).replace('{{BRAIN}}', brainText(brain)).replace('{{BRIEF}}', briefBlock(item)).replace('{{LAYERS}}', layersBlock(frames));
-    const r = await claude.checkDesign({ images: images.map(({ bytes, ...i }) => i), prompt, model: engine.model, prices: cfg.prices || {} });
+    const r = await claude.checkDesign({ images: images.map(({ bytes, ...i }) => i), prompt, model: engine.model });
 
     const known = new Set(frames.flatMap(f => [f.id, ...f.texts.map(t => t.id)]));
     // Brief-match: the item's brief passed pre-flight → compare the layers with the approved copy

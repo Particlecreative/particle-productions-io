@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const db = require('../db');
+const meter = require('./ai/meter');
 
 const MCP_URL = 'https://mcp.higgsfield.ai/mcp';
 const OAUTH = 'https://mcp.higgsfield.ai/oauth2';
@@ -265,9 +266,12 @@ async function uploadMedia(session, refs) {
  * opts: aspect ('16:9' default, Swipe asks '9:16'), context (shown in Higgsfield's history), and for Swipe's engine choice
  * model (any Higgsfield image model id), params (its own settings, e.g. { resolution: '2k', quality: 'high' }),
  * refRole ('image_references' or 'image' — what that model calls a reference) and maxRefs.
+ * feature (as named in lib/ai/features.js) and credits (the engine's price) are for the AI spend page.
  */
 async function generateImage(prompt, referenceImages = [], opts = {}) {
+  await meter.gate(opts.feature);
   const session = await openSession();
+  const paid = () => meter.picture(opts.credits ?? 2, { feature: opts.feature, model: opts.model || IMAGE_MODEL });   // Nano Banana Pro at 2k is 2 credits
   const refs = referenceImages.filter(r => r?.base64 && REF_TYPES[(r.mimeType || 'image/jpeg').toLowerCase()]).slice(0, Math.max(0, Math.min(16, opts.maxRefs ?? 14)));
 
   // Reference photos go into Higgsfield's storage first — a generation takes their media ids, not the bytes
@@ -286,6 +290,7 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
     const w = await callTool(session, 'jobs_wait', { jobs: [{ index: 0, job_id: jobId }], timeout_seconds: 15 });
     const job = w.jobs?.[0];
     if (job?.status === 'completed' && job.result_url) {
+      await paid();
       const r = await fetch(job.result_url, { signal: AbortSignal.timeout(60000) });
       if (!r.ok) throw new HiggsfieldError(`The finished frame couldn't be downloaded from Higgsfield (${r.status})`);
       const original = Buffer.from(await r.arrayBuffer());
@@ -299,7 +304,10 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
         ? "Higgsfield's content filter blocked this frame — try rewording the scene"
         : `Higgsfield couldn't make this frame (${job?.error || job?.status || 'failed'}) — try again`, { status: 422 });
     }
-    if (Date.now() > deadline) throw new HiggsfieldError('Higgsfield is taking too long with this frame — try again', { status: 504 });
+    if (Date.now() > deadline) {
+      await paid();   // it still finishes there, and is paid
+      throw new HiggsfieldError('Higgsfield is taking too long with this frame — try again', { status: 504 });
+    }
     if (!w.timed_out) await sleep(Math.min(Math.max(w.poll_after_seconds || 5, 2), 15) * 1000);
   }
 }
@@ -309,6 +317,7 @@ async function generateImage(prompt, referenceImages = [], opts = {}) {
  * or a photo of our own as { base64, mimeType } (the real product photo from its sheet). Returns PNG bytes (transparent).
  */
 async function removeBackground(source, { timeoutMs = 3 * 60 * 1000 } = {}) {
+  await meter.gate('swipe.cutout');
   const session = await openSession();
   // a finished generation's job id, or a photo of our own ({ base64, mimeType }) that goes up first
   const mediaId = typeof source === 'string' ? source : (await uploadMedia(session, [source]))[0];
@@ -321,6 +330,7 @@ async function removeBackground(source, { timeoutMs = 3 * 60 * 1000 } = {}) {
     const w = await callTool(session, 'jobs_wait', { jobs: [{ index: 0, job_id: id }], timeout_seconds: 15 });
     const job = w.jobs?.[0];
     if (job?.status === 'completed' && job.result_url) {
+      await meter.picture(1, { feature: 'swipe.cutout', model: 'background_remover' });   // 1 credit each
       const r = await fetch(job.result_url, { signal: AbortSignal.timeout(60000) });
       if (!r.ok) throw new HiggsfieldError(`The cut-out couldn't be downloaded from Higgsfield (${r.status})`);
       return Buffer.from(await r.arrayBuffer());

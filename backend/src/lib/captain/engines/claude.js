@@ -3,13 +3,7 @@
  * Same call shape CP's Creative Weekly narrative uses in production (beta stream + output_config json_schema).
  */
 const { getAnthropic } = require('../../anthropic');
-
-// USD per 1M tokens (Anthropic list prices, Nov 2026) for the cost column; override in Settings → prices.
-const DEFAULT_PRICES = {
-  'claude-sonnet-5-5': { in: 2, out: 10 },
-  'claude-opus-5-5': { in: 4, out: 20 },
-  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
-};
+const { claudeUsd } = require('../../ai/prices');
 
 const ISSUE_SCHEMA = {
   type: 'object',
@@ -40,10 +34,10 @@ const configured = () => !!process.env.ANTHROPIC_API_KEY;
 
 /**
  * One structured Claude call: content blocks in, JSON matching `schema` out (output_config json_schema).
- * Returns { json, model, usage, ms, cost_usd }.
+ * feature: what it's for, as named in lib/ai/features.js. Returns { json, model, usage, ms, cost_usd }.
  */
-async function ask({ content, schema, model = 'claude-sonnet-5-5', effort = 'medium', maxTokens = 16000, prices = {}, what = 'check' }) {
-  const client = getAnthropic();
+async function ask({ content, schema, model = 'claude-sonnet-5-5', effort = 'medium', maxTokens = 16000, feature, what = 'check' }) {
+  const client = getAnthropic(feature);
   const t0 = Date.now();
   const req = {
     model,
@@ -63,25 +57,21 @@ async function ask({ content, schema, model = 'claude-sonnet-5-5', effort = 'med
   const text = (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   let json;
   try { json = JSON.parse(text); } catch { throw new Error('Claude returned an unreadable answer'); }
-  const u = msg.usage || {};
-  const p = prices[model] || DEFAULT_PRICES[model] || DEFAULT_PRICES['claude-sonnet-5-5'];
-  const inTok = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-  const cost = (inTok * p.in + (u.output_tokens || 0) * p.out) / 1e6;
-  return { json, model: msg.model || model, usage: u, ms: Date.now() - t0, cost_usd: Number(cost.toFixed(5)) };
+  return { json, model: msg.model || model, usage: msg.usage || {}, ms: Date.now() - t0, cost_usd: Number(claudeUsd(msg.usage, model, { servedBy: msg.model }).toFixed(5)) };
 }
 
 /**
  * images: [{ label, mime, data (base64) }] — one per frame, in the same order as the layer list.
  * Returns { issues, model, usage, ms, cost_usd }.
  */
-async function checkDesign({ images, prompt, model = 'claude-sonnet-5-5', prices = {} }) {
+async function checkDesign({ images, prompt, model = 'claude-sonnet-5-5' }) {
   const content = [];
   for (const img of images) {
     content.push({ type: 'text', text: img.label });
     content.push({ type: 'image', source: { type: 'base64', media_type: img.mime || 'image/jpeg', data: img.data } });
   }
   content.push({ type: 'text', text: prompt });
-  const { json, ...r } = await ask({ content, schema: ISSUE_SCHEMA, model, prices, what: 'design check' });
+  const { json, ...r } = await ask({ content, schema: ISSUE_SCHEMA, model, feature: 'captain.design', what: 'design check' });
   return { issues: Array.isArray(json.issues) ? json.issues : [], ...r };
 }
 
@@ -126,9 +116,9 @@ const BRIEF_SCHEMA = {
   },
 };
 
-async function checkBrief({ prompt, model = 'claude-sonnet-5-5', prices = {} }) {
-  const { json, ...r } = await ask({ content: [{ type: 'text', text: prompt }], schema: BRIEF_SCHEMA, model, effort: 'medium', maxTokens: 12000, prices, what: 'brief check' });
+async function checkBrief({ prompt, model = 'claude-sonnet-5-5' }) {
+  const { json, ...r } = await ask({ content: [{ type: 'text', text: prompt }], schema: BRIEF_SCHEMA, model, effort: 'medium', maxTokens: 12000, feature: 'captain.brief', what: 'brief check' });
   return { issues: Array.isArray(json.issues) ? json.issues : [], claims: Array.isArray(json.claims) ? json.claims : [], ...r };
 }
 
-module.exports = { configured, ask, checkDesign, checkBrief, DEFAULT_PRICES, ISSUE_SCHEMA, BRIEF_SCHEMA };
+module.exports = { configured, ask, checkDesign, checkBrief, ISSUE_SCHEMA, BRIEF_SCHEMA };

@@ -265,7 +265,7 @@ async function copyFor(card, tpl, { ticket = {} } = {}) {
 <ticket_supporting_text>${String(ticket.supporting || '').slice(0, 2500)}</ticket_supporting_text>
 Map the copy.`;
   const { getAnthropic } = require('../anthropic');
-  const stream = getAnthropic().beta.messages.stream({
+  const stream = getAnthropic('swipe.layout').beta.messages.stream({
     model: 'claude-opus-5-5', max_tokens: 4000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low', format: { type: 'json_schema', schema: COPY_SCHEMA } },
     system: COPY_SYSTEM, messages: [{ role: 'user', content: user }],
@@ -275,8 +275,7 @@ Map the copy.`;
   const valid = new Set(Object.values(tpl.frames).flatMap(f => f.texts.map(t => t.id)));
   const out = {};
   try { for (const r of JSON.parse(text).replacements || []) if (valid.has(r.node_id)) out[r.node_id] = String(r.text).slice(0, 400); } catch { /* keep the designer's text */ }
-  const u = msg.usage || {};
-  return { replacements: out, usd: ((u.input_tokens || 0) * 5 + (u.output_tokens || 0) * 25) / 1e6 };
+  return { replacements: out, usd: require('../ai/prices').claudeUsd(msg.usage, 'claude-opus-5-5', { servedBy: msg.model }) };
 }
 
 module.exports = { paint, textStyle, toSpec, textsOf, pickPhoto, applyCopy, refsOf, svgIdsOf, framesBySize, houseSections, sectionThumbs, template, copyFor, COPY_SCHEMA };

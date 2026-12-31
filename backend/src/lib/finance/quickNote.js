@@ -30,7 +30,7 @@ Never invent facts. If the note doesn't name who approved, approved_by is null.`
 async function parse({ text, context = {}, approvers = [] }) {
   const t = String(text || '').trim().slice(0, 4000);
   if (!t) throw Object.assign(new Error('Write or dictate the note first'), { status: 400 });
-  const client = getAnthropic();
+  const client = getAnthropic('finance.note');
   const stream = client.beta.messages.stream({
     model: MODEL,
     max_tokens: 8000, // Opus 5.5 always thinks; the thinking counts toward this

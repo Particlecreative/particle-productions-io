@@ -94,7 +94,7 @@ const toScenes = (scenes) => (scenes || []).map((s, i) => ({
 })).filter((s) => s.location || s.what_we_see || s.what_we_hear);
 
 async function askJson({ client, system, user, schema, maxTokens = 16000, effort = 'medium' }) {
-  const c = client || require('../anthropic').getAnthropic();
+  const c = client || require('../anthropic').getAnthropic('scripts.write');
   const stream = c.beta.messages.stream({
     model: MODEL,
     max_tokens: maxTokens,

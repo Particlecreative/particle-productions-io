@@ -5,18 +5,13 @@
  * gemini-2.5-pro is closed to new API users.
  */
 const fs = require('fs');
+const meter = require('../../ai/meter');
+const { geminiUsd } = require('../../ai/prices');
 
 const G = 'https://generativelanguage.googleapis.com';
 const headers = (extra = {}) => ({ 'x-goog-api-key': process.env.GEMINI_API_KEY, ...extra });
 const configured = () => !!process.env.GEMINI_API_KEY;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-// USD per 1M tokens — ESTIMATES for the cost column; check Google's price page and adjust in Settings → prices.
-const DEFAULT_PRICES = {
-  'gemini-3.8-flash': { in: 0.5, out: 3 },
-  'gemini-3.1-pro-preview': { in: 2, out: 12 },
-  'gemini-3-flash-preview': { in: 0.5, out: 3 },
-};
 
 async function upload(path, displayName, mime = 'video/mp4') {
   const size = fs.statSync(path).size;
@@ -42,6 +37,7 @@ async function upload(path, displayName, mime = 'video/mp4') {
 async function remove(file) { await fetch(`${G}/v1beta/${file.name}`, { method: 'DELETE', headers: headers() }).catch(() => null); }
 
 async function generate(model, file, prompt, extra) {
+  await meter.gate('captain.video');
   const r = await fetch(`${G}/v1beta/models/${model}:generateContent`, {
     method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), signal: AbortSignal.timeout(300000),
     body: JSON.stringify({
@@ -51,6 +47,7 @@ async function generate(model, file, prompt, extra) {
   });
   const d = await r.json().catch(() => null);
   if (!r.ok) throw Object.assign(new Error(`Gemini ${r.status}: ${d?.error?.message?.slice(0, 300) || 'request failed'}`), { status: r.status });
+  await meter.gemini(d?.usageMetadata, { feature: 'captain.video', model });
   return d;
 }
 
@@ -65,7 +62,7 @@ function parseJson(text) {
  * Check one video file. Returns { issues, on_screen_text, model, usage, ms, cost_usd, raw }.
  * Throws on API errors (the caller records the check as an error and says so on Monday).
  */
-async function checkVideo({ path, name, prompt, model = 'gemini-3.8-flash', prices = {} }) {
+async function checkVideo({ path, name, prompt, model = 'gemini-3.8-flash' }) {
   if (!configured()) throw new Error('GEMINI_API_KEY is not set on the server');
   const t0 = Date.now();
   const file = await upload(path, name);
@@ -87,14 +84,11 @@ async function checkVideo({ path, name, prompt, model = 'gemini-3.8-flash', pric
       if (!json) throw new Error(`Gemini did not return valid JSON (finish: ${first.candidates?.[0]?.finishReason || '?'}, ${textOf(first).length} chars)`);
     }
     const u = d.usageMetadata || {};
-    const p = prices[model] || DEFAULT_PRICES[model] || DEFAULT_PRICES['gemini-3.8-flash'];
-    const outTokens = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
-    const cost = ((u.promptTokenCount || 0) * p.in + outTokens * p.out) / 1e6;
     return {
       issues: Array.isArray(json.issues) ? json.issues : [],
       on_screen_text: Array.isArray(json.on_screen_text) ? json.on_screen_text : [],
       voiceover: Array.isArray(json.voiceover) ? json.voiceover : [],
-      model, usage: u, ms: Date.now() - t0, cost_usd: Number(cost.toFixed(5)), raw: json,
+      model, usage: u, ms: Date.now() - t0, cost_usd: Number(geminiUsd(u, model).toFixed(5)), raw: json,
     };
   } finally {
     await remove(file);
@@ -104,12 +98,13 @@ async function checkVideo({ path, name, prompt, model = 'gemini-3.8-flash', pric
 /**
  * The second look: still frames in one request, sharp (lib/captain/frames.js). frames: [{ t, data }] → { frames, usage, ms, cost_usd }.
  */
-async function checkFrames({ frames, prompt, model = 'gemini-3.8-flash', prices = {} }) {
+async function checkFrames({ frames, prompt, model = 'gemini-3.8-flash' }) {
   if (!configured()) throw new Error('GEMINI_API_KEY is not set on the server');
   if (!frames?.length) return { frames: [], usage: null, ms: 0, cost_usd: 0 };
   const t0 = Date.now();
   const parts = frames.flatMap(f => [{ text: `t=${f.t}` }, { inline_data: { mime_type: 'image/jpeg', data: f.data } }]);
   const ask = async () => {
+    await meter.gate('captain.video');
     const r = await fetch(`${G}/v1beta/models/${model}:generateContent`, {
       method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), signal: AbortSignal.timeout(180000),
       body: JSON.stringify({ contents: [{ role: 'user', parts: [...parts, { text: prompt }] }],
@@ -117,6 +112,7 @@ async function checkFrames({ frames, prompt, model = 'gemini-3.8-flash', prices 
     });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw Object.assign(new Error(`Gemini ${r.status}: ${d?.error?.message?.slice(0, 300) || 'request failed'}`), { status: r.status });
+    await meter.gemini(d?.usageMetadata, { feature: 'captain.video', model });
     return d;
   };
   let d;
@@ -124,9 +120,7 @@ async function checkFrames({ frames, prompt, model = 'gemini-3.8-flash', prices 
   const json = parseJson(d?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '');
   if (!Array.isArray(json?.frames)) throw new Error(`Gemini did not return valid JSON for the frames (finish: ${d?.candidates?.[0]?.finishReason || '?'})`);
   const u = d.usageMetadata || {};
-  const p = prices[model] || DEFAULT_PRICES[model] || DEFAULT_PRICES['gemini-3.8-flash'];
-  const cost = ((u.promptTokenCount || 0) * p.in + ((u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) * p.out) / 1e6;
-  return { frames: json.frames, usage: u, ms: Date.now() - t0, cost_usd: Number(cost.toFixed(5)) };
+  return { frames: json.frames, usage: u, ms: Date.now() - t0, cost_usd: Number(geminiUsd(u, model).toFixed(5)) };
 }
 
-module.exports = { configured, checkVideo, checkFrames, DEFAULT_PRICES };
+module.exports = { configured, checkVideo, checkFrames };

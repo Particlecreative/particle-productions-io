@@ -22,30 +22,16 @@ const figma = require('./figma');
 const { getConfig } = require('./config');
 const { brandOf } = require('./brand');
 const { brandGuide } = require('./brandScope');
+const { getAnthropic } = require('../anthropic');
+const { claudeUsd } = require('../ai/prices');
+const meter = require('../ai/meter');
 
 const MODELS = { bulk: 'claude-sonnet-5-5', distil: 'claude-opus-5-5' };
-// USD per 1M tokens (Anthropic first-party list prices); the Batch API bills half.
-const PRICES = { 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 }, 'claude-haiku-5-5': { in: 0.1, out: 0.5 } };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
-let client = null;
-function anthropic() {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not configured');
-  if (!client) {
-    const Anthropic = require('@anthropic-ai/sdk');
-    client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 15 * 60 * 1000, maxRetries: 3 });
-  }
-  return client;
-}
-
-function costOf(usage, model, { batch = false } = {}) {
-  const p = PRICES[model] || PRICES[MODELS.bulk];
-  const u = usage || {};
-  const usd = ((u.input_tokens || 0) * p.in + (u.cache_creation_input_tokens || 0) * p.in * 1.25
-    + (u.cache_read_input_tokens || 0) * p.in * 0.1 + (u.output_tokens || 0) * p.out) / 1e6;
-  return batch ? usd / 2 : usd;
-}
+const anthropic = () => getAnthropic('captain.learn', { timeout: 15 * 60 * 1000, maxRetries: 3 });
+const costOf = (usage, model, { batch = false } = {}) => claudeUsd(usage, model, { batch });
 
 // ── state ────────────────────────────────────────────────────────────────────
 async function latestRun() {
@@ -106,6 +92,7 @@ async function collect(runId, step, model, onResult) {
         if (r.result.type === 'succeeded') {
           const msg = r.result.message;
           usd += costOf(msg.usage, model, { batch: true });
+          await meter.claude(msg, { feature: 'captain.learn', asked: model, batch: true, ref: `batch:${b.id}:${r.custom_id}` });
           if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') { bad++; await onResult(r.custom_id, null, msg.stop_reason); } else { ok++; await onResult(r.custom_id, msg, null); }
         } else { bad++; await onResult(r.custom_id, null, r.result.type); }
       }
@@ -752,4 +739,4 @@ async function runLearn({ pilot = false, only = null, fast = false } = {}) {
   }
 }
 
-module.exports = { runLearn, classifyRequests, bucketLines, normAuthor, costOf, CLASSIFY_SCHEMA, BRAIN_SCHEMA, brainSchema, MODELS, PRICES };
+module.exports = { runLearn, classifyRequests, bucketLines, normAuthor, costOf, CLASSIFY_SCHEMA, BRAIN_SCHEMA, brainSchema, MODELS };

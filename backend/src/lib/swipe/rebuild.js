@@ -10,6 +10,7 @@
 const { spawn } = require('child_process');
 const db = require('../../db');
 const { getAnthropic } = require('../anthropic');
+const { claudeUsd } = require('../ai/prices');
 const { FONT } = require('./layout');
 
 const MODEL = 'claude-opus-5-5';
@@ -82,7 +83,7 @@ function to900(buffer) {
 async function readMap(renderBytes, card) {
   const img = await to900(renderBytes) || renderBytes;
   const copy = { headline: card.headline, subhead: card.subhead, cta: card.cta, badge: card.badge };
-  const stream = getAnthropic().beta.messages.stream({
+  const stream = getAnthropic('swipe.layout').beta.messages.stream({
     model: MODEL, max_tokens: 4000,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: MAP_SCHEMA } },
@@ -97,9 +98,7 @@ async function readMap(renderBytes, card) {
   const text = (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   let map;
   try { map = JSON.parse(text); } catch { throw new Error('The layout map came back unreadable'); }
-  const u = msg.usage || {};
-  const usd = ((u.input_tokens || 0) * 5 + (u.cache_read_input_tokens || 0) * 0.5 + (u.cache_creation_input_tokens || 0) * 6.25 + (u.output_tokens || 0) * 25) / 1e6;
-  return { map: tidy(map), usd };
+  return { map: tidy(map), usd: claudeUsd(msg.usage, MODEL, { servedBy: msg.model }) };
 }
 
 const hex = (h, d = '#FFFFFF') => (/^#[0-9a-f]{6}$/i.test(String(h || '').trim()) ? String(h).trim().toUpperCase() : d);

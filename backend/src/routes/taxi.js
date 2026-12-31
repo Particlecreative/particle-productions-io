@@ -4,15 +4,6 @@ const { verifyJWT } = require('../middleware/auth');
 
 router.use(verifyJWT);
 
-let _anthropic = null;
-function getAnthropicClient() {
-  if (!_anthropic) {
-    const Anthropic = require('@anthropic-ai/sdk');
-    _anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 105000, maxRetries: 1 });
-  }
-  return _anthropic;
-}
-
 // The structured transport plan the model maintains and returns every turn.
 const PLAN_TOOL = {
   name: 'set_transport_plan',
@@ -129,7 +120,7 @@ router.post('/:productionId/chat', async (req, res) => {
       .filter(m => m && (m.role === 'user' || m.role === 'assistant') && (m.content ?? '') !== '')
       .map(m => ({ role: m.role, content: String(m.content) }));
 
-    const client = getAnthropicClient();
+    const client = require('../lib/anthropic').getAnthropic('production.transport');
     const final = await client.beta.messages.stream({
       model: 'claude-opus-5',
       max_tokens: 8000,

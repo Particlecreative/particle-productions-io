@@ -97,7 +97,7 @@ async function readLine(lineId) {
   const { rows: pr } = await db.query('SELECT * FROM productions WHERE id = $1', [li.production_id]);
   const prod = pr[0];
   const content = await readFile(li.invoice_url);
-  const client = getAnthropic();
+  const client = getAnthropic('finance.invoice');
   const stream = client.beta.messages.stream({
     model: MODEL,
     max_tokens: 8000, // Opus 5.5 always thinks; the thinking counts toward this

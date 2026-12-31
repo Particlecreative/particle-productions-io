@@ -35,7 +35,7 @@ async function generateFor(runId, conceptId, prompt, { by = null, choice = null 
   // the engine the person picked (Backpanel default, or the regenerate picker) — Nano Banana Pro when none
   const pick = await require('./engines').resolveChoice(choice || cfg.engine);
   const img = await higgsfield.generateImage(fullPrompt(scene) + (refs.length ? '\nFollow the attached reference for composition and mood only — do not copy its text, logos or product.' : ''), refs,
-    { aspect: '9:16', context: `Swipe — ${c.card.name}`, model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs });
+    { aspect: '9:16', feature: 'swipe.picture', credits: pick.engine?.credits, context: `Swipe — ${c.card.name}`, model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs });
   const { rows: [saved] } = await db.query('INSERT INTO swipe_images (run_id, concept_id, prompt, mime, bytes, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
     [runId, conceptId, scene, img.mimeType || 'image/jpeg', img.buffer, by]);
   const card = { ...c.card, image_prompt: scene, image_id: saved.id, image_at: new Date().toISOString() };

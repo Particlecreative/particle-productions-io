@@ -4,6 +4,7 @@ const crypto  = require('crypto');
 const { google } = require('googleapis');
 const { verifyJWT } = require('../middleware/auth');
 const higgsfield = require('../lib/higgsfield');
+const meter = require('../lib/ai/meter');
 const ScriptText = require('../lib/scriptText');
 const ScriptComments = require('../lib/scriptComments');
 const Saves = require('../lib/scriptSaves');   // two tabs can't write over each other (30 Dec 2026)
@@ -72,6 +73,7 @@ async function uploadToGeminiFileAPI(buffer, mimeType, displayName) {
 
 // Call Gemini with a file reference (video/large files)
 async function callGeminiWithFile(prompt, fileUri, mimeType) {
+  await meter.gate('scripts.video');
   const apiKey = process.env.GEMINI_API_KEY;
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -88,6 +90,7 @@ async function callGeminiWithFile(prompt, fileUri, mimeType) {
   );
   if (!resp.ok) throw new Error(`Gemini API error: ${resp.statusText}`);
   const data = await resp.json();
+  await meter.gemini(data.usageMetadata, { feature: 'scripts.video', model: 'gemini-2.5-flash' });
   return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
@@ -577,7 +580,7 @@ router.post('/temp/ai-generate', async (req, res) => {
       }
     }
 
-    const text = await callClaude(enrichedPrompt, SCENE_SYSTEM_PROMPT);
+    const text = await callClaude(enrichedPrompt, SCENE_SYSTEM_PROMPT, [], 'scripts.write');
     const scenes = parseSceneJson(text);
     res.json({ scenes });
   } catch (err) {
@@ -656,7 +659,7 @@ Return ONLY valid JSON:
   {"shot_number": 2, "description": "..."}
 ]}`;
 
-    const result = await callClaude(prompt, 'You are a film director. Return only JSON.');
+    const result = await callClaude(prompt, 'You are a film director. Return only JSON.', [], 'scripts.edit');
     let parsed = { shots: [{ shot_number: 1, description: whatWeSee || 'Scene visual' }] };
     try {
       const match = result.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim().match(/\{[\s\S]*\}/);
@@ -930,7 +933,7 @@ router.post('/:id/ai-generate', async (req, res) => {
       fullPrompt = `Current script:\n${JSON.stringify(current_scenes, null, 2)}\n\nInstruction: ${prompt}`;
     }
 
-    const text = await callClaude(fullPrompt, SCENE_SYSTEM_PROMPT);
+    const text = await callClaude(fullPrompt, SCENE_SYSTEM_PROMPT, [], 'scripts.write');
     const scenes = parseSceneJson(text);
 
     // Auto-save version before replacing
@@ -1116,7 +1119,7 @@ router.delete('/:id/shoot/refs/:refId', async (req, res) => {
 
 // ── Editor AI tools (Tomer, 2 Dec 2026: "do all" — AI on a selection, fit to length, script check, version compare) ──
 async function claudeJSON({ system, user, schema, effort = 'low', max_tokens = 4000 }) {
-  const stream = require('../lib/anthropic').getAnthropic().beta.messages.stream({
+  const stream = require('../lib/anthropic').getAnthropic('scripts.edit').beta.messages.stream({
     model: 'claude-opus-5-5', max_tokens, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort, format: { type: 'json_schema', schema } }, system, messages: [{ role: 'user', content: user }],
   }, { maxRetries: 1 });
@@ -1270,7 +1273,7 @@ async function writeFramePrompt({ title, scenes, sceneIndex, character_profiles,
     product: product_info?.name || null,
     previous_scene: sc(scenes[sceneIndex - 1]), this_scene: sc(scenes[sceneIndex]), next_scene: sc(scenes[sceneIndex + 1]),
   });
-  const stream = require('../lib/anthropic').getAnthropic().beta.messages.stream({
+  const stream = require('../lib/anthropic').getAnthropic('scripts.image').beta.messages.stream({
     model: 'claude-opus-5-5', max_tokens: 1500, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low', format: { type: 'json_schema', schema: FRAME_SCHEMA } },
     system: FRAME_SYSTEM, messages: [{ role: 'user', content: `<scenes>${user}</scenes>\nWrite the frame.` }],
@@ -1354,7 +1357,7 @@ async function makeAiImage(scriptId, body) {
   const { buffer: imgBuffer, mimeType } = await higgsfield.generateImage(imagePrompt, refImages, {
     model: pick.model, params: pick.params, aspect: body.aspect === '9:16' ? '9:16' : '16:9',
     refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs,
-    context: `Storyboard — ${rows[0].title} — scene ${sceneIndex + 1}`, timeoutMs: 5 * 60 * 1000,
+    feature: 'scripts.image', credits: pick.engine?.credits, context: `Storyboard — ${rows[0].title} — scene ${sceneIndex + 1}`, timeoutMs: 5 * 60 * 1000,
   });
   const ext = mimeType.includes('png') ? 'png' : 'jpg';
 
@@ -1428,7 +1431,7 @@ Return ONLY valid JSON:
 {"characters": [{"name": "...", "description": "...", "scenes": [1, 2, 3]}]}
 If no specific characters found, return {"characters": []}`;
 
-    const text = await callClaude(prompt, 'You are a script analyst. Return only valid JSON.');
+    const text = await callClaude(prompt, 'You are a script analyst. Return only valid JSON.', [], 'scripts.edit');
     const cleaned = text.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
     const { characters } = JSON.parse(cleaned);
 
@@ -1471,7 +1474,7 @@ Return ONLY valid JSON:
 
 Return ONLY the JSON, nothing else.`;
 
-    const result = await callClaude(prompt, 'You extract product and brand names from ad scripts. Return only JSON.');
+    const result = await callClaude(prompt, 'You extract product and brand names from ad scripts. Return only JSON.', [], 'scripts.image');
     let parsed = { product_name: '' };
     try {
       const match = result.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim().match(/\{[\s\S]*\}/);
@@ -1496,7 +1499,7 @@ Be specific enough that an AI image generator can reproduce this person consiste
 Name/role: ${name || 'unknown'}
 Return ONLY a 2-3 sentence description, no preamble.`;
 
-    const description = await callClaude(prompt, 'You are a visual description specialist for AI image generation.', [{ base64: imageBase64, mimeType: mimeType || 'image/jpeg' }]);
+    const description = await callClaude(prompt, 'You are a visual description specialist for AI image generation.', [{ base64: imageBase64, mimeType: mimeType || 'image/jpeg' }], 'scripts.image');
 
     res.json({ description: description.trim() });
   } catch (err) {
@@ -1716,17 +1719,6 @@ const CHAT_TOOLS = [
   },
 ];
 
-let _anthropic = null;
-function getAnthropicClient() {
-  if (!_anthropic) {
-    const Anthropic = require('@anthropic-ai/sdk');
-    // nginx cuts the upstream at 120s — keep the SDK below that so the user
-    // gets a real error message instead of a blank 504.
-    _anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 105000, maxRetries: 1 });
-  }
-  return _anthropic;
-}
-
 router.post('/:id/chat', async (req, res) => {
   try {
     const { messages, selected_text, scene_id, reference_url } = req.body;
@@ -1818,7 +1810,7 @@ ${scenesSummary || '(script is empty — no scenes yet)'}${contextNote}`;
     while (claudeMessages.length && claudeMessages[0].role !== 'user') claudeMessages.shift();
     if (claudeMessages.length === 0) return res.status(400).json({ error: 'No valid messages' });
 
-    const client = getAnthropicClient();
+    const client = require('../lib/anthropic').getAnthropic('scripts.chat');
     const stream = client.beta.messages.stream({
       model: 'claude-opus-5',
       max_tokens: 16000,
@@ -2266,6 +2258,7 @@ async function elevenLabsTTS(text, voiceIdOverride, options = {}) {
     .trim()
     .substring(0, 2500);
   if (!cleanText) throw new Error('No text to synthesize after cleaning');
+  await meter.gate('scripts.voice');
   const speed = typeof options.speed === 'number' ? Math.max(0.25, Math.min(4.0, options.speed)) : 1.0;
   const stability = typeof options.stability === 'number' ? options.stability : 0.5;
   const similarity_boost = typeof options.similarity_boost === 'number' ? options.similarity_boost : 0.75;
@@ -2298,12 +2291,14 @@ async function elevenLabsTTS(text, voiceIdOverride, options = {}) {
       });
       if (res2.ok) {
         const buffer2 = Buffer.from(await res2.arrayBuffer());
+        await meter.voice(cleanText.length, { feature: 'scripts.voice', model: 'eleven_multilingual_v2' });
         return buffer2.toString('base64');
       }
     }
     throw new Error(`ElevenLabs error: ${res.status} — ${err.slice(0, 200)}`);
   }
   const buffer = Buffer.from(await res.arrayBuffer());
+  await meter.voice(cleanText.length, { feature: 'scripts.voice', model: 'eleven_turbo_v2_5' });
   return buffer.toString('base64');
 }
 

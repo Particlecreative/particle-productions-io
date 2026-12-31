@@ -173,7 +173,7 @@ async function runBriefCheck(body, { trigger = 'medium', actor = null, force = f
 
   try {
     const prompt = buildPrompt({ req, brand, lane, brain, facts, hasArticle });
-    const r = await claude.checkBrief({ prompt, model: engine.model, prices: cfg.prices || {} });
+    const r = await claude.checkBrief({ prompt, model: engine.model });
     const ids = new Set(req.lines.map(l => l.id));
     const ai = cleanAiIssues(r.issues, ids);
     const all = R.dedupeIssues([...rules.issues, ...ai, ...claimsToIssues(r.claims, { ids, product: req.product, lane, hasArticle })]).filter(notReported);

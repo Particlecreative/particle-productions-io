@@ -4,6 +4,7 @@
  * Google Drive, the Claude / Gemini callers, the numbered-lines import, and the import itself (importScenes).
  * POST /api/scripts/import answers exactly as before: it now calls importScenes(req.body).
  */
+const meter = require('./ai/meter');
 const crypto  = require('crypto');
 const { google } = require('googleapis');
 const mammoth = require('mammoth');
@@ -15,17 +16,6 @@ const DRIVE_FOLDER_ID = process.env.DRIVE_FOLDER_ID;
 
 /** An error the user can fix: the route answers with its status (400 / 413) and message instead of a 500. */
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, code, expose: true });
-
-let _anthropic = null;
-function getAnthropicClient() {
-  if (!_anthropic) {
-    const Anthropic = require('@anthropic-ai/sdk');
-    // nginx cuts the upstream at 120s — keep the SDK below that so the user
-    // gets a real error message instead of a blank 504.
-    _anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 105000, maxRetries: 1 });
-  }
-  return _anthropic;
-}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -88,32 +78,16 @@ async function driveUploadBuffer({ drive, fileName, buffer, mimeType, subfolder 
   return `https://drive.google.com/thumbnail?id=${file.data.id}&sz=w2000`;
 }
 
-async function callClaude(prompt, systemPrompt, images = []) {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not configured in .env');
+/** feature: what it's for, as named in lib/ai/features.js. */
+async function callClaude(prompt, systemPrompt, images = [], feature = 'scripts.import') {
   const content = [];
   for (const { base64, mimeType } of images) {
     content.push({ type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } });
   }
   content.push({ type: 'text', text: prompt });
-  const resp = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 8192,
-      system: systemPrompt,
-      messages: [{ role: 'user', content }],
-    }),
+  const data = await require('./anthropic').getAnthropic(feature).messages.create({
+    model: 'claude-sonnet-4-6', max_tokens: 8192, system: systemPrompt, messages: [{ role: 'user', content }],
   });
-  if (!resp.ok) {
-    const err = await resp.json().catch(() => ({}));
-    throw new Error(`Claude API error: ${err.error?.message || resp.statusText}`);
-  }
-  const data = await resp.json();
   // A cut-off answer is half a JSON object — say so instead of failing on JSON.parse
   if (data.stop_reason === 'max_tokens') throw new Error('The script is too long for the AI to write out in one go. Try a shorter request or split the script.');
   return data.content[0].text;
@@ -122,6 +96,7 @@ async function callClaude(prompt, systemPrompt, images = []) {
 // Gemini 2.5 Flash — text/file import
 async function callGemini(prompt, fileBase64, mimeType) {
   if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY not configured in .env');
+  await meter.gate('scripts.import');
   const parts = [{ text: prompt }];
   if (fileBase64) parts.push({ inline_data: { mime_type: mimeType, data: fileBase64 } });
   const resp = await fetch(
@@ -137,6 +112,7 @@ async function callGemini(prompt, fileBase64, mimeType) {
     throw new Error(`Gemini API error: ${resp.statusText} — ${errText.slice(0, 200)}`);
   }
   const data = await resp.json();
+  await meter.gemini(data.usageMetadata, { feature: 'scripts.import', model: 'gemini-2.5-flash' });
   return data.candidates[0].content.parts[0].text;
 }
 const SCENE_SYSTEM_PROMPT = `You are a professional script writer and storyboard creator.
@@ -299,7 +275,7 @@ async function linesToScenesDetailed(lines, docName, { client } = {}) {
   const numbered = shown
     .map((l, i) => `${i + 1}${l.table ? ` [table ${l.table} · row ${l.row} · col ${l.col}]` : ''}: ${l.text}`)
     .join('\n');
-  const stream = (client || getAnthropicClient()).beta.messages.stream({
+  const stream = (client || require('./anthropic').getAnthropic('scripts.import')).beta.messages.stream({
     model: 'claude-opus-5-5',
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
@@ -615,7 +591,6 @@ Return ONLY this JSON object with NO markdown:
 
 module.exports = {
   httpError,
-  getAnthropicClient,
   getGoogleDrive,
   driveUploadBuffer,
   callClaude,

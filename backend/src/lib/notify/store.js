@@ -17,7 +17,7 @@ const TYPES = {
   requests: { label: 'Tickets you asked for: ready for review, done, stuck', on: true },
   invite: { label: 'People you invited: joined CP, connected Monday / BambooHR', on: true },
   hr: { label: 'My HR: clock-in / clock-out reminders and time-off answers', on: true },
-  connection: { label: 'A connection stops working (admins)', on: true },
+  connection: { label: 'A connection stops working, or the AI limit is close (admins)', on: true },
   team: { label: 'Every move of the team in CP (super admins)', on: true },
 };
 const DEFAULTS = { types: Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, v.on])), toast: true, desktop: false, slack: true, quiet_hours: null };

@@ -35,6 +35,12 @@ async function finish(id, result = null) {
   await db.query(`UPDATE captain_jobs SET status = 'done', finished_at = NOW(), result = $2, locked_at = NULL WHERE id = $1`, [id, result ? JSON.stringify(result) : null]);
 }
 
+/** Out of AI budget: the job waits for the 1st or for a higher limit, without using up a try (lib/ai/meter.js). */
+async function wait(job, err) {
+  await db.query(`UPDATE captain_jobs SET status = 'queued', attempts = GREATEST(attempts - 1, 0), last_error = $2, locked_at = NULL, run_after = NOW() + INTERVAL '30 minutes' WHERE id = $1`,
+    [job.id, String(err.message).slice(0, 2000)]);
+}
+
 async function fail(job, err) {
   const retry = job.attempts < job.max_attempts && !err?.noRetry;
   const backoff = Math.min(60 * 2 ** (job.attempts - 1), 1800);
@@ -58,10 +64,10 @@ async function heartbeat(extra = {}) {
 }
 
 /**
- * Run the worker loop forever. handlers = { [kind]: async (payload, job) => result }.
+ * Run the worker loop forever. handlers = { [kind]: async (payload, job) => result }. paid: the kinds that use AI.
  * concurrency 1 by default — checks are mostly waiting on Frame.io/Gemini, and one at a time keeps the server calm.
  */
-function startWorker({ handlers, concurrency = 1, pollMs = 3000 } = {}) {
+function startWorker({ handlers, concurrency = 1, pollMs = 3000, paid = new Set() } = {}) {
   let running = 0, stopped = false;
   const lane = async () => {
     while (!stopped) {
@@ -72,7 +78,12 @@ function startWorker({ handlers, concurrency = 1, pollMs = 3000 } = {}) {
       const handler = handlers[job.kind];
       try {
         if (!handler) throw Object.assign(new Error(`No handler for job kind "${job.kind}"`), { noRetry: true });
-        const result = await handler(job.payload || {}, job);
+        const work = () => handler(job.payload || {}, job);
+        const meter = require('../ai/meter');
+        if (paid.has(job.kind)) {
+          try { await meter.gate(job.kind); } catch (e) { await wait(job, e); continue; }
+        }
+        const result = await (paid.has(job.kind) ? meter.started(work) : work());
         await finish(job.id, result);
       } catch (e) {
         const retried = await fail(job, e).catch(() => false);

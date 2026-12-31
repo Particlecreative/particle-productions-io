@@ -220,7 +220,7 @@ function referenceBlock(examples) {
 }
 
 async function draftTicket({ form, messages, draft, board, userName, userBrands = [], config, files, batch = null }) {
-  const client = getAnthropic();
+  const client = getAnthropic('studio.ticket');
   const refs = config ? referenceBlock(await styleExamples(config).catch(() => null)) : '';
   // Files to read + every link in the chat, placed in the first message so later turns reuse the cache
   const src = await sources.gather({ messages, fileIds: files }).catch(() => ({ blocks: [], summary: [] }));
@@ -364,7 +364,7 @@ function cleanPlan(raw, { batchSize = 0, fileNames = [] } = {}) {
  * { mode: 'single' | 'multi' | 'ask', reply, choices, tickets: [{ ref, title, board, focus, update, files }] }.
  */
 async function planTickets({ messages, batch = [], userName, files, fileNames = [] }) {
-  const client = getAnthropic();
+  const client = getAnthropic('studio.ticket');
   const src = await sources.gather({ messages, fileIds: files }).catch(() => ({ blocks: [], summary: [] }));
   const current = (Array.isArray(batch) ? batch : []).slice(0, MAX_BATCH).map((t, i) => ({ ref: i, title: String(t?.title || '').slice(0, 120), board: t?.board === 'design' ? 'design' : 'video', ready: !!t?.ready }));
   const context = {

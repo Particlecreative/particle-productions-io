@@ -47,7 +47,7 @@ function normalizePlan(plan) {
 /** Plain words → a plan (one Sonnet call, ~1–2¢). Nothing is written yet. */
 async function planMass(text) {
   const claude = require('../captain/engines/claude');
-  const r = await claude.ask({
+  const r = await claude.ask({ feature: 'medium.mass',
     content: [{ type: 'text', text: [
       'You plan a batch of ad briefs for Particle (men\'s skincare and grooming, men 50+). A creative strategist wrote what they need — turn it into groups.',
       `Lanes: ${LANES.map(l => `${l.name} (${l.about})`).join(' · ')}.`,

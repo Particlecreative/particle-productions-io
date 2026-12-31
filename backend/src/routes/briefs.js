@@ -1,25 +1,11 @@
 const router = require('express').Router();
 const { verifyJWT } = require('../middleware/auth');
 
-async function callClaude(systemPrompt, userPrompt) {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not configured');
-  const resp = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 1500,
-      system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
-    }),
+async function callClaude(system, user) {
+  const msg = await require('../lib/anthropic').getAnthropic('studio.brief').messages.create({
+    model: 'claude-sonnet-5-5', max_tokens: 8000, system, messages: [{ role: 'user', content: user }],
   });
-  const data = await resp.json();
-  if (!resp.ok) throw new Error(data.error?.message || `Anthropic API ${resp.status}`);
-  return data.content?.[0]?.text || '';
+  return (msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
 }
 const MONDAY_TOKEN = process.env.MONDAY_API_TOKEN;
 const MONDAY_URL = 'https://api.monday.com/v2';
@@ -182,8 +168,8 @@ Return ONLY valid JSON matching this exact schema:
 
     res.json({ brief, source: item_id ? { item_id } : null });
   } catch (err) {
-    console.error('[briefs/generate] error:', err);
-    res.status(500).json({ error: err.message });
+    console.error('[briefs/generate] error:', err.message);
+    res.status(err.code === 'AI_LIMIT' ? 402 : 500).json({ error: err.message });
   }
 });
 

@@ -6,6 +6,7 @@
  */
 const db = require('../../db');
 const { getAnthropic } = require('../anthropic');
+const { claudeUsd } = require('../ai/prices');
 const { ARCHETYPES } = require('./library');
 const { TEMPLATES } = require('./layout');
 
@@ -221,7 +222,7 @@ Deal the cards.`;
     ...rivals.map(c => ({ type: 'image', source: { type: 'base64', media_type: c.mimeType, data: c.base64 } })),
     { type: 'text', text: user },
   ];
-  const client = getAnthropic();
+  const client = getAnthropic('swipe.brief');
   const stream = client.beta.messages.stream({
     model: MODEL, max_tokens: 8000,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
@@ -266,7 +267,7 @@ Deal the cards.`;
     await db.query('INSERT INTO swipe_concepts (run_id, position, archetype, headline, card) VALUES ($1, $2, $3, $4, $5)', [runId, c.position, c.archetype, c.headline, JSON.stringify(c)]);
   }
   const u = msg.usage || {};
-  const usd = ((u.input_tokens || 0) * 5 + (u.cache_read_input_tokens || 0) * 0.5 + (u.cache_creation_input_tokens || 0) * 6.25 + (u.output_tokens || 0) * 25) / 1e6;
+  const usd = claudeUsd(msg.usage, MODEL, { servedBy: msg.model });
   await db.query(`UPDATE swipe_runs SET status = 'DEALT', credits = credits || $2::jsonb WHERE id = $1`, [runId, JSON.stringify({ claude_usd: Math.round(usd * 1000) / 1000, claude_tokens: (u.input_tokens || 0) + (u.output_tokens || 0) })]);
   await step(`Dealt ${concepts.length} concepts (Claude, ${Math.round(usd * 100)}¢)`);
   return { concepts: concepts.length, usd };

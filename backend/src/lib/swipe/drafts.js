@@ -145,7 +145,7 @@ ${JSON.stringify({ name: t.name, lane: t.lane || 'Particle', products: t.product
 <references>${JSON.stringify(refs.map((r, i) => ({ image: i + 1, from: r.from, name: r.name })))}</references>
 Prepare the drafts.`;
   const content = [...refs.map(r => ({ type: 'image', source: { type: 'base64', media_type: r.mimeType, data: r.base64 } })), { type: 'text', text: user }];
-  const msg = await getAnthropic().beta.messages.stream({
+  const msg = await getAnthropic('swipe.brief').beta.messages.stream({
     model: MODEL, max_tokens: 6000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: BRIEF_SCHEMA } },
     system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
@@ -213,7 +213,7 @@ function boxes(out) {
 }
 async function locate(buffer) {
   const small = await require('./products').toJpeg(buffer, 1200) || buffer;
-  const msg = await getAnthropic().beta.messages.stream({
+  const msg = await getAnthropic('swipe.layout').beta.messages.stream({
     model: MODEL, max_tokens: 1500, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low', format: { type: 'json_schema', schema: LOCATE_SCHEMA } },
     system: 'You mark up photographs that will sit behind ad text. Boxes are in 0–1000 units of the whole picture (x, y = top-left). Be tight but complete: the words must never cover a product or a face.',
@@ -463,7 +463,7 @@ async function cutoutJob({ key, choice = null, by = null, photo_id = null }) {
       const pick = await engines.resolveChoice(choice || engines.DEFAULT_CHOICE);
       const shot = await hf.generateImage(`Studio packshot of exactly this product as shown in the attached product sheet: ONE unit, front view, standing upright, centred, filling about 80% of the picture's height, on a pure white seamless background, soft even light, no shadow, no props, nothing else in the picture. Keep the shape, proportions, cap, colours and label artwork exactly as in the sheet. ${NO_WORDS}`,
         [{ base64: Buffer.from(p.sheet_jpeg).toString('base64'), mimeType: 'image/jpeg' }],
-        { aspect: '3:4', model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs, context: `Swipe — ${p.label} cut-out` });
+        { aspect: '3:4', model: pick.model, params: pick.params, refRole: pick.engine?.info?.ref_role, maxRefs: pick.engine?.info?.max_refs, feature: 'swipe.cutout', credits: pick.engine?.credits, context: `Swipe — ${p.label} cut-out` });
       png = await hf.removeBackground(shot.jobId);
     }
     const size = imageSize(png) || { w: 0, h: 0 };

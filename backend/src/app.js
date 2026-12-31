@@ -120,6 +120,7 @@ app.use('/api/me', require('./routes/me'));             // your own Monday conne
 app.use('/api/growth', require('./routes/growth'));     // Growth Studio: the Ads Library hand-off to AfterLife
 app.use('/api/activity', require('./routes/activity')); // (admins) Team activity
 app.use('/api/onair', require('./routes/onair'));       // On Air: TV (the agency's daily reports, from Gmail) + Meta (AfterLife)
+app.use('/api/ai-spend',      require('./routes/aiSpend'));   // (admins) what CP pays for AI, and the monthly limit
 app.use('/api/connections', require('./routes/health'));   // (admins) Connection health: does every service CP needs still work?
 app.use('/api/passwords', require('./routes/passwords'));
 app.use('/api/hr', require('./routes/hr'));
@@ -212,6 +213,9 @@ require('./lib/creative/jobs').schedule(cron);
 
 // ── Finance: emails, sheet sync, reminders, accruals, rates, database backup ───
 require('./lib/finance/jobs').schedule(cron);
+
+// ── AI spend: what CP already knew about its AI costs, copied once ───
+if (process.env.NODE_ENV === 'production') require('./lib/ai/history').copyOnce().then(r => r.copied && console.log(`[ai] ${r.copied} older costs copied`)).catch(e => console.warn('[ai] history:', e.message));
 
 // ── Connection health: every service and job, every 5 minutes; alerts when one stops ───
 if (process.env.NODE_ENV === 'production') require('./lib/health').schedule(cron);

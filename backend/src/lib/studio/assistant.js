@@ -240,7 +240,7 @@ function sanitize(body = {}) {
 async function ask(body, { client = null, today = W.localDate(Date.now()) } = {}) {
   const { message, people, tasks, statuses, history } = sanitize(body);
   if (!tasks.length) throw Object.assign(new Error('No tasks loaded yet — wait for the Studio to finish loading'), { status: 400 });
-  const ai = client || getAnthropic();
+  const ai = client || getAnthropic('studio.assistant');
   // Earlier turns as plain text, so "and Doron's too" works; the data block goes with the newest request only
   const messages = [];
   for (const h of history) {

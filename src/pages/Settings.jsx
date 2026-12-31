@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Save, Upload, Palette, Type, Globe, List, Plus, X, Check, ChevronUp, ChevronDown, RotateCcw, Clock, Wrench, Trash2, Building2, Pencil, ServerCog, Mail, Link2, CheckCircle, AlertCircle, Grid3x3, Sparkles, Send, User, HeartPulse } from 'lucide-react';
+import { Save, Upload, Palette, Type, Globe, List, Plus, X, Check, ChevronUp, ChevronDown, RotateCcw, Clock, Wrench, Trash2, Building2, Pencil, ServerCog, Mail, Link2, CheckCircle, AlertCircle, Grid3x3, Sparkles, Send, User, HeartPulse, CircleDollarSign } from 'lucide-react';
 import { useBrand } from '../context/BrandContext';
 const API = import.meta.env.VITE_API_URL || '';
 import { useLists } from '../context/ListsContext';
@@ -11,6 +11,7 @@ import clsx from 'clsx';
 import BrainAccess from '../components/settings/BrainAccess';
 import RecoveryKey from '../components/settings/RecoveryKey';
 import ConnectionHealth from '../components/settings/ConnectionHealth';
+import AiSpend from '../components/settings/AiSpend';
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Single editable list card
@@ -951,6 +952,7 @@ export default function Settings() {
           { key: 'monday',        label: 'Monday.com',     icon: <Grid3x3 size={13} />,     show: isAdmin || isSuperAdmin },
           { key: 'integrations',  label: 'Integrations',   icon: <Link2 size={13} />,       show: isSuperAdmin },
           { key: 'health',        label: 'Connection health', icon: <HeartPulse size={13} />, show: isAdmin || isSuperAdmin },
+          { key: 'ai',            label: 'AI spend',       icon: <CircleDollarSign size={13} />, show: isAdmin || isSuperAdmin },
           { key: 'changelog',     label: 'Changelog',      icon: <Clock size={13} />,       show: true },
           { key: 'system',        label: 'System Update',  icon: <ServerCog size={13} />,   show: isSuperAdmin },
         ].filter(t => t.show).map(({ key, label, icon }) => (
@@ -1430,6 +1432,7 @@ export default function Settings() {
 
       {/* ── Integrations tab ──────────────────────────────────────────────────── */}
       {tab === 'health' && (isAdmin || isSuperAdmin) && <ConnectionHealth superAdmin={isSuperAdmin} />}
+      {tab === 'ai' && (isAdmin || isSuperAdmin) && <AiSpend />}
 
       {tab === 'integrations' && isSuperAdmin && (
         <div className="max-w-xl space-y-5">

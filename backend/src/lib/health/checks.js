@@ -116,16 +116,17 @@ const CHECKS = [
   { id: 'claude', group: 'ai', name: 'Claude', what: 'Medium, script reading, briefs, Captain Caption', every: 240, needs: KEY('Claude'), fix: { label: 'Open Claude billing', href: 'https://console.anthropic.com/settings/billing' },
     run: async () => {   // one word, so an empty balance shows too (a key on its own always looks fine)
       if (!process.env.ANTHROPIC_API_KEY) return off();
-      await require('../anthropic').getAnthropic().messages.create({ model: 'claude-haiku-5-5', max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] }, { timeout: 20000 });
+      await require('../anthropic').getAnthropic('cp.health').messages.create({ model: 'claude-haiku-5-5', max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] }, { timeout: 20000 });
       return ok();
     } },
   { id: 'gemini', group: 'ai', name: 'Gemini', what: 'Captain Caption watching videos', every: 240, needs: KEY('Gemini'), fix: { label: 'Open Google AI Studio', href: 'https://aistudio.google.com/billing' },
     run: async () => {
       if (!process.env.GEMINI_API_KEY) return off();
-      await http('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
+      const d = await http('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
         method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 1 } }),
       });
+      await require('../ai/meter').gemini(d?.usageMetadata, { feature: 'cp.health', model: 'gemini-3.8-flash' });
       return ok();
     } },
   { id: 'higgsfield', group: 'ai', name: 'Higgsfield', what: 'Script pictures and Swipe', every: 60, needs: 'Connect Higgsfield again.', fix: SETTINGS,

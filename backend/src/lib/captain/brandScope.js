@@ -11,6 +11,7 @@ const db = require('../../db');
 const { getConfig } = require('./config');
 const { brandOf } = require('./brand');
 const { getAnthropic } = require('../anthropic');
+const { claudeUsd } = require('../ai/prices');
 
 const MODEL = 'claude-sonnet-5-5';
 const BATCH = 50;
@@ -74,15 +75,14 @@ async function sortBrands() {
   let cost = 0;
   for (let i = 0; i < rows.length; i += BATCH) {
     const part = rows.slice(i, i + BATCH);
-    const msg = await getAnthropic().beta.messages.stream({
+    const msg = await getAnthropic('captain.brands').beta.messages.stream({
       model: MODEL, max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: schemaFor(names) } },
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: part.map(r => itemLine(r, cfg)).join('\n') }],
     }, { maxRetries: 1 }).finalMessage();
-    const u = msg.usage || {};
-    cost += ((u.input_tokens || 0) * 2 + (u.cache_read_input_tokens || 0) * 0.2 + (u.cache_creation_input_tokens || 0) * 2.5 + (u.output_tokens || 0) * 10) / 1e6;
+    cost += claudeUsd(msg.usage, MODEL, { servedBy: msg.model });
     try { answers.push(...JSON.parse((msg.content || []).filter(b => b.type === 'text').map(b => b.text).join('')).items); } catch { /* a part that didn't parse just has no proposals */ }
   }
   return { items: rows.length, proposals: proposalsFrom(rows, answers, names), cost_usd: Math.round(cost * 10000) / 10000, at: new Date().toISOString() };
