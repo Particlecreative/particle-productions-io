@@ -727,7 +727,7 @@ export default function ContractSign() {
             {/* Actions */}
             <div className="flex gap-3">
               {cd.drive_url && (
-                <a href={cd.drive_url} target="_blank" rel="noopener noreferrer"
+                <a href={`${API}/api/contracts/sign/${contractId}/${token}/pdf`} target="_blank" rel="noopener noreferrer"
                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors">
                   <Download size={16} /> Download Signed PDF
                 </a>

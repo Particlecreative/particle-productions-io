@@ -251,4 +251,4 @@ async function health(sampleFolderUrl) {
 // Test hook: inject a token source without the DB-backed drive router
 function _setTokenSource(fn) { tokenFn = fn; rootNs = null; }
 
-module.exports = { walkSharedFolder, listSharedFolder, sharedFileEntry, thumbnail, temporaryLink, sharedLinkFileUrl, mimeOf, health, kindOf, extOf, b64url, unb64url, THUMBABLE, _setTokenSource };
+module.exports = { headerJson, walkSharedFolder, listSharedFolder, sharedFileEntry, thumbnail, temporaryLink, sharedLinkFileUrl, mimeOf, health, kindOf, extOf, b64url, unb64url, THUMBABLE, _setTokenSource };

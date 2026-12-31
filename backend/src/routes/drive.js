@@ -2,6 +2,8 @@ const router = require('express').Router();
 const { google } = require('googleapis');
 const db     = require('../db');
 const { verifyJWT, requireAdmin } = require('../middleware/auth');
+const { headerJson } = require('../lib/creative/providers/dropbox');
+const driveShare = require('../lib/driveShare');   // who may open what CP puts in Drive (31 Dec 2026)
 const oauthState = require('../lib/oauthState');   // who started the connection, signed (30 Dec 2026)
 
 const GOOGLE_CLIENT_ID     = process.env.GOOGLE_CLIENT_ID;
@@ -171,12 +173,7 @@ router.post('/upload', verifyJWT, async (req, res) => {
       supportsAllDrives: true,
     });
 
-    // Make file accessible via link
-    await drive.permissions.create({
-      fileId: file.data.id,
-      resource: { role: 'reader', type: 'anyone' },
-      supportsAllDrives: true,
-    });
+    await driveShare.share(drive, file.data.id, subfolder);
 
     res.json({
       fileId: file.data.id,
@@ -265,11 +262,7 @@ router.post('/upload-dual', verifyJWT, async (req, res) => {
         supportsAllDrives: true,
       });
 
-      await drive.permissions.create({
-        fileId: file.data.id,
-        resource: { role: 'reader', type: 'anyone' },
-        supportsAllDrives: true,
-      });
+      await driveShare.share(drive, file.data.id, driveSubfolder);
 
       results.drive = {
         fileId: file.data.id,
@@ -385,7 +378,7 @@ async function uploadDual({ fileName, fileContent, mimeType, subfolder, category
       const { Readable } = require('stream');
       const stream = new Readable(); stream.push(buffer); stream.push(null);
       const file = await drive.files.create({ resource: { name: fileName, parents: [parentId] }, media: { mimeType: mimeType || 'application/pdf', body: stream }, fields: 'id, webViewLink', supportsAllDrives: true });
-      await drive.permissions.create({ fileId: file.data.id, resource: { role: 'reader', type: 'anyone' }, supportsAllDrives: true });
+      await driveShare.share(drive, file.data.id, driveSub);
       results.drive = { fileId: file.data.id, viewLink: file.data.webViewLink };
     }
   } catch (e) { console.error('uploadDual Drive:', e.message); }
@@ -398,20 +391,27 @@ async function uploadDual({ fileName, fileContent, mimeType, subfolder, category
 
 router.uploadDual = uploadDual;
 
-// Trash a Drive file by fileId
-async function trashDriveFile(fileId) {
+/** CP's own Drive connection, or null when it isn't connected. */
+async function driveClient() {
   const { rows } = await db.query("SELECT google_tokens FROM settings WHERE brand_id = 'particle'");
-  if (!rows[0]?.google_tokens) return;
+  if (!rows[0]?.google_tokens) return null;
   const tokens = typeof rows[0].google_tokens === 'string' ? JSON.parse(rows[0].google_tokens) : rows[0].google_tokens;
   const oauth2 = getOAuth2Client();
   oauth2.setCredentials(tokens);
-  const drive = google.drive({ version: 'v3', auth: oauth2 });
+  return google.drive({ version: 'v3', auth: oauth2 });
+}
+router.driveClient = driveClient;
+
+// Trash a Drive file by fileId
+async function trashDriveFile(fileId) {
+  const drive = await driveClient();
+  if (!drive) return;
   await drive.files.update({ fileId, resource: { trashed: true }, supportsAllDrives: true });
 }
 router.trashDriveFile = trashDriveFile;
 
 // ── POST /api/drive/backup-to-dropbox — copy all Drive files to Dropbox ──────
-router.post('/backup-to-dropbox', verifyJWT, async (req, res) => {
+router.post('/backup-to-dropbox', verifyJWT, requireAdmin, async (req, res) => {
   try {
     const result = await runDropboxBackup();
     res.json(result);
@@ -546,7 +546,8 @@ async function runDropboxBackup() {
         headers: {
           Authorization: `Bearer ${dbxToken}`,
           'Content-Type': 'application/octet-stream',
-          'Dropbox-API-Arg': JSON.stringify({ path: dropboxPath, mode: { '.tag': 'overwrite' }, autorename: false, mute: true }),
+          // a header takes plain letters only — a Hebrew name or a long dash failed the whole file (31 Dec 2026)
+          'Dropbox-API-Arg': headerJson({ path: dropboxPath, mode: { '.tag': 'overwrite' }, autorename: false, mute: true }),
         },
         body: buffer,
       });

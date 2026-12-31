@@ -101,6 +101,8 @@ module.exports.getGmailClient = getGmailClient;
 module.exports.sendEmail = async function sendEmail({ to, cc, subject, htmlBody, skipDefaultCc }) {
   try {
     const gmail = await getGmailClient();
+    // an outside signer can't open our Drive: their mail gets their own download link instead (lib/signedPdf.js)
+    htmlBody = await require('../lib/signedPdf').forSigner(htmlBody, to);
     const raw = buildEmail({ to, cc, subject, htmlBody, from: 'tomer@particleformen.com', skipDefaultCc });
     await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
     return true;

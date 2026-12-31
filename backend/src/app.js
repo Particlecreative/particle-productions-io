@@ -67,7 +67,8 @@ app.use('/api/line-items',    require('./routes/lineItems'));
 app.use('/api/comments',      require('./routes/comments'));
 app.use('/api/links',         require('./routes/links'));
 app.post('/api/contracts/:id/upload-signed-pdf', require('./lib/signedPdf').guard);   // one signed PDF per contract (30 Dec 2026)
-app.use('/api/contracts',     require('./routes/contracts'));
+app.get('/api/contracts/sign/:contractId/:token/pdf', require('./lib/signedPdf').download);   // the signer's own copy (31 Dec 2026)
+app.use('/api/contracts',     require('./lib/contractsGate'), require('./routes/contracts'));
 app.use('/api/invoices',      require('./routes/invoices'));
 app.use('/api/receipts',      require('./routes/receipts'));
 app.use('/api/suppliers',     require('./routes/suppliers'));

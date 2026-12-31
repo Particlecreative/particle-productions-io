@@ -7,6 +7,7 @@
  *   in the contract's history.
  */
 const db = require('../db');
+const { fileIdOf, COMPANY_DOMAIN } = require('./driveShare');
 
 const saving = new Set();
 const eventsOf = (e) => { if (Array.isArray(e)) return e; try { const p = JSON.parse(e); return Array.isArray(p) ? p : []; } catch { return []; } };
@@ -56,4 +57,60 @@ async function guard(req, res, next) {
   }
 }
 
-module.exports = { guard, decide, note };
+const UUID = /^[0-9a-f-]{36}$/i;
+const page = (res, status, text) => res.status(status).type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Signed contract</title><p style="font:16px/1.5 system-ui;max-width:32em;margin:15vh auto;padding:0 20px">${text}</p>`);
+
+/**
+ * GET /api/contracts/sign/:contractId/:token/pdf — the signed PDF for someone who signed it (31 Dec 2026). Signed contracts
+ * are open to the company only, and most signers are outside it, so CP hands them their file: the same personal link that
+ * let them sign, this contract's PDF and nothing else, and only once everyone has signed.
+ */
+async function download(req, res) {
+  const { contractId, token } = req.params;
+  try {
+    if (!UUID.test(contractId) || !token) return page(res, 404, 'This link isn’t valid.');
+    const { rows: [c] } = await db.query('SELECT drive_url FROM contracts WHERE id = $1', [contractId]);
+    const { rows: signatures } = await db.query('SELECT token, signed_at FROM contract_signatures WHERE contract_id = $1', [contractId]);
+    if (!c || !signatures.some((s) => s.token && s.token === token)) return page(res, 404, 'This link isn’t valid.');
+    const fileId = fileIdOf(c.drive_url);
+    if (signatures.some((s) => !s.signed_at) || !fileId) return page(res, 409, 'The signed contract isn’t ready yet. Try again once everyone has signed.');
+    const drive = await require('../routes/drive').driveClient();
+    if (!drive) return page(res, 424, 'The file can’t be opened right now. Please try again later.');
+    const meta = await drive.files.get({ fileId, fields: 'name, mimeType', supportsAllDrives: true });
+    const file = await drive.files.get({ fileId, alt: 'media', supportsAllDrives: true }, { responseType: 'stream' });
+    const name = String(meta.data.name || 'contract.pdf').replace(/[\r\n"\\]/g, ' ');
+    res.setHeader('Content-Type', meta.data.mimeType || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    file.data.on('error', (e) => { console.error('[signed-pdf] download', e.message); res.destroy(e); }).pipe(res);
+  } catch (err) {
+    console.error('[signed-pdf] download', err.message);
+    if (!res.headersSent) page(res, 424, 'The file can’t be opened right now. Please try again later.');
+  }
+}
+
+const inCompany = (email) => String(email || '').toLowerCase().endsWith(`@${COMPANY_DOMAIN}`);
+
+/**
+ * A mail with a contract's Drive link, on its way to an outside signer → the same mail with their own download link.
+ * Mails to the company, to several people, or about anything else pass through unchanged; a failure never stops the mail.
+ */
+async function forSigner(html, to) {
+  try {
+    const people = (Array.isArray(to) ? to : String(to || '').split(',')).map((x) => (String(x).match(/[^\s<>,]+@[^\s<>,]+/) || [''])[0].toLowerCase()).filter(Boolean);
+    const ids = [...new Set([...String(html || '').matchAll(/https:\/\/drive\.google\.com\/file\/d\/([\w-]{10,})/g)].map((m) => m[1]))];
+    if (people.length !== 1 || inCompany(people[0]) || !ids.length) return html;
+    const { rows } = await db.query(`SELECT c.id, c.drive_url, s.token FROM contract_signatures s JOIN contracts c ON c.id = s.contract_id
+      WHERE LOWER(s.signer_email) = $1 AND s.token IS NOT NULL AND c.drive_url IS NOT NULL`, [people[0]]);
+    const base = (process.env.APP_URL || 'https://particlepdio.particleface.com').replace(/\/$/, '');
+    let out = String(html);
+    for (const id of ids) {
+      const row = rows.find((r) => fileIdOf(r.drive_url) === id);
+      if (row) out = out.replace(new RegExp(`https://drive\\.google\\.com/file/d/${id}[^"'\\s<>]*`, 'g'), `${base}/api/contracts/sign/${row.id}/${encodeURIComponent(row.token)}/pdf`);
+    }
+    return out === html ? html : out.replace(/ in Google Drive/g, '');
+  } catch (e) { console.error('[signed-pdf] e-mail link', e.message); return html; }
+}
+
+module.exports = { guard, decide, note, download, forSigner };

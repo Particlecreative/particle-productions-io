@@ -175,6 +175,21 @@ function verifyJWT(req, res, next) {
   return typeof row?.then === 'function' ? row.then(enter, busy) : enter(row);
 }
 
+/**
+ * The older roles below Editor (Viewer, Accounting, Studio) and any role CP doesn't know: they read, they don't change —
+ * except their own things, and the few places that are theirs and check the role themselves (31 Dec 2026: a Viewer could
+ * delete a contract or a line item, because many routes only checked that someone was signed in).
+ */
+const OWN_WRITES = /^\/api\/(auth|me|notifications|hr\/me|settings\/view-order)(\/|$)/;
+const ROLE_WRITES = {
+  Accounting: /^\/api\/finance(\/|$)/,
+  Studio: /^\/api\/(studio|passwords|comments|tasks|scripts|scripts-home|scripts-create|script-comments|script-share)(\/|$)/,
+};
+function readerMay(role, method, path) {
+  if (/^(GET|HEAD|OPTIONS)$/.test(method) || OWN_WRITES.test(path)) return true;
+  return !!(Object.hasOwn(ROLE_WRITES, String(role)) && ROLE_WRITES[role].test(path));
+}
+
 /** What each of the small roles may call; everyone else goes on to the route's own checks. */
 function admit(req, res, next) {
   try { require('../lib/activity').watch(req, res); } catch { /* the activity log never blocks a request */ }
@@ -189,6 +204,10 @@ function admit(req, res, next) {
   if (req.user?.role === 'Brand') {
     const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
     if (!brandMay(req.method, path)) return res.status(403).json({ error: 'Not part of your brand’s CP', code: 'brand_only' });
+  }
+  if (!isCurated(req) && (RANK[req.user?.role] ?? -1) < RANK.Editor) {
+    const path = String(req.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
+    if (!readerMay(req.user?.role, req.method, path)) return res.status(403).json({ error: 'You can look, but not change this', code: 'read_only' });
   }
   next();
 }
@@ -232,4 +251,4 @@ const isBrand = (req) => req.user?.role === 'Brand';
 // The curated roles: their own small CP, no money
 const isCurated = (req) => isGrowth(req) || isCreative(req) || isBrand(req);
 
-module.exports = { verifyJWT, requireEditor, requireAdmin, requireSuperAdmin, growthMay, creativeMay, brandMay, isGrowth, isCreative, isBrand, isCurated, RANK, GROWTH_ALLOW, CREATIVE_ALLOW, BRAND_ALLOW };
+module.exports = { readerMay, verifyJWT, requireEditor, requireAdmin, requireSuperAdmin, growthMay, creativeMay, brandMay, isGrowth, isCreative, isBrand, isCurated, RANK, GROWTH_ALLOW, CREATIVE_ALLOW, BRAND_ALLOW };
