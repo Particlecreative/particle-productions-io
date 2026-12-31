@@ -57,7 +57,9 @@ async function run({ timeoutMs = 25 * 60 * 1000 } = {}) {
   const locked = await upkeep.lockBackups();
   const path = `/CP Panel Backup/Database/cp-${W.localDate(Date.now())}.sql.gz${locked ? '.enc' : ''}`;
 
-  const p = spawn('pg_dump', ['--no-owner', '--no-acl', ...EXCLUDE_DATA.map(t => `--exclude-table-data=${t}`), process.env.DATABASE_URL], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const target = new URL(process.env.DATABASE_URL), password = decodeURIComponent(target.password);
+  target.password = '';   // the password goes in the environment: a command line can be read by anyone on the server
+  const p = spawn('pg_dump', ['--no-owner', '--no-acl', ...EXCLUDE_DATA.map(t => `--exclude-table-data=${t}`), target.toString()], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PGPASSWORD: password } });
   let err = '';
   p.stderr.on('data', d => { err += d.toString(); });
   const exited = new Promise((resolve, reject) => {
