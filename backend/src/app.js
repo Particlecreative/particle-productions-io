@@ -75,6 +75,7 @@ app.use('/api/suppliers',     require('./routes/suppliers'));
 app.use('/api/gantt',         require('./routes/gantt'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/change-history',require('./routes/changeHistory'));
+app.use('/api/vault',          require('./routes/vault'));   // the recovery key for backups (super admin)
 app.use('/api/settings',      require('./routes/settings'));
 app.use('/api/brands',        require('./routes/brands'));
 app.use('/api/users',         require('./routes/users'));

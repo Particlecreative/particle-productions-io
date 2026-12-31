@@ -9,6 +9,7 @@ for (const key of ['DATABASE_URL']) {
   if (!process.env[key]) { console.error(`FATAL: Missing required environment variable: ${key}`); process.exit(1); }
 }
 
+require('./lib/vaultUpkeep').check().catch((e) => console.error('[vault] check failed:', e.message));   // the right DATA_KEY?
 const { startWorker } = require('./lib/captain/queue');
 const { getConfig } = require('./lib/captain/config');
 const { runVideoJob } = require('./lib/captain/video');

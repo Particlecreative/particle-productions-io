@@ -1033,6 +1033,7 @@ const CATEGORIES = [
           ]},
           { type: 'guide', title: 'Integrations', steps: [
             'Google Drive: Connect, backup config, manual sync.',
+            'Recovery key (super admin): opens a locked database backup if the server is lost. Keep it in a password manager.',
             'Monday.com: Board/Workspace/Group IDs for Studio Tickets.',
           ]},
           { type: 'guide', title: 'Branding', steps: [

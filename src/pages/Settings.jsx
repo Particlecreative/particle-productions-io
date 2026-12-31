@@ -8,6 +8,7 @@ import { getSettings, updateSettings, getImprovementTickets, createImprovementTi
 import { LIST_META, getListItemColor } from '../lib/listService';
 import clsx from 'clsx';
 import BrainAccess from '../components/settings/BrainAccess';
+import RecoveryKey from '../components/settings/RecoveryKey';
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Single editable list card
@@ -499,14 +500,6 @@ function DataBackupSection({ dropboxConnected, dropboxLoading, setDropboxLoading
                 <>💾 Run Backup Now</>
               )}
             </button>
-            <a
-              href="https://www.dropbox.com/scl/fo/6aq8cgu4rq1hdbkylajlq/AFdjDC0mCrjDrIRJ1UvKGn8?rlkey=5xwz4x18jfgpjwarddui13gis&dl=0"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs text-blue-600 hover:underline"
-            >
-              Open Dropbox Folder
-            </a>
             <button
               onClick={async () => {
                 setDropboxLoading(true);
@@ -544,7 +537,7 @@ function DataBackupSection({ dropboxConnected, dropboxLoading, setDropboxLoading
       </div>
 
       <p className="text-[10px] text-gray-300">
-        Automatic backup runs daily at 9:00 PM Israel time. Only new files are synced.
+        Automatic backup runs daily at 9:00 PM Israel time. Only new files are synced. In Dropbox: Apps → the CP app → CP Panel Backup.
       </p>
     </div>
   );
@@ -1516,6 +1509,7 @@ export default function Settings() {
               Nightly backup of all Google Drive files to Dropbox at 9:00 PM Israel time.
             </p>
             <DataBackupSection dropboxConnected={dropboxConnected} dropboxLoading={dropboxLoading} setDropboxLoading={setDropboxLoading} />
+            <RecoveryKey superAdmin={isSuperAdmin} />
           </section>
 
           {/* Higgsfield — AI storyboard images */}

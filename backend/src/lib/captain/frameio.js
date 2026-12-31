@@ -138,8 +138,8 @@ async function api(path, { method = 'GET', body = null, tries = 4 } = {}) {
 async function pickAccount() {
   const accounts = (await api('/accounts'))?.data || [];
   if (!accounts.length) throw new Error('No Frame.io account is visible to the Captain');
-  const { rows } = await db.query("SELECT frameio_tokens->>'account_id' AS id FROM settings WHERE brand_id = 'particle'").catch(() => ({ rows: [] }));
-  return accounts.find(a => a.id === rows[0]?.id) || accounts[0];
+  const { rows } = await db.query("SELECT frameio_tokens FROM settings WHERE brand_id = 'particle'").catch(() => ({ rows: [] }));
+  return accounts.find(a => a.id === rows[0]?.frameio_tokens?.account_id) || accounts[0];
 }
 
 async function accountId() {

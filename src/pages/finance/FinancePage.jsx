@@ -589,7 +589,7 @@ function SettingsTab({ config, onConfig }) {
         <div className={`${card} p-5`}>
           <h3 className="font-bold text-gray-900 mb-1">Database backup</h3>
           <p className="text-xs text-gray-500 mb-2">Every night to Dropbox (/CP Panel Backup/Database).</p>
-          <div className="text-sm text-gray-700">{config?.backup ? `Last: ${dayYearLabel(config.backup.at)} · ${(config.backup.bytes / 1048576).toFixed(1)} MB` : 'No backup yet'}</div>
+          <div className="text-sm text-gray-700">{config?.backup ? `Last: ${dayYearLabel(config.backup.at)} · ${(config.backup.bytes / 1048576).toFixed(1)} MB${config.backup.locked ? ' · locked' : ''}` : 'No backup yet'}</div>
           <button type="button" disabled={!!busy} className={`${btn} mt-2`} onClick={async () => { setBusy('backup'); try { const r = await financeApi.runJob('backup'); setMsg(`Backed up ${(r.bytes / 1048576).toFixed(1)} MB`); onConfig(); } catch (e) { setMsg(e.message); } setBusy(''); }}>
             {busy === 'backup' && <Loader2 size={12} className="animate-spin" />} Back up now
           </button>

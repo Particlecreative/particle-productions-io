@@ -1,31 +1,10 @@
 /**
  * Connection secrets for Studio Control (BambooHR / TMDB), pasted by an admin in the CP and stored
- * sealed with AES-256-GCM. The key derives from SETTINGS_SECRET (or JWT_SECRET); values are never
+ * sealed with AES-256-GCM (lib/vault.js: DATA_KEY; older ones SETTINGS_SECRET or JWT_SECRET); values are never
  * returned to the browser — only "configured", who set it and when. Env vars still win when present.
  */
-const crypto = require('crypto');
 const db = require('../../db');
-
-function boxKey() {
-  const s = process.env.SETTINGS_SECRET || process.env.JWT_SECRET;
-  if (!s) throw new Error('SETTINGS_SECRET / JWT_SECRET not set');
-  return crypto.createHash('sha256').update(`cp-studio-settings:${s}`).digest();
-}
-
-function seal(plain) {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', boxKey(), iv);
-  const ct = Buffer.concat([c.update(String(plain), 'utf8'), c.final()]);
-  return `v1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${ct.toString('base64')}`;
-}
-
-function unseal(sealed) {
-  const [v, iv, tag, ct] = String(sealed || '').split(':');
-  if (v !== 'v1') throw new Error('Unknown secret format');
-  const d = crypto.createDecipheriv('aes-256-gcm', boxKey(), Buffer.from(iv, 'base64'));
-  d.setAuthTag(Buffer.from(tag, 'base64'));
-  return Buffer.concat([d.update(Buffer.from(ct, 'base64')), d.final()]).toString('utf8');
-}
+const { seal, unseal } = require('../vault');   // CP's own key since 31 Dec 2026; what was sealed before still opens
 
 let memo = { at: 0, brand: null, rows: null };
 async function loadAll(brandId = 'particle') {

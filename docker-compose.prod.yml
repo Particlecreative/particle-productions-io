@@ -22,6 +22,7 @@ services:
     environment: &api_env
       DATABASE_URL: postgres://${DB_USER:-cpanel}:${DB_PASSWORD}@db:5432/${DB_NAME:-cpanel}
       JWT_SECRET: ${JWT_SECRET}
+      DATA_KEY: ${DATA_KEY:-}               # CP's own key: locks the saved connections and the backups (lib/vault.js). Never change it by hand
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       MASTER_KEY: ${MASTER_KEY:-}
