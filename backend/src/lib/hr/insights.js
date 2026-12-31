@@ -11,7 +11,6 @@ const { call, memo } = require('./bamboo');
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const round2 = (n) => Math.round(n * 100) / 100;
-const DAY = 86400000;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z֐-׿]+/g, ' ').trim();
 const lastOf = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }) : null);
@@ -24,8 +23,10 @@ async function creds() {
 }
 
 /** Approved time off with its type (Vacation, Sick…) in [from, to] — who's out doesn't say the type. */
-async function approvedOff(c, from, to) {
-  const raw = await memo(`hrins:${c.subdomain}|off:${from}:${to}`, 5 * 60000, () => call(c, 'GET', '/time_off/requests', { query: { status: 'approved', start: from, end: to } }).catch(() => []));
+async function approvedOff(c, from, to, { strict = false } = {}) {
+  const read = () => call(c, 'GET', '/time_off/requests', { query: { status: 'approved', start: from, end: to } });
+  // strict (Approve timesheets): a failed read is an error, not "nobody was off" — it would turn vacations into missing days
+  const raw = await memo(`hrins:${c.subdomain}|off${strict ? '!' : ''}:${from}:${to}`, 5 * 60000, strict ? read : () => read().catch(() => []));
   return (Array.isArray(raw) ? raw : []).map(P.normRequest).filter(r => r.start && r.end && r.start <= to && r.end >= from);
 }
 
@@ -181,38 +182,24 @@ function readDay(day, expected = 9) {
   return parts.join(' ');
 }
 
-/** One employee's sheet for [from, to] with each day read for you + the tickets behind it. */
-async function person({ employeeId, from: fIn, to: tIn } = {}) {
-  const c = await creds();
-  const nowMs = Date.now();
-  const today = W.localDate(nowMs);
-  const to = P.isYmd(tIn) && tIn <= today ? tIn : today;
-  const from = P.isYmd(fIn) && fIn <= to ? fIn : W.addDays(to, -13);
-  if (W.addDays(from, 62) < to) throw Object.assign(new Error('Pick up to two months'), { status: 400 });
-  const emps = await T.directory(c);
-  const emp = emps.find(e => e.id === String(employeeId));
-  if (!emp) throw Object.assign(new Error('That person isn’t in BambooHR (or the company key can’t see them)'), { status: 404 });
-  const [entries, out, offs, balances] = await Promise.all([
-    T.entries(c, from, to, [emp.id]).catch(() => []),
-    T.whosOut(c, from, to).catch(() => []),
-    approvedOff(c, from, to),
-    balancesFor(c, [emp.id], today),
-  ]);
-  const holidays = out.filter(r => r.type === 'holiday');
-  const myOff = offs.filter(r => r.employee_id === emp.id);
-  const totals = P.dayTotals(entries, today, nowMs);
-  // the tickets: Time tracking for the same range (cached), this person's tasks
-  let data = null, mondayId = null, ttError = null;
-  try {
-    data = await require('../timetrack/data').load({ from, to });
-    mondayId = mondayIdFor(emp, data);
-  } catch (e) { ttError = e.message; }
-  const myTasks = mondayId ? (data.tasks || []).filter(t => require('../timetrack/engine').keysOf(t, 'person').includes(mondayId)) : [];
+/** This Monday person's tickets from a Time tracking load. */
+function tasksOf(data, mondayId) {
+  if (!mondayId) return [];
+  const { keysOf } = require('../timetrack/engine');
+  return (data?.tasks || []).filter(t => keysOf(t, 'person').includes(mondayId));
+}
+
+/**
+ * One employee's days in [from, to] (pure): the clock, time off, holidays, and the tickets that were in Working while they
+ * were clocked in. Used by the person's sheet and by Approve timesheets (31 Dec 2026).
+ */
+function daysFor({ from, to, entries, holidays = [], myOff = [], tasks: myTasks = [], mondayId = null, today, nowMs = Date.now() }) {
   const E = require('../timetrack/engine');
+  const totals = P.dayTotals(entries, today, nowMs);
   const days = [];
   for (let d = from; d <= to; d = W.addDays(d, 1)) {
     const t = totals[d];
-    const dayStart = E.zonedUtc(d, 0), dayEnd = dayStart + DAY;
+    const dayStart = E.zonedUtc(d, 0), dayEnd = E.zonedUtc(W.addDays(d, 1), 0);
     // the clock that day (or the whole working day when there's no clock)
     const clocks = entries.filter(e => e.date === d && e.start).map(e => [Date.parse(e.start), e.end ? Date.parse(e.end) : Math.min(nowMs, E.zonedUtc(d, 19))]);
     const tasks = [], moves = [];
@@ -238,6 +225,35 @@ async function person({ employeeId, from: fIn, to: tIn } = {}) {
     day.summary = readDay(day, P.EXPECTED_DAY_HOURS);
     days.push(day);
   }
+  return days;
+}
+
+/** One employee's sheet for [from, to] with each day read for you + the tickets behind it. */
+async function person({ employeeId, from: fIn, to: tIn } = {}) {
+  const c = await creds();
+  const nowMs = Date.now();
+  const today = W.localDate(nowMs);
+  const to = P.isYmd(tIn) && tIn <= today ? tIn : today;
+  const from = P.isYmd(fIn) && fIn <= to ? fIn : W.addDays(to, -13);
+  if (W.addDays(from, 62) < to) throw Object.assign(new Error('Pick up to two months'), { status: 400 });
+  const emps = await T.directory(c);
+  const emp = emps.find(e => e.id === String(employeeId));
+  if (!emp) throw Object.assign(new Error('That person isn’t in BambooHR (or the company key can’t see them)'), { status: 404 });
+  const [entries, out, offs, balances] = await Promise.all([
+    T.entries(c, from, to, [emp.id]).catch(() => []),
+    T.whosOut(c, from, to).catch(() => []),
+    approvedOff(c, from, to),
+    balancesFor(c, [emp.id], today),
+  ]);
+  const holidays = out.filter(r => r.type === 'holiday');
+  const myOff = offs.filter(r => r.employee_id === emp.id);
+  // the tickets: Time tracking for the same range (cached), this person's tasks
+  let data = null, mondayId = null, ttError = null;
+  try {
+    data = await require('../timetrack/data').load({ from, to });
+    mondayId = mondayIdFor(emp, data);
+  } catch (e) { ttError = e.message; }
+  const days = daysFor({ from, to, entries, holidays, myOff, tasks: tasksOf(data, mondayId), mondayId, today, nowMs });
   const worked = days.reduce((a, d) => a + d.hours, 0);
   const expected = days.filter(d => d.workday && !d.off && !d.holiday && d.date < today).length * P.EXPECTED_DAY_HOURS;
   // the tickets over the range
@@ -282,4 +298,4 @@ async function teamOut({ from: fIn, to: tIn } = {}) {
   };
 }
 
-module.exports = { month, person, teamOut, readDay, kindOf, workdaysIn, mondayIdFor };
+module.exports = { month, person, teamOut, readDay, kindOf, workdaysIn, mondayIdFor, daysFor, tasksOf, approvedOff, creds };

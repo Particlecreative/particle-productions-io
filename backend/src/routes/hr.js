@@ -11,6 +11,9 @@
  *   GET    /team?week=YYYY-MM-DD        (admins) today board, week grid, requests, who's out, connections
  *   POST   /team/time-off/:id/approve   (admins) { note? }
  *   POST   /team/time-off/:id/deny      (admins) { note? }
+ *   GET    /team/timesheets?month=      (the connected manager) approve timesheets: the month per person, weird days, tickets
+ *   POST   /team/timesheets/approve     { items: [{ id, last_changed_at }] } — recorded in BambooHR, no undo through its API
+ *   PUT    /team/timesheets/check | day-hours · POST /team/timesheets/ask
  * Errors: { error, code? }. Never 401 (the app would sign the person out) and never 502–504 (it would say "updating").
  */
 const router = require('express').Router();
@@ -18,6 +21,7 @@ const { verifyJWT, requireAdmin } = require('../middleware/auth');
 const P = require('../lib/hr/personal');
 const T = require('../lib/hr/team');
 const I = require('../lib/hr/insights');
+const S = require('../lib/hr/timesheets');
 
 function errorJson(res, err) {
   let status = Number(err?.status) || 500;
@@ -76,5 +80,13 @@ router.put('/team/link', requireAdmin, wrap((req) => (req.body?.email && !req.bo
   : P.setLink(String(req.body?.user_id || ''), req.body?.employee_id ? String(req.body.employee_id) : null, req.user?.name || null))));
 router.post('/team/time-off/:id/approve', requireAdmin, wrap((req) => T.approve(req.params.id, { note: req.body?.note, actor: req.user?.name || null })));
 router.post('/team/time-off/:id/deny', requireAdmin, wrap((req) => T.deny(req.params.id, { note: req.body?.note, actor: req.user?.name || null })));
+
+// Approve timesheets (31 Dec 2026): only the manager whose BambooHR key CP uses, only the people who report to them
+router.get('/team/timesheets/access', requireAdmin, wrap((req) => S.access(req.user)));
+router.get('/team/timesheets', requireAdmin, wrap((req) => S.list(req.user, { month: typeof req.query.month === 'string' ? req.query.month : undefined, tickets: req.query.tickets !== '0', force: req.query.fresh === '1' })));
+router.post('/team/timesheets/approve', requireAdmin, wrap((req) => S.approve(req.user, req.body?.items)));
+router.put('/team/timesheets/check', requireAdmin, wrap((req) => S.check(req.user, req.body || {})));
+router.put('/team/timesheets/day-hours', requireAdmin, wrap((req) => S.setDayHours(req.user, req.body || {})));
+router.post('/team/timesheets/ask', requireAdmin, wrap((req) => S.ask(req.user, req.body || {})));
 
 module.exports = router;

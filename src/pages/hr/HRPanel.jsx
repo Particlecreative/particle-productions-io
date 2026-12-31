@@ -2,7 +2,7 @@
 // Today (in now · not in yet · done · off), a Sun–Thu timesheet for any week, time-off requests waiting for an answer
 // (approve / deny, with a note), who's out for the next 30 days, and who connected My HR and Monday — with a ready message.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Users, RefreshCw, ChevronLeft, ChevronRight, Loader2, AlertTriangle, Check, X, Plug, CalendarRange, Inbox, Copy, CheckCircle2,
   XCircle, Clock, Sun, Coffee, TreePalm, PartyPopper, Timer, MessageSquare, Sparkles,
@@ -10,6 +10,7 @@ import {
 import {
   hrApi, EXPECTED_DAY_HOURS, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTime, fmtDay, fmtRange, initials, colorFor, isWorkday,
 } from '../../lib/hrService';
+import Timesheets from './Timesheets';
 
 const TITLE = 'text-[#030b2e] dark:text-gray-100';
 const META = 'text-gray-500 dark:text-gray-400';
@@ -437,6 +438,11 @@ function Connections({ data }) {
 // ── the page ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 export default function HRPanel() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  // Approve timesheets (31 Dec 2026) shows only for the manager whose BambooHR CP uses
+  const [approver, setApprover] = useState(false);
+  useEffect(() => { hrApi.sheetsAccess().then(r => setApprover(!!r.allowed)).catch(() => setApprover(false)); }, []);
+  const tab = approver && params.get('tab') === 'approve' ? 'approve' : 'today';
   const [week, setWeek] = useState(null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -462,12 +468,20 @@ export default function HRPanel() {
           <h1 className={`mt-1 text-[26px] sm:text-[30px] font-black tracking-tight leading-tight ${TITLE}`}>Team HR</h1>
           <p className={`mt-1 text-[13.5px] ${META}`}>Who’s in, hours and time off — everyone, live from BambooHR.{pending ? <> <b className="text-amber-700 dark:text-amber-300">{pending} waiting for you.</b></> : null}</p>
         </div>
-        <button type="button" onClick={() => load(week, { quiet: true })} aria-label="Refresh" className="flex-none p-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-500 dark:text-gray-400 hover:text-[#030b2e] dark:hover:text-gray-100">
+        {tab === 'today' && <button type="button" onClick={() => load(week, { quiet: true })} aria-label="Refresh" className="flex-none p-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-gray-500 dark:text-gray-400 hover:text-[#030b2e] dark:hover:text-gray-100">
           <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
-        </button>
+        </button>}
       </header>
 
-      {loading && !data ? (
+      {approver && (
+        <div role="tablist" className="flex gap-1 mb-5 border-b border-gray-200 dark:border-white/10">
+          {[['today', 'Team'], ['approve', 'Approve timesheets']].map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'approve' ? { tab: 'approve' } : {}, { replace: true })}
+              className={`px-3 py-2 text-[13.5px] font-semibold border-b-2 -mb-px ${tab === k ? `border-[#0808f8] ${TITLE}` : `border-transparent ${MUTED}`}`}>{l}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'approve' ? <Timesheets month={/^\d{4}-\d{2}$/.test(params.get('month') || '') ? params.get('month') : null} /> :       loading && !data ? (
         <div className="flex flex-col gap-5">{[180, 320, 240].map(h => <div key={h} className="rounded-3xl bg-gray-100 dark:bg-white/5 animate-pulse" style={{ height: h }} />)}</div>
       ) : error && !data ? (
         <Card>

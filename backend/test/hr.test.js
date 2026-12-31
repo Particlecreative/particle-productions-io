@@ -346,6 +346,19 @@ test('reminder tick: notifies who hasn’t clocked in, skips time off, holidays 
   assert.deepEqual(notes[0].userIds, [U1]);
 });
 
+test('reminder tick: when BambooHR refuses a person’s own key, the company key reads that same person — and only their rows', async () => {
+  reset();
+  state.hr.clear();
+  state.hr.set(U1, { user_id: U1, subdomain: 'particle', key_sealed: seal(KEY), employee_id: '123' });
+  const isCompany = (c) => c.headers.Authorization.includes(Buffer.from(`${companyCreds.api_key}:x`).toString('base64'));
+  routes = [['GET', /whos_out/, json(200, [])],
+    ['GET', /timesheet_entries/, (c) => (isCompany(c) ? json(200, [{ id: 8, employeeId: 999, type: 'clock', date: '2026-11-25', start: '2026-11-25T07:00:00Z', end: null }]) : json(403, {}))]];
+  const r = await R.tick(new Date('2026-11-25T08:10:00Z'));
+  assert.equal(r.errors, 0);
+  assert.equal(r.notified, 1);                                  // someone else's row doesn't count as theirs
+  assert.ok(calls.filter(c => /timesheet_entries/.test(String(c.url))).every(c => c.url.searchParams.get('employeeIds') === '123'));
+});
+
 // ── HR panel ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 test('team matching: My HR link first, then work email, then name (accents and case ignored)', () => {
   const users = [

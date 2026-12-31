@@ -94,6 +94,8 @@ const medium = { corpus: require('./lib/medium/corpus'), writer: require('./lib/
     require('./lib/hr/reminders').tick()
       .then(r => { if (r.notified || r.errors) console.log('[captain-worker] hr reminders:', JSON.stringify(r)); })
       .catch(e => console.warn('[captain-worker] hr reminders failed:', e.message))
+      .then(() => require('./lib/hr/reminders').approvals())      // days 1–5: "9 December timesheets wait for your approval"
+      .catch(e => console.warn('[captain-worker] timesheet reminder failed:', e.message))
       .finally(() => { hrTicking = false; });
   };
   setTimeout(hrTick, 90 * 1000);

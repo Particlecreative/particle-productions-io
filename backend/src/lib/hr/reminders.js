@@ -106,8 +106,12 @@ async function tick(now = new Date(), { notify = store.notify } = {}) {
         const own = await call(creds, 'GET', '/time_off/whos_out/', { query: { start: today, end: today } }).catch(() => []);
         if (P.offOn(Array.isArray(own) ? own : [], r.employee_id, today)) { res.off += 1; continue; }
       }
-      const raw = await call(creds, 'GET', '/time_tracking/timesheet_entries', { query: { start: W.addDays(today, -1), end: today, employeeIds: r.employee_id } });
-      const entries = (Array.isArray(raw) ? raw : []).map(P.normEntry).filter(e => e && (e.employee_id ? e.employee_id === String(r.employee_id) : !r.company));
+      const read = (k) => call(k, 'GET', '/time_tracking/timesheet_entries', { query: { start: W.addDays(today, -1), end: today, employeeIds: r.employee_id } });
+      // 31 Dec 2026: some people's own key may not read timesheets (BambooHR answers 403) — the company key reads that same
+      // employee instead, and only their own rows are kept, as for everyone linked without a key
+      let viaCompany = !!r.company;
+      const raw = await read(creds).catch((e) => { if (viaCompany || e.bambooStatus !== 403 || !cc?.api_key) throw e; viaCompany = true; return read({ subdomain: cc.subdomain, api_key: cc.api_key }); });
+      const entries = (Array.isArray(raw) ? raw : []).map(P.normEntry).filter(e => e && (e.employee_id ? e.employee_id === String(r.employee_id) : !viaCompany));
       const action = decide(kind, entries, today);
       if (!action) continue;
       res.notified += await notify({
@@ -122,4 +126,10 @@ async function tick(now = new Date(), { notify = store.notify } = {}) {
   return res;
 }
 
-module.exports = { tick, israelTime, windowAt, dedupeKey, decide, WINDOWS, MESSAGES };
+/** Start of the month, in the 10:00 window: tell the manager their team's timesheets wait for approval (timesheets.js). */
+async function approvals(now = new Date(), opts = {}) {
+  if (windowAt(now) !== 'morning') return { skipped: 'outside the morning window' };
+  return require('./timesheets').remind(israelTime(now).date, opts);
+}
+
+module.exports = { tick, approvals, israelTime, windowAt, dedupeKey, decide, WINDOWS, MESSAGES };

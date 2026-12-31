@@ -197,6 +197,8 @@ function normRequest(r) {
     changed: r?.status?.lastChanged || null,
     type: { id: r?.type?.id != null ? String(r.type.id) : null, name: r?.type?.name || 'Time off', icon: r?.type?.icon || null },
     amount: Number(r?.amount?.amount) || null, unit: r?.amount?.unit || null,
+    // how much of each day it takes (BambooHR's own per-day amounts: 1, 0.5, or hours) — a half day off isn't a day off
+    dates: r?.dates && typeof r.dates === 'object' && !Array.isArray(r.dates) ? Object.fromEntries(Object.entries(r.dates).filter(([d]) => isYmd(d)).map(([d, a]) => [d, Number(a) || 0])) : null,
     note: typeof notes.employee === 'string' ? notes.employee : null, manager_note: typeof notes.manager === 'string' ? notes.manager : null,
   };
 }

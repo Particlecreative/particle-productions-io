@@ -1086,6 +1086,25 @@ const CATEGORIES = [
         ],
       },
       {
+        id: 'approve-timesheets', icon: '✅', label: 'Team HR → Approve timesheets',
+        summary: 'Once a month: who finished their full-time hours, the weird days with that day’s tickets and time off, and the approval in BambooHR.',
+        keywords: ['timesheet', 'approve', 'month', 'hours', 'full time', 'bamboohr', 'missing', 'overtime', 'vacation', 'sick'],
+        content: [
+          { type: 'guide', title: 'Team HR → Approve timesheets', steps: [
+            'It opens on the month that waits for you. Each person: hours worked + time off against the full-time month, and what needs a look.',
+            'Open someone → the weird days: 2 hours more or less than normal, no hours and no time off, no clock-out, weekend work, hours on a day off — with the tickets they worked on that day.',
+            '“It’s fine” (with a note if you like) clears a day. If its hours change later in BambooHR, it comes back.',
+            '“Ask … to check these” sends that person a CP notification with the days. They fix the hours in BambooHR.',
+            '“Approve the clear ones” approves everyone with full hours and nothing open. The rest are approved one by one.',
+          ]},
+          { type: 'tips', items: [
+            'Only the manager whose BambooHR is connected sees this tab, with the people who report to them. The approval is saved in BambooHR under their name and can only be undone there.',
+            'BambooHR opens a month for approval once it’s over. On the first five days of a month CP reminds you at 10:00 while timesheets wait.',
+            'Someone part time? Change “Normal day” in their details.',
+          ]},
+        ],
+      },
+      {
         id: 'team-hr', icon: '⏱', label: 'Team HR (BambooHR)',
         summary: 'Who’s in, hours, time-off requests and who’s out — the whole team, live from BambooHR.',
         keywords: ['hr', 'bamboo', 'bamboohr', 'clock', 'timesheet', 'vacation', 'time off', 'approve', 'who is out'],
