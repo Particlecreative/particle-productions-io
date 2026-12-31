@@ -276,7 +276,7 @@ async function team({ week } = {}) {
         short: workday && !!t && !t.open && !off && !hol && t.hours < P.hoursOn(d) - 0.25 && d <= today,
       };
     }
-    grid.push({ ...person(e), cells, total: round2(total), total_to_date: round2(totalToDate), expected, expected_to_date: expectedToDate });
+    grid.push({ ...person(e), cells, total: round2(total), total_to_date: round2(totalToDate), expected: round2(expected), expected_to_date: round2(expectedToDate) });
   }
   grid.sort((a, b) => (b.tracked - a.tracked) || a.name.localeCompare(b.name));
 

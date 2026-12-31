@@ -7,10 +7,10 @@ import { api, apiGet, apiPost } from './apiClient';
 
 const LIVE = !import.meta.env.DEV || import.meta.env.VITE_HR_LIVE === '1';
 
-/** A normal working day: 9h Sun–Wed, 8h Thu (Tomer, 31 Dec 2026) — the same rule as the server's hoursOn in lib/hr/personal.js. */
-export const EXPECTED_DAY_HOURS = 9;
-export const EXPECTED_THU_HOURS = 8;
-export const FULL_DAY_TEXT = `${EXPECTED_DAY_HOURS}h Sun–Wed, ${EXPECTED_THU_HOURS}h Thu`;
+/** A full-time working day, net: 8.6h Sun–Wed, 7.6h Thu = 42h a week (Tomer, 31 Dec 2026) — the same rule as the server's hoursOn in lib/hr/personal.js. */
+export const EXPECTED_DAY_HOURS = 8.6;
+export const EXPECTED_THU_HOURS = 7.6;
+export const FULL_DAY_TEXT = `${fmtHours(EXPECTED_DAY_HOURS)} Sun–Wed, ${fmtHours(EXPECTED_THU_HOURS)} Thu`;
 /** What that date asks for; Fri / Sat ask for nothing. own = this person's own normal day (part time), the same every day. */
 export const hoursOn = (ymd, own = null) => { const d = dowOf(ymd); return d > 4 ? 0 : Number(own) || (d === 4 ? EXPECTED_THU_HOURS : EXPECTED_DAY_HOURS); };
 export const TZ = 'Asia/Jerusalem';
@@ -54,6 +54,7 @@ export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || 
 // v2 (29 Nov 2026): the demo starts with BambooHR already connected, under the signed-in demo person's name, so a
 // walkthrough of the creative team's CP shows the clock, hours and time off (Disconnect on My HR shows the other state).
 const DEV_KEY = 'cp_dev_hr_v2';
+const MONTH_SO_FAR = 134.6, MONTH_ALL = 176.6;   // the sample month: 16 of its 21 workdays are over
 const devPerson = () => {
   let u = null;
   try { u = JSON.parse(sessionStorage.getItem('cp_user') || 'null'); } catch { /* ignore */ }
@@ -330,15 +331,15 @@ const devInsights = (() => {
     const from = `${m}-01`;
     const pcts = [104, 98, 91, 86, 78, 63];
     const people = P.map(([id, name, job], i) => {
-      const exp = 9 * 16, hrs = Math.round(exp * pcts[i]) / 100;
+      const exp = MONTH_SO_FAR, hrs = Math.round(exp * pcts[i]) / 100;
       const days = {};
       for (let d = from; d.slice(0, 7) === m && d <= today; d = addDays(d, 1)) days[d] = dowOf(d) > 4 ? 0 : d === today ? 4.2 : Math.round((7 + ((Number(d.slice(8)) * (i + 3)) % 30) / 10) * 100) / 100;
-      return { id, name, job_title: job, photo_url: null, tracked: true, hours_to_date: hrs, expected_to_date: exp, expected_month: 9 * 21, pct: pcts[i], remaining_to_target: Math.round((9 * 21 - hrs) * 10) / 10,
+      return { id, name, job_title: job, photo_url: null, tracked: true, hours_to_date: hrs, expected_to_date: exp, expected_month: MONTH_ALL, pct: pcts[i], remaining_to_target: Math.round((MONTH_ALL - hrs) * 10) / 10,
         days_worked: 15 + (i % 2), days_short: i, days_missing: i > 3 ? 2 : 0, days_no_out: i === 2 ? 1 : 0, days_over: 5 - i, off_days: (kinds[id] || []).length * 2,
         off: (kinds[id] || []).map(([kind, a, b, type]) => ({ kind, start: a, end: b, type })), avg_start: `0${8 + (i % 2)}:${['12', '41', '05', '58', '20', '33'][i]}`,
         balances: [{ name: 'Vacation', kind: 'vacation', balance: 14 - i * 2.5, units: 'days', used_ytd: 3 + i }, { name: 'Sick', kind: 'sick', balance: 18 - i, units: 'days', used_ytd: i }], days };
     });
-    return { month: m, from, to: `${m}-30`, today, expected_day_hours: 9, team: { hours_to_date: people.reduce((a, p) => a + p.hours_to_date, 0), expected_to_date: 9 * 16 * 6, pct: 87, off_days: 3, missing: 4, no_out: 1 }, holidays: [], people };
+    return { month: m, from, to: `${m}-30`, today, expected_day_hours: EXPECTED_DAY_HOURS, team: { hours_to_date: people.reduce((a, p) => a + p.hours_to_date, 0), expected_to_date: Math.round(MONTH_SO_FAR * 6 * 10) / 10, pct: 87, off_days: 3, missing: 4, no_out: 1 }, holidays: [], people };
   };
   const person = async (id, from, to) => {
     await new Promise(r => setTimeout(r, 300));
@@ -354,7 +355,7 @@ const devInsights = (() => {
       day.summary = !wd ? 'Weekend.' : `Full day: ${Math.floor(hours)}h ${Math.round((hours % 1) * 60)}m (0${8 + (n % 2)}:1${n % 6}–17:${10 + (n % 40)}). Worked on ${tasks.map(t => `${t.name} (${Math.round(t.ms / 3.6e6 * 10) / 10}h)`).join(', ')}.${day.moves.length ? ` Moved: ${day.moves[0].name} → Review at 15:20.` : ''}`;
       days.push(day);
     }
-    return { employee: { id: p[0], name: p[1], job_title: p[2] }, from: start, to: end, today, expected_day_hours: 9, totals: { hours: 92.4, expected: 99, pct: 93, days_worked: 11, on_tasks_hours: 71.2 },
+    return { employee: { id: p[0], name: p[1], job_title: p[2] }, from: start, to: end, today, expected_day_hours: EXPECTED_DAY_HOURS, totals: { hours: 92.4, expected: 92.6, pct: 100, days_worked: 11, on_tasks_hours: 71.2 },
       tickets: tickets.map(([name, board], i) => ({ id: `t${i}`, board, name, hours: [24.5, 18, 15.2, 13.5][i], days: [5, 4, 3, 3][i] })), days,
       balances: [{ name: 'Vacation', kind: 'vacation', balance: 11.5, units: 'days', used_ytd: 6 }, { name: 'Sick', kind: 'sick', balance: 14, units: 'days', used_ytd: 2 }], off: [] };
   };
@@ -363,7 +364,7 @@ const devInsights = (() => {
     { employee_id: '104', name: 'Gil Placeholder', kind: 'sick', type: 'Sick', start: today, end: today },
     { employee_id: '105', name: 'Tal Fixture', kind: 'vacation', type: 'Vacation', start: addDays(today, 5), end: addDays(today, 8) },
   ] });
-  const myMonth = async () => ({ connected: true, month: m0, hours_to_date: 128.5, expected_to_date: 144, expected_month: 189, pct: 89, today_hours: 3.4, open: false, days_worked: 16, days_short: 3, days_missing: 0, expected_day_hours: 9 });
+  const myMonth = async () => ({ connected: true, month: m0, hours_to_date: 128.5, expected_to_date: MONTH_SO_FAR, expected_month: MONTH_ALL, pct: 95, today_hours: 3.4, open: false, days_worked: 16, days_short: 3, days_missing: 0, expected_day_hours: EXPECTED_DAY_HOURS });
   return { month, person, out, myMonth };
 })();
 
@@ -408,7 +409,7 @@ const devSheets = (() => {
         asked: st.asks[`${m}:${id}`] || null, bamboo_url: 'https://example.com' };
     });
     people.sort((a, b) => (a.sheet.status === 'APPROVED') - (b.sheet.status === 'APPROVED') || a.clear - b.clear || b.days_to_look - a.days_to_look || a.name.localeCompare(b.name));
-    return { month: m, from: `${m}-01`, to: end, today, ended: end < today, waiting: { [last]: P.filter(p => !st.approved[`${last}:${p[0]}`]).length }, default_day_hours: 9, thu_hours: 8, rules: { long_over: 2 }, tickets: tickets ? 'ready' : 'later', holidays: [], people };
+    return { month: m, from: `${m}-01`, to: end, today, ended: end < today, waiting: { [last]: P.filter(p => !st.approved[`${last}:${p[0]}`]).length }, default_day_hours: EXPECTED_DAY_HOURS, thu_hours: EXPECTED_THU_HOURS, rules: { long_over: 2 }, tickets: tickets ? 'ready' : 'later', holidays: [], people };
   };
   return {
     access, list,

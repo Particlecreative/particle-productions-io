@@ -18,9 +18,13 @@ const company = require('../studio/bamboohr');
 const W = require('../creative/week');
 const { call, memo, forget: forgetCache, TZ } = require('./bamboo');
 
-/** Hours a normal working day is expected to have (Tomer, 31 Dec 2026: "9h a day Sun–Wed, 8h Thu"). */
-const EXPECTED_DAY_HOURS = Number(process.env.HR_EXPECTED_DAY_HOURS) || 9;
-const EXPECTED_THU_HOURS = Number(process.env.HR_EXPECTED_THU_HOURS) || 8;
+/**
+ * Net hours of a full-time working day: Israel's private-sector standard (Tomer, 31 Dec 2026), 42h a week = 4 days of 8.6h
+ * (8h 36m) and one short day of 7.6h (7h 36m), ours on Thursday. Over a year that is 182h in an average month; a real month
+ * asks for its own workdays (December 2026: 18 × 8.6 + 5 × 7.6 = 192.8h).
+ */
+const EXPECTED_DAY_HOURS = Number(process.env.HR_EXPECTED_DAY_HOURS) || 8.6;
+const EXPECTED_THU_HOURS = Number(process.env.HR_EXPECTED_THU_HOURS) || 7.6;
 /** What that date asks for; Fri / Sat ask for nothing. own = this person's own normal day (part time), the same every day. */
 const hoursOn = (ymd, own = null) => { const d = W.dow(ymd); return d > 4 ? 0 : Number(own) || (d === 4 ? EXPECTED_THU_HOURS : EXPECTED_DAY_HOURS); };
 const WORKDAY = (dow) => dow >= 0 && dow <= 4; // Sun–Thu
@@ -466,7 +470,7 @@ function clockFrom(entries, { today, weekStart, nowMs, off = [] }) {
   return {
     enabled: true, open: !!open, since: open?.start || null, open_date: open?.date || null, open_from_earlier: !!(open && open.date < today),
     entry_id: open?.id || null, today_hours: round2(t?.hours || 0), today_closed_hours: round2(t?.closed_hours || 0),
-    week_hours: round2(weekHours), week_closed_hours: round2(weekClosed), expected_day_hours: EXPECTED_DAY_HOURS, expected_today: hoursOn(today), expected_week_hours: expected,
+    week_hours: round2(weekHours), week_closed_hours: round2(weekClosed), expected_day_hours: EXPECTED_DAY_HOURS, expected_today: hoursOn(today), expected_week_hours: round2(expected),
     days: week, entries_today: entries.filter(e => e.date === today).map(e => ({ start: e.start, end: e.end, hours: round2(entryHours(e, today, nowMs).hours), note: e.note })),
   };
 }
@@ -722,7 +726,7 @@ async function cancelTimeOff(userId, requestId) {
 
 /**
  * My month (Home's clock card, 25 Nov 2026): hours this month against what's expected so far — workdays (Sun–Thu) that
- * aren't a holiday or your time off, 9h each (Thu 8h); today counts once it's over. → { month, hours_to_date, expected_to_date,
+ * aren't a holiday or your time off, 8.6h each (Thu 7.6h); today counts once it's over. → { month, hours_to_date, expected_to_date,
  * expected_month, pct, today_hours, days_worked, days_short, days_missing, open }
  */
 async function monthFor(userId, month) {
@@ -751,7 +755,7 @@ async function monthFor(userId, month) {
   const t0 = totals[today];
   return {
     connected: true, month: m, from, to: last, today,
-    hours_to_date: round2(hoursToDate), expected_to_date: expectedToDate, expected_month: expectedMonth,
+    hours_to_date: round2(hoursToDate), expected_to_date: round2(expectedToDate), expected_month: round2(expectedMonth),
     pct: expectedToDate ? Math.round((hoursToDate / expectedToDate) * 100) : null,
     today_hours: t0 ? round2(t0.hours) : 0, open: !!t0?.open, days_worked: worked, days_short: short, days_missing: missing,
     expected_day_hours: EXPECTED_DAY_HOURS,

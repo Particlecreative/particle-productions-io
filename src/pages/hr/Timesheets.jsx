@@ -143,12 +143,12 @@ function Person({ p, data, open, onToggle, onApprove, onCheck, onAsk, onDayHours
   const run = async (fn) => { setErr(null); try { await fn(); return true; } catch (e) { setErr(e.message || 'That didn’t work'); return false; } };
   return (
     <section className={CARD}>
-      <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center gap-x-5 gap-y-3">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex items-center gap-3 lg:w-[230px] flex-none text-left min-w-0">
+      <div className="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center gap-x-5 gap-y-3">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex items-center gap-3 xl:w-[230px] flex-none text-left min-w-0">
           <Avatar name={p.name} photo={p.photo_url} />
           <span className="min-w-0"><span className={`block text-[14.5px] font-bold truncate ${TITLE}`}>{p.name}</span><span className={`block text-[12px] truncate ${MUTED}`}>{p.job_title || ''}</span></span>
         </button>
-        <div className="lg:w-[250px] flex-none"><HoursBar sum={p.sum} /></div>
+        <div className="xl:w-[250px] flex-none"><HoursBar sum={p.sum} /></div>
         <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
           <Gap p={p} ended={data.ended} />
           {Object.entries(counts).map(([k, c]) => <span key={k} className={`text-[12px] font-semibold px-2 py-0.5 rounded-md ${CHIP[c.level]}`}>{c.n} {SHORT[k][c.n === 1 ? 0 : 1]}</span>)}
@@ -324,7 +324,7 @@ export default function Timesheets({ month: first = null }) {
           )}
           {people.map(p => <Person key={p.id} p={p} data={data} busy={busy} open={!!open[p.id]} onToggle={() => setOpen(o => ({ ...o, [p.id]: !o[p.id] }))} onApprove={(l) => { setResults(null); setAsk(l); }} onCheck={check} onAsk={askThem} onDayHours={dayHours} />)}
           {!people.length && <div className={`${CARD} py-12 text-center text-[13.5px] ${MUTED}`}>No timesheets for {monthName(cur)}.</div>}
-          <p className={`text-[12px] ${MUTED}`}>A full month is 9h Sunday to Wednesday and 8h on Thursday, without company holidays. Vacation and sick days count as worked. A weird day is {data.rules.long_over}h more or less than normal.</p>
+          <p className={`text-[12px] ${MUTED}`}>A full month is its own workdays: {FULL_DAY_TEXT}, 42h a week, without company holidays. That’s 182h in an average month, more or less when a month has more or fewer workdays. Vacation and sick days count as worked. A weird day is {data.rules.long_over}h more or less than normal.</p>
         </>
       )}
       {ask && <Confirm people={ask} month={cur} busy={busy} results={results} onYes={approve} onClose={() => { setAsk(null); setResults(null); }} />}

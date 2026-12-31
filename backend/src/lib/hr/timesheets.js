@@ -72,7 +72,7 @@ function flagsFor(day, { today, dayHours = P.hoursOn(day.date) || P.EXPECTED_DAY
 function fmtH(h) { const m = Math.round(Math.abs(h || 0) * 60); return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; }
 
 /**
- * The month against full time: target = workdays that aren't a company holiday × that day's hours (9h, Thu 8h — or the
+ * The month against full time: target = workdays that aren't a company holiday × that day's hours (8.6h, Thu 7.6h — or the
  * person's own normal day); a day off counts as the hours that day asks for, so it never makes anyone short or over.
  * so_far looks at finished days only, so a running month isn't "short" just because it isn't over.
  */
@@ -278,7 +278,7 @@ async function check(user, { employee_id, date, ok = true, note, hours }) {
   return { ok: true, checked: true };
 }
 
-/** Hours of this person's normal day, the same every day (part time, a different contract). null = back to everyone's 9h / Thu 8h. */
+/** Hours of this person's normal day, the same every day (part time, a different contract). null = back to everyone's 8.6h / Thu 7.6h. */
 async function setDayHours(user, { employee_id, day_hours }) {
   const { id } = await mine(user, employee_id);
   if (day_hours == null || day_hours === '') { await db.query('DELETE FROM hr_timesheet_people WHERE employee_id = $1', [id]); return { ok: true, day_hours: null }; }
