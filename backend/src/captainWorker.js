@@ -47,6 +47,7 @@ const medium = { corpus: require('./lib/medium/corpus'), writer: require('./lib/
     },
   });
   console.log(`[captain-worker] started (concurrency ${concurrency})`);
+  require('./lib/health/beats').alive('captain-worker');
 
   // Adobe refresh tokens lapse after ~14 days unused — keep the Captain's Frame.io sign-in alive
   const keep = () => require('./lib/captain/frameio').keepalive().catch(e => console.warn('[captain-worker] Frame.io keepalive failed:', e.message));

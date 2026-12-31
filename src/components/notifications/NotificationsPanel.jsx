@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import {
   X, Bell, BellOff, Check, Trash2, Pencil, Receipt, AlertTriangle, Star, AtSign, MessageSquare, UserPlus, CheckSquare, FileSignature, Flag,
-  Bookmark, Info, Trash, Settings, ChevronLeft, ArrowRight, Film, ExternalLink, Upload,
+  Bookmark, Info, Trash, Settings, ChevronLeft, ArrowRight, Film, ExternalLink, Upload, Plug,
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationsContext';
 import { useAuth } from '../../context/AuthContext';
@@ -30,6 +30,7 @@ const TYPE_CONFIG = {
   assigned:        { Icon: UserPlus,      cls: 'bg-purple-100 text-purple-600' },
   ad_live:         { Icon: Film,          cls: 'bg-orange-100 text-orange-600' },
   invite:          { Icon: UserPlus,      cls: 'bg-[#0808f8]/10 text-[#0808f8]' },
+  connection:      { Icon: Plug,          cls: 'bg-amber-100 text-amber-600' },
   task_assigned:   { Icon: UserPlus,      cls: 'bg-blue-100 text-blue-600' },
   task_status:     { Icon: CheckSquare,   cls: 'bg-blue-100 text-blue-600' },
   task_comment:    { Icon: MessageSquare, cls: 'bg-blue-100 text-blue-600' },

@@ -278,7 +278,7 @@ async function forgetLink(mondayUserId) {
 }
 
 /** The person's token for creating things as them, or null (then CP's account is used). */
-async function tokenFor(userId) {
+async function tokenFor(userId, { touch = true } = {}) {   // touch: false = only checking it, not using it
   if (!userId) return null;
   await ensure();
   const { rows } = await db.query('SELECT token_sealed, refresh_sealed, expires_at, name, monday_user_id FROM user_monday WHERE user_id = $1', [String(userId)]);
@@ -286,7 +286,7 @@ async function tokenFor(userId) {
   try {
     const token = await liveToken('user', String(userId), rows[0]);
     if (!token) return null;
-    db.query('UPDATE user_monday SET last_used_at = NOW() WHERE user_id = $1', [String(userId)]).catch(() => null);
+    if (touch) db.query('UPDATE user_monday SET last_used_at = NOW() WHERE user_id = $1', [String(userId)]).catch(() => null);
     return { token, name: rows[0].name, monday_user_id: rows[0].monday_user_id };
   } catch { return null; }
 }

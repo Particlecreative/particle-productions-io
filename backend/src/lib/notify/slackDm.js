@@ -72,4 +72,14 @@ async function dmUsers(userIds, message, link = null) {
   }
 }
 
-module.exports = { dmUsers, slackIdFor, format, _reset: () => { cache.clear(); disabled = null; } };
+/** One message to CP's owner by their Slack id: needs no people look-up, so it works while dmUsers can't. → true when it went. */
+const OWNER = process.env.CONTRACTS_APPROVER_SLACK_ID || 'U07466D6Y9E';
+async function dmOwner(message, link = null) {
+  try {
+    const open = await call('conversations.open', { users: OWNER });
+    if (!open.ok) return false;
+    return !!(await call('chat.postMessage', { channel: open.channel.id, text: format(message, link), unfurl_links: false })).ok;
+  } catch { return false; }
+}
+
+module.exports = { dmUsers, dmOwner, slackIdFor, format, _reset: () => { cache.clear(); disabled = null; } };

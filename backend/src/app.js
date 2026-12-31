@@ -120,6 +120,7 @@ app.use('/api/me', require('./routes/me'));             // your own Monday conne
 app.use('/api/growth', require('./routes/growth'));     // Growth Studio: the Ads Library hand-off to AfterLife
 app.use('/api/activity', require('./routes/activity')); // (admins) Team activity
 app.use('/api/onair', require('./routes/onair'));       // On Air: TV (the agency's daily reports, from Gmail) + Meta (AfterLife)
+app.use('/api/connections', require('./routes/health'));   // (admins) Connection health: does every service CP needs still work?
 app.use('/api/passwords', require('./routes/passwords'));
 app.use('/api/hr', require('./routes/hr'));
 app.use('/api/timetrack', require('./routes/timetrack'));   // Task time tracking: request → delivery, worked (clocked) time            // My HR (own BambooHR: clock, time off) + Team HR panel (admins)   // Studio passwords: the Access Passwords boards on Monday, live
@@ -169,8 +170,9 @@ cron.schedule('*/15 * * * *', () => {
 }, { timezone: 'Asia/Jerusalem' });
 // …and each commercial's digital versions, from the Video Projects board's "Digital Versions" tickets (hourly)
 cron.schedule('7 * * * *', () => {
-  require('./lib/libraryDigital').syncDigital().then(r => { if (!r.ok) console.error('[CRON] Library digital sync failed:', r.error); })
-    .catch(err => console.error('[CRON] Library digital sync failed:', err.message));
+  const { mark } = require('./lib/health/beats');
+  require('./lib/libraryDigital').syncDigital().then(r => { mark('library-digital', r.ok ? null : r.error || 'failed'); if (!r.ok) console.error('[CRON] Library digital sync failed:', r.error); })
+    .catch(err => { mark('library-digital', err); console.error('[CRON] Library digital sync failed:', err.message); });
 }, { timezone: 'Asia/Jerusalem' });
 
 // ── Casting automation cron (8 AM Israel time) ───
@@ -210,6 +212,9 @@ require('./lib/creative/jobs').schedule(cron);
 
 // ── Finance: emails, sheet sync, reminders, accruals, rates, database backup ───
 require('./lib/finance/jobs').schedule(cron);
+
+// ── Connection health: every service and job, every 5 minutes; alerts when one stops ───
+if (process.env.NODE_ENV === 'production') require('./lib/health').schedule(cron);
 
 // ── Contract PDF orphan check (every 10 minutes) ───
 // Catches signed contracts where the frontend didn't upload the PDF (user closed tab too early)

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, Upload, Palette, Type, Globe, List, Plus, X, Check, ChevronUp, ChevronDown, RotateCcw, Clock, Wrench, Trash2, Building2, Pencil, ServerCog, Mail, Link2, CheckCircle, AlertCircle, Grid3x3, Sparkles, Send, User } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Save, Upload, Palette, Type, Globe, List, Plus, X, Check, ChevronUp, ChevronDown, RotateCcw, Clock, Wrench, Trash2, Building2, Pencil, ServerCog, Mail, Link2, CheckCircle, AlertCircle, Grid3x3, Sparkles, Send, User, HeartPulse } from 'lucide-react';
 import { useBrand } from '../context/BrandContext';
 const API = import.meta.env.VITE_API_URL || '';
 import { useLists } from '../context/ListsContext';
@@ -9,6 +10,7 @@ import { LIST_META, getListItemColor } from '../lib/listService';
 import clsx from 'clsx';
 import BrainAccess from '../components/settings/BrainAccess';
 import RecoveryKey from '../components/settings/RecoveryKey';
+import ConnectionHealth from '../components/settings/ConnectionHealth';
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Single editable list card
@@ -741,7 +743,14 @@ export default function Settings() {
   const { brandId, brand, refreshBrands } = useBrand();
   const { lists, updateList, resetListKey } = useLists();
   const { user, isAdmin } = useAuth();
-  const [tab, setTab] = useState('branding');
+  // the tab is in the address (?tab=health), so alerts and buttons can open the right one
+  const [params, setParams] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') || 'branding');
+  const askedTab = params.get('tab');
+  useEffect(() => { if (askedTab) setTab(askedTab); }, [askedTab]);
+  const tabBar = useRef(null);   // many tabs, one line: keep the open one in view
+  useEffect(() => { const b = tabBar.current?.querySelector('.active'); if (b) tabBar.current.scrollLeft = b.offsetLeft - tabBar.current.clientWidth / 2 + b.offsetWidth / 2; }, [tab]);
+  const openTab = (key) => { setTab(key); setParams({ tab: key }, { replace: true }); };
   const isSuperAdmin = user?.super_admin === true;
   const [settings, setSettings] = useState({ colors: {}, fonts: {}, logo_url: null });
   const [saved, setSaved] = useState(false);
@@ -932,7 +941,7 @@ export default function Settings() {
       </div>
 
       {/* Tab bar */}
-      <div className="brand-tabs mb-6">
+      <div className="brand-tabs mb-6" ref={tabBar}>
         {[
           { key: 'branding',      label: 'Branding',       icon: <Palette size={13} />,    show: true },
           { key: 'lists',         label: 'Lists',          icon: <List size={13} />,        show: true },
@@ -941,13 +950,14 @@ export default function Settings() {
           { key: 'data-import',   label: 'Data Import',    icon: <Upload size={13} />,      show: isAdmin || isSuperAdmin },
           { key: 'monday',        label: 'Monday.com',     icon: <Grid3x3 size={13} />,     show: isAdmin || isSuperAdmin },
           { key: 'integrations',  label: 'Integrations',   icon: <Link2 size={13} />,       show: isSuperAdmin },
+          { key: 'health',        label: 'Connection health', icon: <HeartPulse size={13} />, show: isAdmin || isSuperAdmin },
           { key: 'changelog',     label: 'Changelog',      icon: <Clock size={13} />,       show: true },
           { key: 'system',        label: 'System Update',  icon: <ServerCog size={13} />,   show: isSuperAdmin },
         ].filter(t => t.show).map(({ key, label, icon }) => (
           <button
             key={key}
             className={clsx('brand-tab flex items-center gap-1.5', tab === key && 'active')}
-            onClick={() => setTab(key)}
+            onClick={() => openTab(key)}
           >
             {icon}{label}
           </button>
@@ -1419,6 +1429,8 @@ export default function Settings() {
       )}
 
       {/* ── Integrations tab ──────────────────────────────────────────────────── */}
+      {tab === 'health' && (isAdmin || isSuperAdmin) && <ConnectionHealth superAdmin={isSuperAdmin} />}
+
       {tab === 'integrations' && isSuperAdmin && (
         <div className="max-w-xl space-y-5">
           {/* Particle Brain reads CP (15 Dec 2026) */}

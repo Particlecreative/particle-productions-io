@@ -65,6 +65,7 @@ startWorker({
   },
 });
 console.log('[swipe-worker] started');
+require('./lib/health/beats').alive('swipe-worker');
 
 /** Local hour + date in the crawl's time zone. */
 function localNow(tz) {

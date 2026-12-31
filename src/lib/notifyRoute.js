@@ -38,6 +38,7 @@ export const NOTIFY_LOOK = {
   assigned: { emoji: '＋', color: '#a25ddc', label: 'New task' },
   ad_live: { emoji: '🎬', color: '#ff7a00', label: 'On Meta' },
   hr: { emoji: '⏰', color: '#00a9a5', label: 'Clock' },
+  connection: { emoji: '🔌', color: '#d97706', label: 'Connection' },
   team: { emoji: '👥', color: '#676879', label: 'Team move' },
   invite: { emoji: '🎉', color: '#0808f8', label: 'Joined' },
 };

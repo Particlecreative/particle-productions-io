@@ -1026,7 +1026,7 @@ const CATEGORIES = [
       {
         id: 'settings', icon: '⚙️', label: 'Settings',
         summary: 'List customization, integrations, branding, improvement tickets.',
-        keywords: ['settings', 'stage', 'type', 'list', 'integration', 'drive', 'monday', 'branding', 'ticket'],
+        keywords: ['settings', 'stage', 'type', 'list', 'integration', 'drive', 'monday', 'branding', 'ticket', 'connection', 'health', 'not working'],
         content: [
           { type: 'guide', title: 'Lists', steps: [
             'Customize: Stages, Statuses, Product Types, Crew Positions, Dealer Types, Payment Methods, Invoice Types.',
@@ -1036,6 +1036,11 @@ const CATEGORIES = [
             'Google Drive: Connect, backup config, manual sync.',
             'Recovery key (super admin): opens a locked database backup if the server is lost. Keep it in a password manager.',
             'Monday.com: Board/Workspace/Group IDs for Studio Tickets.',
+          ]},
+          { type: 'guide', title: 'Connection health (admins)', steps: [
+            'Shows whether every service CP needs works: Monday, Frame.io, Figma, Dropbox, Google, Slack, BambooHR, the AI services, the TV numbers, and CP’s own backups and workers.',
+            'CP looks by itself every few minutes. When something stops, admins get a notification that says what it affects and how to fix it, and another one when it works again.',
+            'Problems are at the top, with a button that opens the right place to fix them. “Check now” looks at everything at once.',
           ]},
           { type: 'guide', title: 'Branding', steps: [
             'Set colors (primary, secondary, accent), upload logo, choose font.',
