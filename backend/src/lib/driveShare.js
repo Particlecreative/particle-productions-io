@@ -34,9 +34,10 @@ function fileIdOf(url) {
 
 /**
  * Close CP's main Drive folder (31 Dec 2026). It was shared as "anyone with the link can manage", and every folder inside
- * inherited that. In this order, so nothing people really use goes dark in between:
- *   1. the company may view the main folder   2. the open folders (logo, script pictures…) get their own "anyone can view"
- *   3. the main folder's "anyone" is removed.
+ * inherited that. The order matters (learned live, 31 Dec): while a folder still inherits a wider "anyone", Drive answers OK to
+ * its own "anyone can view" and keeps nothing, so it closes with the main folder. So:
+ *   1. the company may view the main folder   2. the main folder's "anyone" is removed
+ *   3. right after, the open folders (logo, script pictures…) get their own "anyone can view".
  * apply: false only says what it would do. Returns { steps, undo } — undo = the permission that was removed, to put back.
  */
 async function closeRoot(drive, rootId, { apply = false } = {}) {
@@ -52,11 +53,11 @@ async function closeRoot(drive, rootId, { apply = false } = {}) {
   };
   if (!root.some((p) => p.type === 'domain' && p.domain === COMPANY_DOMAIN)) await grant(rootId, 'company', 'Main folder');
   const kids = (await drive.files.list({ q: `'${rootId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`, pageSize: 200, fields: 'files(id,name)', includeItemsFromAllDrives: true, ...opts })).data.files || [];
-  if (open.length) for (const f of kids.filter((k) => audience(k.name) === 'open')) await grant(f.id, 'open', f.name);
   for (const p of open) {
     steps.push(`Main folder: remove “anyone with the link” (${p.role})`);
     if (apply) await drive.permissions.delete({ fileId: rootId, permissionId: p.id, ...opts });
   }
+  if (open.length) for (const f of kids.filter((k) => audience(k.name) === 'open')) await grant(f.id, 'open', f.name);
   return { steps, undo, applied: apply };
 }
 

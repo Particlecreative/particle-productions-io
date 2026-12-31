@@ -47,7 +47,7 @@ test('the Dropbox header is plain letters for a Hebrew name and a long dash, and
   assert.equal(JSON.parse(h).path, '/CP Panel Backup/Invoices/חשבונית — 12.pdf');
 });
 
-test('closing the main folder: the company and the open folders first, “anyone” last; a dry run changes nothing; a second run has nothing to do', async () => {
+test('closing the main folder: “anyone” goes before the open folders get their own share; a dry run changes nothing; a second run has nothing to do', async () => {
   const perms = { ROOT: [{ id: 'any', type: 'anyone', role: 'fileOrganizer' }, { id: 'm', type: 'user', role: 'organizer' }] };
   const did = [];
   const drive = {
@@ -61,7 +61,7 @@ test('closing the main folder: the company and the open folders first, “anyone
   const dry = await Share.closeRoot(drive, 'ROOT');
   assert.equal(did.length, 0); assert.equal(dry.steps.length, 4);
   const r = await Share.closeRoot(drive, 'ROOT', { apply: true });
-  assert.deepEqual(did, ['+ROOT:domain:reader', '+B:anyone:reader', '+S:anyone:reader', '-ROOT:any']);
+  assert.deepEqual(did, ['+ROOT:domain:reader', '-ROOT:any', '+B:anyone:reader', '+S:anyone:reader']);
   assert.deepEqual(r.undo, [{ fileId: 'ROOT', resource: { type: 'anyone', role: 'fileOrganizer' } }]);
   assert.deepEqual((await Share.closeRoot(drive, 'ROOT', { apply: true })).steps, []);
 });
