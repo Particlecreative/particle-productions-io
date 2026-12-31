@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { mediumApi } from '../../lib/mediumService';
+import { shown } from '../../lib/archived';
 
 const CLUSTER = { aging: 'Visible aging', hair: 'Hair', fragrance: 'Fragrance', shave: 'Shave & daily face' };
 
@@ -59,7 +60,7 @@ export default function Lab({ overview, notify }) {
       {sc?.rows?.length > 0 && (
         <div className="trk-glass p-5">
           <div className="trk-label">Scorecard — by lane, source and move</div>
-          <div className="text-[12px] trk-muted mt-0.5">Approval and edit rates now; shipped and winners fill in as briefs reach Monday and their ads get results. Lane mix and transfer scores reweight from this.</div>
+          <div className="text-[12px] trk-muted mt-0.5">Approval and edit rates now; shipped and winners fill in as briefs reach Monday and their ads get results. {shown('medium-learning') ? 'Lane mix and transfer scores reweight from this.' : ''}</div>
           <div className="mt-3 overflow-x-auto"><table className="w-full text-[13px]">
             <thead><tr className="text-left trk-dim text-[11px] uppercase"><th className="py-1 pr-3">Lane</th><th className="pr-3">Source</th><th className="pr-3">Move</th><th className="pr-3">Briefs</th><th className="pr-3">Approved</th><th className="pr-3">Edited</th><th className="pr-3">Rejected</th><th className="pr-3">On Monday</th><th className="pr-3">Avg score</th><th className="pr-3">Cost</th></tr></thead>
             <tbody>{sc.rows.map((r, i) => (

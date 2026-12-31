@@ -23,6 +23,7 @@ import { ROLES, VIEWS, ALL_VIEWS, EXPIRY_OPTIONS, roleMeta, fmtDate, ago, shareU
 import { listLinks, createLink, updateLink, revokeLink, revokeLegacy, listApprovals } from './shareApi';
 import { downloadScriptPdf } from './printPack';
 import { StatusPill } from './ShareParts';
+import { shown } from '../../../lib/archived';
 
 const PRESETS = [
   { id: 'client', label: 'Client review', values: { role: 'comment', views: ['table', 'storyboard', 'play'], expiry: '30', label: 'Client review' } },
@@ -384,7 +385,7 @@ export default function ShareDialog({ open, onClose, scriptId, script, scenes, s
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="flex gap-1 border-b border-gray-100 px-5">
-          {[['links', `Links${live.length ? ` · ${live.length}` : ''}`], ['approvals', `Approvals${approvals.length ? ` · ${approvals.length}` : ''}`]].map(([id, label]) => (
+          {[['links', `Links${live.length ? ` · ${live.length}` : ''}`], ...(shown('script-approvals') || approvals.length ? [['approvals', `Approvals${approvals.length ? ` · ${approvals.length}` : ''}`]] : [])].map(([id, label]) => (
             <button key={id} type="button" onClick={() => setTab(id)}
               className={clsx('-mb-px border-b-2 px-2.5 py-2.5 text-[13px] font-medium transition', tab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800')}>{label}</button>
           ))}

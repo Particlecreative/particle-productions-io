@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { getSettings, updateSettings, getImprovementTickets, createImprovementTicket, updateImprovementTicket, deleteImprovementTicket, generateId, getBrands, createBrand, updateBrand, deleteBrand, getProductions, bulkCreateLineItems, bulkCreateCastMembers, getDriveAuthUrl, getDriveStatus } from '../lib/dataService';
 import { LIST_META, getListItemColor } from '../lib/listService';
 import clsx from 'clsx';
+import { shown } from '../lib/archived';
 import BrainAccess from '../components/settings/BrainAccess';
 import RecoveryKey from '../components/settings/RecoveryKey';
 import ConnectionHealth from '../components/settings/ConnectionHealth';
@@ -746,8 +747,8 @@ export default function Settings() {
   const { user, isAdmin } = useAuth();
   // the tab is in the address (?tab=health), so alerts and buttons can open the right one
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState(params.get('tab') || 'branding');
-  const askedTab = params.get('tab');
+  const askedTab = params.get('tab') === 'improvements' && !shown('improvement-tickets') ? 'branding' : params.get('tab');   // an old bookmark
+  const [tab, setTab] = useState(askedTab || 'branding');
   useEffect(() => { if (askedTab) setTab(askedTab); }, [askedTab]);
   const tabBar = useRef(null);   // many tabs, one line: keep the open one in view
   useEffect(() => { const b = tabBar.current?.querySelector('.active'); if (b) tabBar.current.scrollLeft = b.offsetLeft - tabBar.current.clientWidth / 2 + b.offsetWidth / 2; }, [tab]);
@@ -947,7 +948,7 @@ export default function Settings() {
           { key: 'branding',      label: 'Branding',       icon: <Palette size={13} />,    show: true },
           { key: 'lists',         label: 'Lists',          icon: <List size={13} />,        show: true },
           { key: 'brands',        label: 'Brands',         icon: <Building2 size={13} />,   show: isSuperAdmin },
-          { key: 'improvements',  label: 'Improvements',   icon: <Wrench size={13} />,      show: true },
+          { key: 'improvements',  label: 'Improvements',   icon: <Wrench size={13} />,      show: shown('improvement-tickets') },
           { key: 'data-import',   label: 'Data Import',    icon: <Upload size={13} />,      show: isAdmin || isSuperAdmin },
           { key: 'monday',        label: 'Monday.com',     icon: <Grid3x3 size={13} />,     show: isAdmin || isSuperAdmin },
           { key: 'integrations',  label: 'Integrations',   icon: <Link2 size={13} />,       show: isSuperAdmin },
@@ -1191,7 +1192,7 @@ export default function Settings() {
       )}
 
       {/* ── Improvements tab ─────────────────────────────────────────────────── */}
-      {tab === 'improvements' && (
+      {tab === 'improvements' && shown('improvement-tickets') && (
         <div className="max-w-3xl space-y-6">
 
           {/* Submit form */}

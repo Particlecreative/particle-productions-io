@@ -48,9 +48,13 @@ test('an Admin gets through the access check to the overview and the backpanel',
   assert.equal(st.status, 200); assert.equal(st.body.settings.mode, 'rehearsal');
 });
 
-test('the pilot is Admin-only; no token is refused; On Air needs ON AIR', async () => {
+test('the pilot is Admin-only; no token is refused; On Air needs ON AIR', async (t) => {
   assert.equal((await call('/overview', { role: 'Editor' })).status, 403);
   assert.equal((await call('/overview')).status, 401);
+  // put away on 31 Dec 2026: closed for now, and it still asks for the words once it's taken off the list
+  const { PARTS } = require('../src/lib/archived');
+  assert.equal((await call('/mode', { role: 'Admin', method: 'POST', body: { to: 'on_air', confirm: 'ON AIR' } })).status, 410);
+  PARTS.delete('swipe-on-air'); t.after(() => PARTS.add('swipe-on-air'));
   const m = await call('/mode', { role: 'Admin', method: 'POST', body: { to: 'on_air' } });
   assert.equal(m.status, 400); assert.match(m.body.error, /ON AIR/);
   // editors reach it once access is opened to them — but never the backpanel

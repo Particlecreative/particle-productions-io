@@ -1,6 +1,6 @@
 /**
- * The ticket creator's public request link (Tomer, 11 Nov 2026): one permanent link per brand that anyone can use to
- * request a ticket without a CP login. Admins create, replace or turn it off; every ticket says who asked for it.
+ * The ticket creator's request link (Tomer, 11 Nov 2026): one permanent link per brand to request a ticket without a CP
+ * login — with their Monday connected, or as an outside partner (routes/ticketShare.js). Admins create, replace or turn it off.
  * Its own table — studio_ticket_links is the Production Tracker's (TV tickets ↔ productions).
  */
 const crypto = require('crypto');

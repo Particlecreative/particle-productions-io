@@ -226,7 +226,7 @@ async function renew(kind, key) {
 const oauthReady = async () => { const a = await appCreds(); return !!(a?.client_id && a?.client_secret); };
 async function linkConnectUrl(linkToken) {
   const app = await appCreds();
-  if (!app?.client_id || !app?.client_secret) throw bad('Connecting Monday isn’t set up yet — pick your name instead', 409);
+  if (!app?.client_id || !app?.client_secret) throw bad('Connecting Monday isn’t set up yet — ask the studio', 409);
   return authorizeUrl(app, signState('', { k: 'link', l: String(linkToken) }));
 }
 async function saveLink(token, me, grant = null) {

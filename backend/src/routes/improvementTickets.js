@@ -15,7 +15,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/tickets
-router.post('/', async (req, res) => {
+router.post('/', require('../lib/archived').closedPart('improvement-tickets'), async (req, res) => {
   const { title, body: ticketBody, status, priority } = req.body;
   if (!title) return res.status(400).json({ error: 'title required' });
   try {

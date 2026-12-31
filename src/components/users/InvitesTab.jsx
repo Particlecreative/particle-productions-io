@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Send, Loader2, Copy, Check, RotateCcw, X, Activity, AlertTriangle, Link2, MessageSquareText } from 'lucide-react';
 import { inviteApi } from '../../lib/inviteService';
 import { useLive } from '../../lib/useLive';
+import { ARCHIVED_ROLES } from '../../lib/archived';
 import { StudioBrandPicker, cpBrandsFor } from '../growth/BrandScope';
 
 const ROLES = [['Creative', 'Creative — editors & designers'], ['Growth', 'Growth'], ['Brand', 'Brand partner — another brand ordering from the studio'], ['Viewer', 'Viewer'], ['Studio', 'Studio'], ['Editor', 'Editor']];
@@ -83,7 +84,7 @@ export default function InvitesTab() {
           <div className="flex flex-col gap-2">
             <label className="text-[11.5px] font-semibold text-gray-500">Their role
               <select value={role} onChange={(e) => setRole(e.target.value)} className="mt-0.5 w-full text-[13px] px-2.5 py-2 rounded-xl border border-gray-200 bg-white">
-                {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {ROLES.filter(([v]) => !ARCHIVED_ROLES.has(v)).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </label>
             {(role === 'Growth' || role === 'Brand') && (

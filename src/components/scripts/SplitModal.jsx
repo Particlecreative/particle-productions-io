@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, Plus, Trash2, Sparkles, Loader2, Scissors, ImageIcon } from 'lucide-react';
+import { shown } from '../../lib/archived';
 
 const API = import.meta.env.VITE_API_URL || '';
 function jwt() { return localStorage.getItem('cp_auth_token'); }
@@ -291,10 +292,10 @@ Return ONLY a JSON array of strings — one visual description per shot. Match t
               <input type="checkbox" checked={generateImages} onChange={e => setGenerateImages(e.target.checked)} className="accent-purple-600" />
               Generate AI images
             </label>
-            <label className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
+            {shown('script-blocks') && <label className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
               <input type="checkbox" checked={saveAsBlock} onChange={e => setSaveAsBlock(e.target.checked)} className="accent-indigo-600" />
               Save as Universal Block
-            </label>
+            </label>}
             {saveAsBlock && (
               <input
                 value={blockName}

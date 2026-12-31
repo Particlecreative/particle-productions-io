@@ -201,6 +201,9 @@ function TicketTab({ t, i, name, active, missing, onClick, onRemove }) {
 }
 
 /** Links a created ticket got (Monday, Dropbox, Frame.io) — the summary after "Submit all". */
+/** The request link, from outside Particle (31 Dec 2026): what happens next. */
+const NotVerified = ({ email }) => <div className="inline-block text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mt-3">The studio checks with you at <b>{email}</b> before starting.</div>;
+
 function CreatedRow({ t, i, share }) {
   const c = t.created;
   return (
@@ -477,6 +480,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
           <CheckCircle2 size={44} className="mx-auto text-emerald-500" />
           <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has all ${doneList.length}` : `${doneList.length} tickets created on Monday`}</div>
           <div className="text-xs text-gray-400 mt-1">{share ? <>Requested by <b className="text-gray-600">{doneList[0].created.requester || share.requester?.name}</b></> : 'In “Form Requests” · each brief is posted as an update'}</div>
+          {doneList[0].created.unverified && <NotVerified email={doneList[0].created.email} />}
           <div className="mt-5 rounded-2xl border border-gray-100 px-4">
             {doneList.map((t, i) => <CreatedRow key={t.id} t={t} i={i} share={share} />)}
           </div>
@@ -494,6 +498,7 @@ export default function TicketCreator({ api = studioApi, share = null }) {
         <div className="text-xl font-bold text-[#030b2e] mt-3">{share ? `Thanks, ${firstName} — the studio has it` : `Ticket created on ${BOARD_LABEL[cb]}`}</div>
         <div className="text-sm text-gray-600 mt-1">{created.name}</div>
         <div className="text-xs text-gray-400 mt-1">{share ? <>On {BOARD_LABEL[cb]} · requested by <b className="text-gray-600">{created.requester || share.requester?.name}</b>{created.tagged ? ' (tagged on Monday)' : ''}{created.as_user ? ' · sent from your own Monday' : ''}</> : 'In “Form Requests” · the brief is posted as an update'}{created.attached ? ` · ${created.attached} file${created.attached === 1 ? '' : 's'} in Relevant Files` : ''}</div>
+        {created.unverified && <NotVerified email={created.email} />}
         {created.failed?.length > 0 && <div className="text-xs text-amber-700 mt-2">Couldn’t attach: {created.failed.join(', ')}</div>}
         {!share && created.dropbox?.url && (
           <div className="text-xs text-gray-500 mt-2">📁 <a href={created.dropbox.url} target="_blank" rel="noopener noreferrer" className="text-[#0808f8] hover:underline">{String(created.dropbox.path || 'Dropbox folder').split('/').filter(Boolean).slice(1).join(' › ')}</a>{created.dropbox.in_column ? ' · in the Dropbox column' : ''}</div>

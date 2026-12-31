@@ -724,7 +724,8 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
       }
     }
   }
-  // Time off and holidays (BambooHR), and each day's hands-on hours vs. hours clocked in
+  // Time off and holidays (BambooHR), and each day's hands-on hours. Clocked hours stay out of the deck: the whole team
+  // opens it and it has share links (31 Dec 2026).
   for (const uid of Object.keys(people)) {
     const sp = studio?.people?.[uid];
     if (!sp) continue;
@@ -737,8 +738,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
     const hrs = {};
     for (const d of bounds.workdays) {
       const on = sp.effort_by_day?.[d] || 0;
-      const clocked = sp.clock_by_day?.[d]?.hours;
-      if (on || clocked) hrs[d] = { on_tasks: round1(on / 3600), clocked: clocked != null ? clocked : null };
+      if (on) hrs[d] = { on_tasks: round1(on / 3600) };
     }
     workload.hours[uid] = hrs;
   }
@@ -773,11 +773,7 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
     const trackedS = unionIntervals(Object.values(items).filter(it => it.people.includes(uid)).flatMap(it => it._iv || []))
       .reduce((s, [a, b]) => s + (b - a), 0) / 1000;
     const sp = studio?.people?.[uid];
-    const hours = sp ? {
-      on_tasks: round1((sp.effort_s || 0) / 3600),
-      clocked: sp.clocked_s != null ? round1(sp.clocked_s / 3600) : null,
-      not_on_task: sp.unassigned_s != null ? round1(sp.unassigned_s / 3600) : null,
-    } : null;
+    const hours = sp ? { on_tasks: round1((sp.effort_s || 0) / 3600) } : null;
     byPerson[uid] = {
       delivered: d.length,
       video: d.filter(id => items[id].board === 'video').length,
@@ -823,7 +819,6 @@ async function buildSnapshot({ brandId = 'particle', weekStart, force = false, n
   metrics.hours = {
     source: studio ? studio.effort_source : 'monday_timer',
     on_tasks: round1(Object.values(byPerson).reduce((a, p) => a + (p.hours?.on_tasks || 0), 0)),
-    clocked: studio ? round1(Object.values(byPerson).reduce((a, p) => a + (p.hours?.clocked || 0), 0)) : null,
   };
   if (studio) metrics.studio = studioStats({ studio, items, delivered, sections });
 

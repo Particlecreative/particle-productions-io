@@ -312,7 +312,7 @@ const call = (path, { method = 'GET', body, headers = {} } = {}) => fetch(base +
   method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined,
 }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
 
-test('HTTP: make a password link, the page needs the password, unlock, read, approve', async () => {
+test('HTTP: make a password link, the page needs the password, unlock, read, approve', async (t) => {
   reset(); sent.length = 0;
   assert.equal((await call(`/script-share/manage/${SCRIPT_ID}/links`, { method: 'POST', body: { role: 'comment' } })).status, 401, 'signed-in only');
   const made = await call(`/script-share/manage/${SCRIPT_ID}/links`, { method: 'POST', headers: auth, body: { role: 'comment', expires: '7', password: 'lemon-tree', views: ['storyboard'], label: 'Client' } });
@@ -339,6 +339,11 @@ test('HTTP: make a password link, the page needs the password, unlock, read, app
   assert.equal((await call(`/scripts/share/${token}`, { method: 'PUT', headers: key, body: { scenes: [] } })).status, 404, 'comment links can’t edit');
 
   assert.equal((await call(`/script-share/t/${token}/open`, { method: 'POST', headers: key, body: { name: 'Dana', visit: 'visit-abcdef12' } })).status, 200);
+  // put away on 31 Dec 2026: closed for now, and working again the moment it's taken off the list
+  const { PARTS } = require('../src/lib/archived');
+  const off = await call(`/script-share/t/${token}/decision`, { method: 'POST', headers: key, body: { decision: 'approve', name: 'Dana' } });
+  assert.equal(off.status, 410);
+  PARTS.delete('script-approvals'); t.after(() => PARTS.add('script-approvals'));
   const dec = await call(`/script-share/t/${token}/decision`, { method: 'POST', headers: key, body: { decision: 'approve', name: 'Dana' } });
   assert.equal(dec.status, 200, JSON.stringify(dec.body)); assert.equal(dec.body.status, 'approved');
   page = await call(`/scripts/share/${token}`, { headers: key });

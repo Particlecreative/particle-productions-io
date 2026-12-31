@@ -4,6 +4,7 @@ import { Clapperboard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBrand } from '../../context/BrandContext';
 import { swipeApi } from '../../lib/swipeService';
+import { shown } from '../../lib/archived';
 import Tickets from '../../components/swipe/Tickets';
 import Ticket from '../../components/swipe/Ticket';
 import RunRoute from '../../components/swipe/Drafts';
@@ -40,7 +41,7 @@ export default function SwipePage() {
       <div className="sw-shell">
         {overview && !onAir && (
           <div className="sw-ribbon" role="status">
-            <Clapperboard size={14} /> <b>Rehearsal</b> — builds go to the Captain Caption test file. Nothing is written to Monday.
+            <Clapperboard size={14} /> {shown('swipe-on-air') ? <><b>Rehearsal</b> — builds go to</> : 'Drafts go to'} the Captain Caption test file. Nothing is written to Monday.
           </div>
         )}
         <header className="sw-head">
@@ -51,12 +52,12 @@ export default function SwipePage() {
             {isAdmin && <NavLink to="/swipe/admin" className={({ isActive }) => (isActive ? 'on' : '')}>Backpanel</NavLink>}
           </nav>
           <span className="ml-auto flex items-center gap-2">
-            {overview && (
+            {overview && (shown('swipe-on-air') || onAir) && (
               <span className="sw-modechip" title={onAir ? 'Writes to the real MEDIA files and Monday' : 'Writes only to the test file'}>
                 <span className={`sw-lamp ${onAir ? 'on-air' : ''}`} /> {onAir ? 'On Air' : 'Rehearsal'}
               </span>
             )}
-            {isAdmin && overview && (
+            {isAdmin && overview && (shown('swipe-on-air') || onAir) && (
               <button type="button" className="sw-kill" onClick={kill} disabled={!onAir} title={onAir ? 'Back to Rehearsal now — runs on air pause at their next step' : 'Already in Rehearsal'}>Kill</button>
             )}
           </span>

@@ -18,7 +18,7 @@ export default function RequestLink() {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-gray-500 hover:text-[#0808f8] flex items-center gap-1" title="A link anyone can use to request a ticket — they say who they are">
+      <button type="button" onClick={() => setOpen(true)} className="text-xs font-semibold text-gray-500 hover:text-[#0808f8] flex items-center gap-1" title="A link to request a ticket without a CP login">
         <Link2 size={13} /> Request link
       </button>
       {open && createPortal(
@@ -28,7 +28,7 @@ export default function RequestLink() {
               <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-none" style={{ background: '#0808f80f' }}><Link2 size={18} className="text-[#0808f8]" /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-lg font-bold text-[#030b2e]">Request link</div>
-                <p className="text-sm text-gray-500 mt-0.5">Anyone with this link can ask the studio for a ticket — no CP login. They say who they are first, and the ticket is <b className="text-gray-700">Requested by</b> them, not you.</p>
+                <p className="text-sm text-gray-500 mt-0.5">For people without a CP login. They connect their Monday, and the ticket is <b className="text-gray-700">Requested by</b> them. Someone from outside Particle gives a name and a work e-mail, and the ticket’s brief says it’s <b className="text-gray-700">not verified</b>.</p>
               </div>
               <button type="button" onClick={() => setOpen(false)} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100" aria-label="Close"><X size={16} /></button>
             </div>

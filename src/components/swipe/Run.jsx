@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { motion, useMotionValue, useTransform, animate, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ExternalLink, Loader2, RotateCcw, Undo2, X, Check, ArrowUp, ImagePlus, Hammer, Eye, Wand2, AlertTriangle } from 'lucide-react';
 import { swipeApi } from '../../lib/swipeService';
+import { shown } from '../../lib/archived';
 import { useSwipeNav } from './nav';
 import EnginePicker from './EnginePicker';
 import CloneView from './CloneView';
@@ -199,6 +200,8 @@ function BuildNote({ shipped }) {
   );
 }
 
+const OLD = !shown('swipe-cards');   // the card builder was put away on 31 Dec 2026: its runs open to read, nothing more
+
 export default function Run({ notify, overview }) {
   const { id, runId } = useParams();
   const go = useSwipeNav();
@@ -222,7 +225,7 @@ export default function Run({ notify, overview }) {
   useEffect(() => { if (dealtWith) setChoice(c => c || JSON.parse(dealtWith)); }, [dealtWith]);
   const load = useCallback(() => swipeApi.run(runId).then((r) => { setRun(r); setError(null); return r; }).catch(setError), [runId]);
   useEffect(() => { load(); }, [load]);
-  const working = run && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting || run.concepts?.some(c => ['queued', 'drawing'].includes(c.card.render_status)));
+  const working = run && !OLD && (['QUEUED', 'DEALING', 'BUILDING', 'CHECKING'].includes(run.status) || run.build?.ops?.some(o => !o.done) || regen?.waiting || run.concepts?.some(c => ['queued', 'drawing'].includes(c.card.render_status)));
   useEffect(() => { if (!working) return undefined; const t = setInterval(load, 2500); return () => clearInterval(t); }, [working, load]);
   useEffect(() => {
     if (run?.status !== 'DEALT' || dealt.current) return undefined;
@@ -253,7 +256,7 @@ export default function Run({ notify, overview }) {
     try { setRun(await swipeApi.decide(runId, { concept_id: last, decision: 'undo' })); } catch (e) { notify(e.message, true); }
   };
   useEffect(() => {
-    const key = (e) => { if ((e.key === 'z' || e.key === 'Z') && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) undo(); };
+    const key = (e) => { if (!OLD && (e.key === 'z' || e.key === 'Z') && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) undo(); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
@@ -290,7 +293,7 @@ export default function Run({ notify, overview }) {
       </div>
       <span className="ml-auto flex items-center gap-2 text-[12px]" style={{ color: 'var(--sw-muted)' }}>
         {run.credits?.claude_usd != null && <span className="sw-chip">Claude ~{Math.round(run.credits.claude_usd * 100)}¢</span>}
-        <span className="sw-chip">{run.mode === 'on_air' ? 'On Air' : 'Rehearsal'}</span>
+        {OLD ? <span className="sw-chip">First Swipe · to read only</span> : <span className="sw-chip">{run.mode === 'on_air' ? 'On Air' : 'Rehearsal'}</span>}
       </span>
     </div>
   );
@@ -302,6 +305,26 @@ export default function Run({ notify, overview }) {
       </ol>
     </details>
   );
+
+  // ── kept to read ──
+  if (OLD && !run.build) {
+    return (
+      <div className="flex flex-col gap-4">{head}
+        <div className="sw-note">This run is from the first Swipe, the one with cards. It stays here to read. For new versions, press Make drafts on the ticket.</div>
+        {run.status === 'FAILED' && <div className="sw-panel px-4 py-3 text-[13px]" style={{ color: 'var(--sw-kill)' }}>{run.error}</div>}
+        <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))' }}>
+          {run.concepts.map((c) => (
+            <div key={c.id} className="flex flex-col gap-1.5">
+              <div className="relative" style={{ aspectRatio: '900 / 1866' }}><SwipeCard c={c} top={false} index={0} total={1} dealt /></div>
+              <div className="sw-note">{c.decision === 'ship' ? 'Kept' : c.decision === 'kill' ? `Dropped${c.kill_reason ? `: ${c.kill_reason}` : ''}` : 'Not decided'}</div>
+            </div>
+          ))}
+        </div>
+        {!run.concepts.length && <div className="sw-panel p-6 text-center sw-note">This run has no cards.</div>}
+        {steps}
+      </div>
+    );
+  }
 
   // ── dealing ──
   if (['QUEUED', 'DEALING'].includes(run.status)) {
@@ -445,7 +468,7 @@ export default function Run({ notify, overview }) {
   const builtFrames = b?.built?.frames || [];
   const nodeFor = (f) => builtFrames.find(x => x.v === f.v && x.size === f.size)?.id;
   const developed = (f) => run.status === 'DONE' || frames.indexOf(f) < (b?.progress?.done || 0);
-  const waitingPlugin = run.status === 'BUILDING' && b && !b.claimed_at;
+  const waitingPlugin = !OLD && run.status === 'BUILDING' && b && !b.claimed_at;
   return (
     <div className="flex flex-col gap-4">{head}
       {run.status === 'FAILED' && <div className="sw-panel px-4 py-3 text-[13px]" style={{ color: 'var(--sw-kill)' }}>{run.error}</div>}
@@ -489,7 +512,7 @@ export default function Run({ notify, overview }) {
                   <div className="max-w-[260px]">
                     <div className="sw-label">V{v}</div>
                     <div className="sw-display text-[22px] leading-tight truncate" style={{ color: 'var(--sw-ink)' }}>{c?.card.name}</div>
-                    {run.status === 'DONE' && c && (
+                    {run.status === 'DONE' && c && !OLD && (
                       regen?.cid === c.id && !regen.waiting ? (
                         <div className="flex flex-col gap-1.5 mt-2">
                           <textarea className="sw-input text-[13px]" rows={4} value={regen.prompt} onChange={e => setRegen({ ...regen, prompt: e.target.value })} autoFocus />
@@ -512,7 +535,7 @@ export default function Run({ notify, overview }) {
             })}
           </div>
           {frames.some(f => f.issues?.length) && <div className="sw-note text-[12px]">Safe zones: {frames.flatMap(f => f.issues.map(i => `${f.size} V${f.v} ${i.layer} ${i.px}px into the ${i.side}`)).slice(0, 4).join(' · ')}</div>}
-          {run.status === 'DONE' && <div className="flex gap-2"><button type="button" className="sw-btn ghost small" onClick={build}><RotateCcw size={12} /> Build again</button></div>}
+          {run.status === 'DONE' && !OLD && <div className="flex gap-2"><button type="button" className="sw-btn ghost small" onClick={build}><RotateCcw size={12} /> Build again</button></div>}
         </div>
       )}
       {steps}

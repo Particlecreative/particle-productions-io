@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { ArrowRight, Loader2, AlertTriangle, UserRound, Search, Check, BadgeCheck } from 'lucide-react';
+import { ArrowRight, Loader2, AlertTriangle, UserRound, BadgeCheck, ShieldAlert } from 'lucide-react';
 import TicketCreator from '../../components/studio/TicketCreator';
-import { shareTicketApi, mondayLink, MONDAY_LINK, MONDAY_LINK_ERROR } from '../../lib/ticketShareService';
+import { shareTicketApi, mondayLink, cpSignedIn, MONDAY_LINK, MONDAY_LINK_ERROR } from '../../lib/ticketShareService';
 
 const SAVED = 'cp_request_from';
-const load = () => { try { const v = JSON.parse(localStorage.getItem(SAVED) || 'null'); return v?.name ? v : null; } catch { return null; } };
+// An outside partner's name and e-mail, kept on this device. A name picked from the old list (before 31 Dec 2026) doesn't count.
+const load = () => { try { const v = JSON.parse(localStorage.getItem(SAVED) || 'null'); return v?.name && v.email && v.outside ? v : null; } catch { return null; } };
 const save = (v) => { try { localStorage.setItem(SAVED, JSON.stringify(v)); } catch { /* private mode */ } };
 const POPUP = 'cp_request_monday_popup';   // set when this page opened the sign-in window — only that window closes itself
 const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } };
@@ -30,10 +31,11 @@ function takeMondayHash() {
 }
 
 /**
- * /request/:token — anyone with the studio's link can request a ticket; they say who they are first.
- * With the company's Monday app set up (28 Dec 2026, Tomer: "make them connect their Monday account and authorise like
- * an app"), people on Monday connect with Monday's own sign-in — in a small window, so a half-written ticket stays put —
- * and their tickets go to Monday from their own account. Not on Particle's Monday → name + email, as before.
+ * /request/:token — request a ticket without a CP login. People on Particle's Monday connect it (28 Dec 2026, Tomer:
+ * "make them connect their Monday account and authorise like an app"), with Monday's own sign-in in a small window, so a
+ * half-written ticket stays put, and their tickets go to Monday from their own account. Since 31 Dec 2026 that's the only
+ * way for them; signed in to CP here with their Monday connected there counts too. Someone from outside Particle gives a
+ * name and a work e-mail, and their ticket says "not verified".
  */
 export default function TicketRequestPage() {
   const { token } = useParams();
@@ -42,13 +44,12 @@ export default function TicketRequestPage() {
   const [asking, setAsking] = useState(false);
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
-  const [linked, setLinked] = useState(null);   // { id, name, photo } when connected with Monday on this device
-  const [linkChecked, setLinkChecked] = useState(() => !mondayLink());
+  const [linked, setLinked] = useState(null);   // { id, name, photo, cp? } when Monday (or CP) says who this is
+  const [linkChecked, setLinkChecked] = useState(() => !mondayLink() && !cpSignedIn());
   const [waiting, setWaiting] = useState(false);
   const [connectError, setConnectError] = useState(() => fromMonday?.error || null);
   const connectOn = !!info?.monday_connect;
-  const current = linked ? { id: linked.id, name: linked.name, photo: linked.photo, connected: true }
-    : (who && (!connectOn || !who.id) ? who : null);   // with Monday connect on, a name picked from the list isn't enough
+  const current = linked ? { id: linked.id, name: linked.name, photo: linked.photo, connected: true } : who;
   const whoRef = useRef(current);
   whoRef.current = current;
   const api = useMemo(() => shareTicketApi(token, () => whoRef.current), [token]);
@@ -57,7 +58,7 @@ export default function TicketRequestPage() {
   useEffect(() => { if (fromMonday?.popup) { try { window.close(); } catch { /* not a window we opened */ } } }, [fromMonday]);
 
   const checkLink = useCallback(() => {
-    if (!mondayLink()) { setLinked(null); setLinkChecked(true); return; }
+    if (!mondayLink() && !cpSignedIn()) { setLinked(null); setLinkChecked(true); return; }
     api.mondayMe()
       .then(m => { if (m?.ready) { setLinked(m); setConnectError(null); } else { store(MONDAY_LINK, null); setLinked(null); } })
       .catch(e => { if (e.status === 401) store(MONDAY_LINK, null); setLinked(null); })
@@ -103,10 +104,11 @@ export default function TicketRequestPage() {
           <p className="text-sm sm:text-[15px] text-gray-500 mt-2 max-w-[620px]">Tell us what you need in your own words — add links, files or screenshots. The assistant fills in the studio’s form; you check it and send it.</p>
         </div>
         {current && !showWho && info && (
-          <button type="button" onClick={() => setAsking(true)} className="ml-auto inline-flex items-center gap-2 text-sm pl-2 pr-3 py-1.5 rounded-full bg-white border border-gray-200 hover:border-[#0808f8]" title={current.connected ? 'Connected with Monday — change' : 'Change who the request is from'}>
+          <button type="button" onClick={() => setAsking(true)} className="sm:ml-auto max-w-full inline-flex items-center gap-2 text-sm whitespace-nowrap pl-2 pr-3 py-1.5 rounded-full bg-white border border-gray-200 hover:border-[#0808f8]" title={current.connected ? 'Connected with Monday — change' : 'Change who the request is from'}>
             <Avatar u={current} size={28} />
-            <span className="text-gray-500">Requesting as</span> <b className="text-[#030b2e]">{current.name}</b>
+            <span className="hidden sm:inline text-gray-500">Requesting as</span> <b className="text-[#030b2e] truncate">{current.name}</b>
             {current.connected && <span className="inline-flex items-center gap-0.5 text-emerald-600 text-xs font-semibold"><BadgeCheck size={14} /> Monday</span>}
+            {current.outside && <span className="inline-flex items-center gap-0.5 text-amber-700 text-xs font-semibold"><ShieldAlert size={14} /> Not verified</span>}
             <span className="text-[#0808f8] font-semibold">· change</span>
           </button>
         )}
@@ -122,11 +124,9 @@ export default function TicketRequestPage() {
         ) : !info || !linkChecked ? (
           <div className="py-24 text-center text-gray-400"><Loader2 className="animate-spin inline" /></div>
         ) : showWho ? (
-          connectOn
-            ? <ConnectMonday linked={linked} waiting={waiting} connectError={connectError} initial={who && !who.id ? who : null}
-                onConnect={connect} onDisconnect={disconnect} onContinue={() => setAsking(false)}
-                onDone={(v) => { save(v); setWho(v); setAsking(false); }} />
-            : <WhoAreYou requesters={info.requesters || []} initial={who} onDone={(v) => { save(v); setWho(v); setAsking(false); }} />
+          <ConnectMonday linked={linked} connectOn={connectOn} waiting={waiting} connectError={connectError} initial={who}
+            onConnect={connect} onDisconnect={disconnect} onContinue={() => setAsking(false)}
+            onDone={(v) => { save(v); setWho(v); setAsking(false); }} />
         ) : (
           <TicketCreator api={api} share={{ requester: current, onChangeRequester: () => setAsking(true) }} />
         )}
@@ -142,124 +142,70 @@ function Avatar({ u, size = 32 }) {
     : <span className="rounded-full flex items-center justify-center text-white font-bold flex-none" style={{ width: size, height: size, fontSize: size * 0.4, background: '#030b2e' }}>{String(u?.name || '?').slice(0, 1).toUpperCase()}</span>;
 }
 
-/** Connect with Monday (Monday's own sign-in says who you are) — or, if you're not on Particle's Monday, your name. */
-function ConnectMonday({ linked, waiting, connectError, initial, onConnect, onDisconnect, onContinue, onDone }) {
-  const [manual, setManual] = useState(!linked && !!initial);   // connected → their Monday card first
+const ACCENT = '#0808f8';
+const CARD = 'max-w-md mx-auto mt-4 sm:mt-10 bg-white rounded-3xl border border-gray-200 shadow-sm p-7';
+const TITLE = 'text-2xl font-extrabold text-[#030b2e] mt-4';
+const CONDENSED = { fontFamily: '"Sofia Sans Extra Condensed", sans-serif' };
+const GO = 'mt-5 w-full text-[15px] font-semibold py-3 rounded-2xl text-white flex items-center justify-center gap-2';
+const FIELD = 'mt-1 w-full text-[15px] px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]';
+const Badge = () => <span className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: '#0808f80f' }}><UserRound size={22} className="text-[#0808f8]" /></span>;
+
+/** Connect with Monday (Monday's own sign-in says who you are) — or, from outside Particle, a name and a work e-mail. */
+function ConnectMonday({ linked, connectOn, waiting, connectError, initial, onConnect, onDisconnect, onContinue, onDone }) {
+  const [outside, setOutside] = useState(!linked && (!!initial || !connectOn));   // connected → their Monday card first
   const [name, setName] = useState(initial?.name || '');
   const [email, setEmail] = useState(initial?.email || '');
-  const ok = name.trim().length >= 2 && (!email || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email.trim()));
-  const card = 'max-w-md mx-auto mt-4 sm:mt-10 bg-white rounded-3xl border border-gray-200 shadow-sm p-7';
-  const title = 'text-2xl font-extrabold text-[#030b2e] mt-4';
-  const condensed = { fontFamily: '"Sofia Sans Extra Condensed", sans-serif' };
+  const ok = name.trim().length >= 2 && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email.trim());
 
-  if (linked && !manual) {
+  if (linked && !outside) {
     return (
-      <div className={card}>
+      <div className={CARD}>
         <Avatar u={linked} size={48} />
-        <div className={title} style={condensed}>Connected as {linked.name}</div>
-        <p className="text-sm text-gray-500 mt-1">Your tickets go to Monday from your own account — Requested by you, and you’ll get their updates.</p>
-        <button type="button" onClick={onContinue} className="mt-5 w-full text-[15px] font-semibold py-3 rounded-2xl text-white flex items-center justify-center gap-2" style={{ background: '#0808f8' }}>
+        <div className={TITLE} style={CONDENSED}>{linked.cp ? `You’re ${linked.name}` : `Connected as ${linked.name}`}</div>
+        <p className="text-sm text-gray-500 mt-1">{linked.cp ? 'You’re signed in to CP here, with your Monday connected. ' : ''}Your tickets go to Monday from your own account, Requested by you, and you’ll get their updates.</p>
+        <button type="button" onClick={onContinue} className={GO} style={{ background: ACCENT }}>
           Continue as {linked.name.split(' ')[0]} <ArrowRight size={16} />
         </button>
         <div className="mt-3 flex justify-center gap-4 text-xs font-semibold text-gray-500">
-          <button type="button" onClick={onConnect} className="hover:text-[#0808f8]">Use another Monday account</button>
-          <button type="button" onClick={onDisconnect} className="hover:text-red-600">Disconnect</button>
+          {connectOn && <button type="button" onClick={onConnect} className="hover:text-[#0808f8]">Use another Monday account</button>}
+          {!linked.cp && <button type="button" onClick={onDisconnect} className="hover:text-red-600">Disconnect</button>}
         </div>
       </div>
     );
   }
-  if (manual) {
+  if (outside) {
     return (
-      <form className={card} onSubmit={(e) => { e.preventDefault(); if (ok) onDone({ id: null, name: name.trim(), email: email.trim().toLowerCase() || null }); }}>
-        <span className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: '#0808f80f' }}><UserRound size={22} className="text-[#0808f8]" /></span>
-        <div className={title} style={condensed}>Who’s this request from?</div>
-        <p className="text-sm text-gray-500 mt-1">Your name goes on the ticket, so the studio knows who to ask.</p>
+      <form className={CARD} onSubmit={(e) => { e.preventDefault(); if (ok) onDone({ name: name.trim(), email: email.trim().toLowerCase(), outside: true }); }}>
+        <Badge />
+        <div className={TITLE} style={CONDENSED}>{connectOn ? 'You’re from outside Particle' : 'Who’s this request from?'}</div>
+        <p className="text-sm text-gray-500 mt-1">The studio gets your request marked “not verified”, and checks with you at this e-mail before starting.</p>
         <label className="block mt-5">
           <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Your name</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="First and last name" className="mt-1 w-full text-[15px] px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="First and last name" className={FIELD} />
         </label>
         <label className="block mt-4">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Work email <span className="normal-case font-medium tracking-normal text-gray-400">(optional)</span></span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="mt-1 w-full text-[15px] px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Work e-mail</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@company.com" className={FIELD} />
         </label>
-        <button type="submit" disabled={!ok} className="mt-5 w-full text-[15px] font-semibold py-3 rounded-2xl text-white flex items-center justify-center gap-2 disabled:opacity-40" style={{ background: '#0808f8' }}>Continue <ArrowRight size={16} /></button>
-        <button type="button" onClick={() => setManual(false)} className="mt-3 text-xs font-semibold text-gray-500 hover:text-[#0808f8]">← I’m on Particle’s Monday — connect instead</button>
+        <button type="submit" disabled={!ok} className={`${GO} disabled:opacity-40`} style={{ background: ACCENT }}>Continue <ArrowRight size={16} /></button>
+        {connectOn && <button type="button" onClick={() => setOutside(false)} className="mt-3 text-xs font-semibold text-gray-500 hover:text-[#0808f8]">← I work at Particle: connect Monday</button>}
         <p className="text-[11px] text-gray-400 mt-3 text-center">Remembered on this device only.</p>
       </form>
     );
   }
   return (
-    <div className={card}>
-      <span className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: '#0808f80f' }}><UserRound size={22} className="text-[#0808f8]" /></span>
-      <div className={title} style={condensed}>Connect your Monday</div>
-      <p className="text-sm text-gray-500 mt-1">Once, on this device. Monday asks you to authorise the studio’s app — then your tickets go to Monday from your own account, Requested by you.</p>
-      <button type="button" onClick={onConnect} disabled={waiting} className="mt-5 w-full text-[15px] font-semibold py-3 rounded-2xl text-white flex items-center justify-center gap-2 disabled:opacity-60" style={{ background: '#0808f8' }}>
+    <div className={CARD}>
+      <Badge />
+      <div className={TITLE} style={CONDENSED}>Connect your Monday</div>
+      <p className="text-sm text-gray-500 mt-1">Once, on this device, so the studio knows it’s really you. Monday asks you to authorise the studio’s app. Then your tickets go to Monday from your own account, Requested by you.</p>
+      <button type="button" onClick={onConnect} disabled={waiting} className={`${GO} disabled:opacity-60`} style={{ background: ACCENT }}>
         {waiting ? <><Loader2 size={16} className="animate-spin" /> Finish in the Monday window…</> : <>Connect with Monday <ArrowRight size={16} /></>}
       </button>
       {waiting && <button type="button" onClick={onConnect} className="mt-2 w-full text-xs font-semibold text-gray-500 hover:text-[#0808f8]">Don’t see it? Open it again</button>}
       {connectError && <div className="mt-3 text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2">Monday didn’t connect: {connectError}</div>}
-      <button type="button" onClick={() => setManual(true)} className="mt-4 text-xs font-semibold text-gray-500 hover:text-[#0808f8]">Not on Particle’s Monday? Type your name instead</button>
+      <div className="mt-5 pt-4 border-t border-gray-100 text-xs text-gray-500">
+        Working with us from outside Particle? <button type="button" onClick={() => setOutside(true)} className="font-semibold text-[#0808f8] hover:underline">Continue with your name and e-mail</button>
+      </div>
     </div>
-  );
-}
-
-/** Pick yourself from the studio's Monday users (or, if you're not on Monday, type your name). */
-function WhoAreYou({ requesters, initial, onDone }) {
-  const [q, setQ] = useState('');
-  const [pick, setPick] = useState(initial?.id ? requesters.find(r => r.id === initial.id) || null : null);
-  const [manual, setManual] = useState(!!initial && !initial.id);
-  const [name, setName] = useState(initial && !initial.id ? initial.name : '');
-  const [email, setEmail] = useState(initial?.email || '');
-  const fold = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const list = requesters.filter(r => !q.trim() || fold(r.name).includes(fold(q.trim()))).slice(0, 60);
-  const ok = manual ? name.trim().length >= 2 && (!email || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email.trim())) : !!pick;
-  const done = (e) => {
-    e.preventDefault();
-    if (!ok) return;
-    onDone(manual ? { id: null, name: name.trim(), email: email.trim().toLowerCase() || null } : { id: pick.id, name: pick.name, photo: pick.photo || null });
-  };
-  return (
-    <form className="max-w-md mx-auto mt-4 sm:mt-10 bg-white rounded-3xl border border-gray-200 shadow-sm p-7" onSubmit={done}>
-      <span className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: '#0808f80f' }}><UserRound size={22} className="text-[#0808f8]" /></span>
-      <div className="text-2xl font-extrabold text-[#030b2e] mt-4" style={{ fontFamily: '"Sofia Sans Extra Condensed", sans-serif' }}>Who’s this request from?</div>
-      <p className="text-sm text-gray-500 mt-1">{manual ? 'Your name goes on the ticket, so the studio knows who to ask.' : 'Pick yourself — the ticket is Requested by you on Monday, and you’ll get its updates.'}</p>
-
-      {!manual ? (
-        <>
-          <div className="relative mt-5">
-            <Search size={15} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your name…" aria-label="Search Monday users" className="w-full text-[15px] pl-10 pr-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
-          </div>
-          <div className="mt-2 max-h-[300px] overflow-y-auto -mx-2 px-2" role="listbox" aria-label="Monday users">
-            {list.map(r => (
-              <button key={r.id} type="button" role="option" aria-selected={pick?.id === r.id} onClick={() => setPick(r)} onDoubleClick={() => onDone({ id: r.id, name: r.name, photo: r.photo || null })}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-left transition-colors ${pick?.id === r.id ? 'bg-[#0808f8]/8 ring-1 ring-[#0808f8]' : 'hover:bg-gray-50'}`}>
-                <Avatar u={r} />
-                <span className="text-[15px] text-gray-800 flex-1 truncate">{r.name}</span>
-                {pick?.id === r.id && <Check size={16} className="text-[#0808f8]" />}
-              </button>
-            ))}
-            {!list.length && <div className="text-sm text-gray-400 px-3 py-6 text-center">No one called “{q}” on Monday.</div>}
-          </div>
-          <button type="button" onClick={() => { setManual(true); setName(q); }} className="mt-3 text-xs font-semibold text-gray-500 hover:text-[#0808f8]">Not on Monday? Type your name instead</button>
-        </>
-      ) : (
-        <>
-          <label className="block mt-5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Your name</span>
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="First and last name" className="mt-1 w-full text-[15px] px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
-          </label>
-          <label className="block mt-4">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Work email <span className="normal-case font-medium tracking-normal text-gray-400">(optional)</span></span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="mt-1 w-full text-[15px] px-4 py-3 rounded-2xl border border-gray-200 outline-none focus:border-[#4a55ff]" />
-          </label>
-          <button type="button" onClick={() => setManual(false)} className="mt-3 text-xs font-semibold text-gray-500 hover:text-[#0808f8]">← Pick from Monday users</button>
-        </>
-      )}
-      <button type="submit" disabled={!ok} className="mt-5 w-full text-[15px] font-semibold py-3 rounded-2xl text-white flex items-center justify-center gap-2 disabled:opacity-40" style={{ background: '#0808f8' }}>
-        {pick && !manual ? <>Continue as {pick.name.split(' ')[0]}</> : 'Continue'} <ArrowRight size={16} />
-      </button>
-      <p className="text-[11px] text-gray-400 mt-3 text-center">Remembered on this device only.</p>
-    </form>
   );
 }

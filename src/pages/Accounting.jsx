@@ -13,6 +13,9 @@ import { formatDateIST } from '../lib/timezone';
 import { useLists } from '../context/ListsContext';
 import { CloudLinks, detectCloudUrl } from '../components/shared/FileUploadButton';
 import clsx from 'clsx';
+import { shown } from '../lib/archived';
+
+const RECEIPTS = shown('receipts');   // archived 31 Dec 2026: still written down when a bill is paid, nothing shows them
 
 // Format amount in its native currency — no conversion
 function fmtNative(amount, code) {
@@ -517,7 +520,7 @@ export default function Accounting() {
                   <th>Role / Item</th>
                   <th>Amount</th>
                   <th>Invoice</th>
-                  <th>Receipt Doc</th>
+                  {RECEIPTS && <th>Receipt Doc</th>}
                   <th>Inv. Status</th>
                   <th>Payment Due</th>
                   <th>Payment Status</th>
@@ -710,7 +713,7 @@ function AccountingProductionGroup({ prodId, data, fmt, isEditor, onUpdate, onPa
                 <th>Role / Item</th>
                 <th>Amount</th>
                 <th>Invoice</th>
-                <th>Receipt Doc</th>
+                {RECEIPTS && <th>Receipt Doc</th>}
                 <th>Inv. Status</th>
                 <th>Payment Due</th>
                 <th>Payment Status</th>
@@ -760,7 +763,7 @@ function AccountingFullTable({ items, productions, fmt, isEditor, onUpdate, onPa
               <th>Role / Item</th>
               <th>Amount</th>
               <th>Invoice</th>
-              <th>Receipt Doc</th>
+              {RECEIPTS && <th>Receipt Doc</th>}
               <th>Inv. Status</th>
               <th>Payment Due</th>
               <th>Payment Status</th>
@@ -805,7 +808,7 @@ function AccountingRow({ item, fmt, isEditor, showProduction, productionName, on
 
   return (
     <tr className={clsx(
-      item.payment_status === 'Paid' && item.invoice_type === 'cheshbon_iska' && !receipt?.receipt_url
+      item.payment_status === 'Paid' && item.invoice_type === 'cheshbon_iska' && RECEIPTS && !receipt?.receipt_url
         ? 'bg-orange-50'
         : item.payment_status === 'Paid' ? 'paid-row' : ''
     )}>
@@ -838,7 +841,7 @@ function AccountingRow({ item, fmt, isEditor, showProduction, productionName, on
       </td>
 
       {/* Receipt Doc — only relevant for cheshbon_iska items */}
-      <td>
+      {RECEIPTS && <td>
         {item.invoice_type === 'cheshbon_iska' && item.payment_status === 'Paid' ? (
           receipt?.receipt_url ? (
             <div className="flex items-center gap-1">
@@ -873,7 +876,7 @@ function AccountingRow({ item, fmt, isEditor, showProduction, productionName, on
         ) : (
           <span className="text-gray-300 text-xs">—</span>
         )}
-      </td>
+      </td>}
 
       {/* Invoice Status */}
       <td>

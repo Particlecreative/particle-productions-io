@@ -180,7 +180,7 @@ export const studioApi = {
     return data;
   },
   ticketForm: async () => (LIVE ? call('/ticket-form') : (await fx()).fixtureTicketForm),
-  /** The public request link (anyone can request a ticket; they say who they are) */
+  /** The request link (a ticket without a CP login: Monday connected, or an outside partner marked as not verified) */
   ticketLink: async () => (LIVE ? call('/ticket-link') : { link: { path: '/request/dev-link-1234567890abcd', uses: 3, created_by: 'Tomer' }, can_manage: true }),
   rotateTicketLink: async () => (LIVE ? call('/ticket-link', { method: 'POST' }) : { link: { path: `/request/dev-${Date.now()}`, uses: 0, created_by: 'Tomer' } }),
   disableTicketLink: async () => (LIVE ? call('/ticket-link', { method: 'DELETE' }) : { ok: true }),

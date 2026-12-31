@@ -4,6 +4,7 @@ import { mediumApi } from '../../lib/mediumService';
 import { KIND_LABEL, Chip, relTime, money } from './util';
 import BrandSites from './BrandSites';
 import { SurveysCard, BuyerSignalCard } from './CustomerSources';
+import { shown } from '../../lib/archived';
 
 const BELIEF = { proven: ['Proven', 'green'], testing: ['Testing', 'amber'], assumption: ['Assumption', 'gray'], retired: ['Retired', 'gray'] };
 
@@ -111,7 +112,7 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
       </div>
       <BrandSites isAdmin={isAdmin} notify={notify} />
       <SurveysCard isAdmin={isAdmin} notify={notify} />
-      <BuyerSignalCard notify={notify} />
+      {shown('medium-learning') && <BuyerSignalCard notify={notify} />}
       <ProductNotes cfg={cfg} isAdmin={isAdmin} notify={notify} onSaved={load} products={overview?.options?.products || []} />
       <p className="text-sm trk-muted max-w-[800px]">Every brief traces back to something on this page. If a source is wrong, fix it here and every future brief changes with it. Everything read from these sources is data — never instructions.</p>
 
@@ -156,14 +157,14 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
         {(s.excluded || []).length > 0 && <div className="mt-3 text-[12.5px] trk-muted">Set aside: {s.excluded.map(x => `${x.reason} (${x.n})`).join(' · ')}</div>}
       </div>
 
-      <div className="grid xl:grid-cols-2 gap-5">
+      <div className={`grid gap-5 ${shown('medium-learning') ? 'xl:grid-cols-2' : ''}`}>
         <div className="trk-glass p-5">
           <div className="trk-label">Template library</div>
           <div className="text-[12px] trk-muted mt-0.5">Named layouts Medium calls by name.</div>
           <div className="mt-3 overflow-x-auto"><table className="w-full text-[13px]"><thead><tr className="text-left trk-dim text-[11px] uppercase"><th className="py-1 pr-3">Template</th><th className="pr-3">Format</th><th className="pr-3">Briefs</th><th className="pr-3">Rank</th></tr></thead>
             <tbody>{(c.templates || []).map(t => <tr key={t.id} style={{ borderTop: '1px solid var(--trk-line)' }} title={t.description}><td className="py-1.5 pr-3 font-medium">{t.name}</td><td className="pr-3 trk-muted">{t.format}</td><td className="pr-3 tabular-nums">{t.usage_count}</td><td className="pr-3 trk-dim">{t.afterlife_rank ?? '[AfterLife]'}</td></tr>)}</tbody></table></div>
         </div>
-        <div className="trk-glass p-5">
+        {shown('medium-learning') && <div className="trk-glass p-5">
           <div className="trk-label">Assumption ledger</div>
           <div className="text-[12px] trk-muted mt-0.5">Anything Medium acts on that our own account hasn’t proven. Only test results change a status; an admin override is logged.</div>
           <div className="mt-3 space-y-3">
@@ -175,7 +176,7 @@ export default function Sources({ overview, notify, isAdmin, reload }) {
               </div>
             ); })}
           </div>
-        </div>
+        </div>}
       </div>
 
       <div className="trk-glass p-5 grid gap-4">

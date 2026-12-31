@@ -203,7 +203,7 @@ function AppRoutes() {
         <Route path="/links" element={<Navigate to="/library" replace />} />
         <Route path="/contracts" element={<ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Contracts /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/suppliers" element={ARCHIVED_PAGES.has('/suppliers') ? <Navigate to="/" replace /> : <ProtectedRoute blockForStudio><AppShell><ErrorBoundary><Suppliers /></ErrorBoundary></AppShell></ProtectedRoute>} />
-        <Route path="/studio-tickets" element={<ProtectedRoute><AppShell><ErrorBoundary><StudioTickets /></ErrorBoundary></AppShell></ProtectedRoute>} />
+        <Route path="/studio-tickets" element={ARCHIVED_PAGES.has('/studio-tickets') ? <Navigate to="/studio" replace /> : <ProtectedRoute><AppShell><ErrorBoundary><StudioTickets /></ErrorBoundary></AppShell></ProtectedRoute>} />
         <Route path="/library" element={<ProtectedRoute blockForAccounting><AppShell><ErrorBoundary>{lazyEl(<LibraryPage />)}</ErrorBoundary></AppShell></ProtectedRoute>} />
         {/* Growth team (17 Nov 2026): each page is its own entry in the left panel */}
         <Route path="/growth" element={<Navigate to="/creative-studio" replace />} />

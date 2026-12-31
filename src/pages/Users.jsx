@@ -8,7 +8,7 @@ import { apiGet, apiPost, apiPatch, apiDelete } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { twofaApi } from '../lib/twofaService';
 import { toast } from '../lib/toast';
-import { notArchived } from '../lib/archived';
+import { notArchived, rolesFor } from '../lib/archived';
 import clsx from 'clsx';
 import { StudioBrandPicker } from '../components/growth/BrandScope';
 
@@ -47,7 +47,7 @@ function UsersTab() {
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createEmail, setCreateEmail] = useState('');
-  const [createRole, setCreateRole] = useState('Editor');
+  const [createRole, setCreateRole] = useState('Creative');
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
   const [tempPassword, setTempPassword] = useState('');
@@ -161,7 +161,7 @@ function UsersTab() {
       setShowCreate(false);
       setCreateName('');
       setCreateEmail('');
-      setCreateRole('Editor');
+      setCreateRole('Creative');
     } catch (err) {
       setCreateError(err?.message || 'Failed to create user');
     } finally {
@@ -179,7 +179,7 @@ function UsersTab() {
     setShowCreate(false);
     setCreateName('');
     setCreateEmail('');
-    setCreateRole('Editor');
+    setCreateRole('Creative');
     setCreateError('');
   }
 
@@ -280,7 +280,7 @@ function UsersTab() {
               <div>
                 <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Role</label>
                 <select className="brand-input" value={createRole} onChange={e => setCreateRole(e.target.value)}>
-                  {ROLES.map(r => <option key={r}>{r}</option>)}
+                  {rolesFor(ROLES).map(r => <option key={r}>{r}</option>)}
                 </select>
               </div>
               {createError && <div className="text-xs text-red-600 bg-red-50 rounded-lg p-2">{createError}</div>}
@@ -424,7 +424,7 @@ function UsersTab() {
                           ROLE_STYLES[u.role] ?? ROLE_STYLES.Viewer,
                         )}
                       >
-                        {ROLES.map(r => <option key={r}>{r}</option>)}
+                        {rolesFor(ROLES, u.role).map(r => <option key={r}>{r}</option>)}
                       </select>
                     </div>
                     {(u.role === 'Growth' || u.role === 'Brand') && (
@@ -589,7 +589,7 @@ function UsersTab() {
 
 // ─── GROUPS TAB ──────────────────────────────────────────────────────────────
 
-const EMPTY_GROUP = { name: '', description: '', role: 'Editor', members: [], page_access: [] };
+const EMPTY_GROUP = { name: '', description: '', role: 'Creative', members: [], page_access: [] };
 
 const ALL_PAGES = [
   { to: '/',               label: 'Productions' },
@@ -835,6 +835,7 @@ function GroupsTab() {
 }
 
 function GroupForm({ data, setData, allUsers, onSubmit, onCancel, submitLabel, toggleMember }) {
+  const [savedRole] = useState(data.role);   // an older role stays pickable for a group that has it
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -856,7 +857,7 @@ function GroupForm({ data, setData, allUsers, onSubmit, onCancel, submitLabel, t
             value={data.role}
             onChange={e => setData(d => ({ ...d, role: e.target.value }))}
           >
-            {ROLES.map(r => <option key={r}>{r}</option>)}
+            {rolesFor(ROLES, savedRole).map(r => <option key={r}>{r}</option>)}
           </select>
         </div>
         <div>

@@ -12,6 +12,7 @@ import ExportMenu from '../components/ui/ExportMenu';
 import { exportBrandedReport } from '../lib/exportUtils';
 import { CloudLinks, detectCloudUrl } from '../components/shared/FileUploadButton';
 import clsx from 'clsx';
+import { shown } from '../lib/archived';
 
 const INVOICE_STATUS = ['Pending', 'Received'];
 const IL_VAT = 0.18; // Israeli VAT rate (18% as of Jan 2025)
@@ -37,6 +38,7 @@ const INV_TYPE_LABELS = {
 };
 
 const RECEIPT_REMINDER_HOURS = 48;
+const RECEIPTS = shown('receipts');   // archived 31 Dec 2026: receipts are still written down when a bill is paid, nothing shows them
 
 // Every amount in its own currency (Tomer, 25 Nov 2026: "Asaf shows $750 here — in the production budget it was 750 ILS").
 // A line shows ₪ or $ exactly as the budget has it; totals add each line converted to dollars, then show in the
@@ -311,7 +313,7 @@ export default function Invoices() {
       </div>
 
       {/* Tab switcher */}
-      <div className="flex gap-2 mb-5">
+      {RECEIPTS && <div className="flex gap-2 mb-5">
         {[
           { id: 'invoices', label: '📄 Invoices' },
           { id: 'receipts', label: `🧾 Receipts (חשבוניות מס)${receipts.length > 0 ? ` · ${receipts.length}` : ''}` },
@@ -328,10 +330,10 @@ export default function Invoices() {
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* 48h Receipt Reminder Banner */}
-      {overdueReceipts.length > 0 && (
+      {RECEIPTS && overdueReceipts.length > 0 && (
         <div className="mb-5 rounded-xl border border-orange-300 bg-orange-50 overflow-hidden">
           <button
             className="w-full flex items-center gap-3 px-4 py-3 text-left"

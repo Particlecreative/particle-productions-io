@@ -23,6 +23,7 @@ import SplitModal from './SplitModal';
 import UniversalBlocks from './UniversalBlocks';
 import AIChatPanel from './AIChatPanel';
 import VideoMatchModal from './VideoMatchModal';
+import { shown } from '../../lib/archived';
 import SaveProblem from './SaveProblem';
 import { TAB, useScriptSaver, waitForSaves } from '../../lib/scriptSaver';
 import ImageGalleryModal from './ImageGalleryModal';
@@ -2229,8 +2230,8 @@ export default function StoryboardEditor({ scriptId, readOnly = false, onBack, o
                       { icon: Timer, label: 'Fit to length', sub: `Tighten the VO to ${targetSeconds}s`, on: () => setFitOpen(true) },
                       { icon: ShieldCheck, label: 'Check the script', sub: 'Spelling, brand names, risky claims', on: () => setCheckOpen(true) },
                       { icon: ImageIcon, label: `Generate images${scenes.some(s => !s.images || s.images.length === 0) ? ` (${scenes.filter(s => !s.images || s.images.length === 0).length} missing)` : ''}`, sub: generatingAll ? `Working ${generateAllProgress.current}/${generateAllProgress.total}` : 'One frame per scene', on: () => handleGenerateAll(), disabled: generatingAll },
-                      { icon: Package, label: 'Blocks', sub: 'Reusable scenes and lines', on: () => setShowBlocks(true) },
-                      { icon: Film, label: 'Match a video', sub: 'Pull frames from an edit into scenes', on: () => setShowVideoMatch(true) },
+                      ...(shown('script-blocks') ? [{ icon: Package, label: 'Blocks', sub: 'Reusable scenes and lines', on: () => setShowBlocks(true) }] : []),
+                      ...(shown('video-match') ? [{ icon: Film, label: 'Match a video', sub: 'Pull frames from an edit into scenes', on: () => setShowVideoMatch(true) }] : []),
                       { icon: Trash2, label: 'Delete all images', sub: ownImageCount + shotFrameCount ? `${ownImageCount + shotFrameCount} — scene pictures and / or storyboard frames` : 'No images yet', on: () => setClearOpen(true), disabled: !(ownImageCount + shotFrameCount), danger: true },
                     ].map(t => (
                       <button key={t.label} disabled={t.disabled} onClick={() => { setShowTools(false); t.on(); }} className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-gray-50 disabled:opacity-50">

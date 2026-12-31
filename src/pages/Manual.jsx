@@ -3,19 +3,27 @@ import { Search, ChevronDown, ChevronRight, BookOpen, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBrand } from '../context/BrandContext';
 import clsx from 'clsx';
+import { shown } from '../lib/archived';
 
 // ─── Manual Content Data ──────────────────────────────────────────────────────
 
 // ─── Growth team (17 Nov 2026) ─────────────────────────────────────────────────
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
+  { date: '31 Dec 2026', items: [
+    '🔗 The studio’s request link is now for people who connect their Monday: press Connect with Monday once and every ticket is really from you. If you’re signed in to CP in the same browser with your Monday connected, you’re in already. There is no list of names to pick from any more.',
+    '🤝 Partners outside Particle can still use the request link: they write their full name and work e-mail, and the ticket says NOT VERIFIED at the top so the studio checks with them first.',
+    '🕘 When someone edits a script through a share link, CP first saves the script as it was. Open Versions to see it or bring it back.',
+    '⏱️ The Studio no longer sends anyone’s clock-in and clock-out times to your browser. Managers see them, nobody else.',
+    '🧹 A few things nobody used are hidden for 30 days, with everything in them kept: the old Studio tickets list, script Blocks, Match a video, and Approve / Request changes on script links (comments stay). Miss one? Tell Tomer before 30 January.',
+  ] },
   { date: '30 Dec 2026', items: [
     '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',
     '💡 Briefs Creator: writing your own idea works again (it failed every time) — you get your idea in house style and Medium’s sharper version, side by side.',
     '🔑 If you were given a temporary password, choosing your own now works — it was refused before.',
   ] },
   { date: '28 Dec 2026', items: [
-    '🔗 The studio’s request link: connect your Monday once (Monday asks you to authorise the studio’s app, in a small window — a ticket you’re writing stays put). Then your tickets and their briefs go to Monday from your own account, Requested by you — not from Tomer’s. Not on Particle’s Monday? Type your name, as before.',
+    '🔗 The studio’s request link: connect your Monday once (Monday asks you to authorise the studio’s app, in a small window — a ticket you’re writing stays put). Then your tickets and their briefs go to Monday from your own account, Requested by you — not from Tomer’s. (Since 31 Dec everyone at Particle connects; see above.)',
     '🎟️ The request link no longer stops at 20 tickets a day for the whole team: it’s 60 a day per person, and a ticket that failed doesn’t count.',
   ] },
   { date: '23 Dec 2026', items: [
@@ -94,6 +102,10 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '🕘 When someone edits a script through a share link, CP first saves the script as it was. Open Versions to see it or bring it back.',
+    '🔗 Tickets from the studio’s request link now come from people who connected their Monday, so the name on them is real. A ticket from an outside partner says NOT VERIFIED at the top: check with them before you start.',
+    '🔒 Your clock-in and clock-out times stay between you and your manager: the Studio no longer sends them to anyone else’s browser.',
+    '🧹 A few things nobody used are hidden for 30 days, with everything in them kept: script Blocks, Match a video, and Approve / Request changes on script links (comments stay). Miss one? Tell Tomer before 30 January.',
     '⏱️ A full day is 9h Sunday to Wednesday and 8h on Thursday. My HR and your clock card on Home now count Thursdays that way, so your week is 44h instead of 45h.',
     '🌴 My Studio still shows who’s away and when, but no longer why. Vacation or sick leave is now between you and your manager.',
     '🧑‍✈️ Captain Caption only comments: he never moves a ticket to another status, on any ticket. The editor, the designer and the requester move it.',
@@ -679,7 +691,8 @@ const CATEGORIES = [
             'Signing in takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, scan the QR code CP shows and save the ten recovery codes. An admin can reset it for someone who lost their phone: Users → the phone icon next to their name.',
             'Archived on 30 Dec 2026 (hidden, nothing deleted): Call Sheets, People on Set, Suppliers, the card payment form and Product Delivery. Tell Tomer if you need one back.',
             'All data is stored per-brand — switching brands (top-left in sidebar) shows only that brand\'s data.',
-            'Three permission levels: Admin (full access), Editor (create & edit), Viewer (read-only).',
+            'Hidden on 31 Dec 2026 for 30 days, everything kept: the old Studio tickets list, Settings → Improvements, the Receipts list, script Blocks, Match a video, Approve / Request changes on script links, Swipe’s first card builder and On Air switch, and Medium’s beliefs. Tell Tomer by 30 January if you need one back.',
+            'Roles: Admin (everything), Creative (editors and designers), Growth (the growth team), Brand (another brand that orders from the studio). The older roles Editor, Viewer, Studio and Accounting are hidden: nobody has them.',
           ]},
           { type: 'guide', title: 'Switching Brands', steps: [
             'Click the brand logo/name in the top of the sidebar.',
@@ -858,7 +871,8 @@ const CATEGORIES = [
             'Approved scripts get Hand off: link the production, add the crew note and links, post to the Monday ticket (only when you click), download the frames — then In production. Results shows the linked Meta creatives’ and TV codes’ spend, ROAS and CPA.',
             'On set (Shoot Mode → On set, or /scripts/<id>/set): the shot list on a phone, ticks saved even with a bad signal.',
             'Share: make links with a role (View, Comment, Suggest edits, Edit), an expiry, an optional password and which views they show; see who opened them; turn a link off any time. Links work without login.',
-            'On a Comment / Suggest / Edit link the client can Approve (stamps an approved version, sets Approved, notifies you) or Request changes (needs a note, sets Review). The share page shows “Approved by … on …”, and the dialog keeps the approval history.',
+            ...(shown('script-approvals') ? ['On a Comment / Suggest / Edit link the client can Approve (stamps an approved version, sets Approved, notifies you) or Request changes (needs a note, sets Review). The share page shows “Approved by … on …”, and the dialog keeps the approval history.'] : []),
+            'When someone edits through a link, CP first saves the script as it was before them. Versions has it, once per sitting.',
             '⋯ → Export PDF prints a branded pack — cover, script, storyboard and, with Shoot Mode, the shot board and shot list — use “Save as PDF”. Share links have the same pack under Download.',
           ]},
           { type: 'guide', title: 'Comments & Versions', steps: [
@@ -888,10 +902,10 @@ const CATEGORIES = [
             'Click Split to break a scene into shots. Add break points manually or use AI suggestions.',
             'Edit each shot\'s text, then apply. Optionally generate images per shot.',
           ]},
-          { type: 'guide', title: 'Universal Blocks', steps: [
+          ...(shown('script-blocks') ? [{ type: 'guide', title: 'Universal Blocks', steps: [
             'Reusable scene templates (CTA, Intro, Disclaimer). Click Blocks in toolbar.',
             'Insert blocks with one click. Create new blocks from selected scenes with free-text categories.',
-          ]},
+          ]}] : []),
           { type: 'guide', title: 'Regeneration', steps: [
             'Click an image to regenerate: Same prompt, Edit prompt, or Reference image.',
             'Use Image Setup (toolbar) to re-edit characters/product/style anytime.',
@@ -968,13 +982,13 @@ const CATEGORIES = [
       },
       {
         id: 'accounting', icon: '📒', label: 'Accounting',
-        summary: 'Payment tracking with payer workflow, receipt management, and export.',
+        summary: 'Payment tracking with payer workflow and export.',
         keywords: ['accounting', 'payment', 'paid', 'pending', 'receipt', 'payer', 'export'],
         content: [
           { type: 'guide', title: 'Payments', steps: [
             'Status: Not Paid → Pending → Paid. Open confirmation modal to set payer, date, amount.',
             'Two views: By Production (grouped) and Full Table (flat). Filter by status, production, search.',
-            'Edit receipt/invoice/proof URLs inline. Export to CSV.',
+            'Edit invoice and proof links inline. Export to CSV.',
           ]},
         ],
       },
@@ -986,7 +1000,7 @@ const CATEGORIES = [
           { type: 'guide', title: 'Invoices', steps: [
             'Status: Pending → Sent → Received → Paid. Grouped by production.',
             'Invoice type (Israeli/American/Other), auto due date, notes. Print with Ctrl/⌘+P.',
-            'Receipts tab for managing receipt links.',
+            ...(shown('receipts') ? ['Receipts tab for managing receipt links.'] : ['Receipt links are on the budget lines of each production.']),
           ]},
           { type: 'tips', items: ['48-hour rule enforced — process invoices within 48h of payment.'] },
         ],
@@ -1026,7 +1040,7 @@ const CATEGORIES = [
       },
       {
         id: 'settings', icon: '⚙️', label: 'Settings',
-        summary: 'List customization, integrations, branding, improvement tickets.',
+        summary: 'List customization, integrations, branding, connection health, AI spend.',
         keywords: ['settings', 'stage', 'type', 'list', 'integration', 'drive', 'monday', 'branding', 'ticket', 'connection', 'health', 'not working', 'ai', 'spend', 'limit', 'cost', 'credits'],
         content: [
           { type: 'guide', title: 'Lists', steps: [
@@ -1250,7 +1264,7 @@ const CATEGORIES = [
             { q: 'Why can\'t I see some pages?', a: 'Some are Admin-only or brand-specific. Ask your admin.' },
             { q: 'How do I mark text as non-spoken?', a: 'Select text in What We Hear → click 🔇 Mute in the format toolbar.' },
             { q: 'How do AI images use my actor photos?', a: 'Photos are sent directly to the AI with IDENTITY LOCK precision — not just described.' },
-            { q: 'What are Universal Blocks?', a: 'Reusable scene templates you can save and insert into any script with one click.' },
+            ...(shown('script-blocks') ? [{ q: 'What are Universal Blocks?', a: 'Reusable scene templates you can save and insert into any script with one click.' }] : []),
             { q: 'What\'s the difference between Cards and Kanban?', a: 'Cards show a grid of production cards. Kanban groups them by stage in columns.' },
           ]},
         ],

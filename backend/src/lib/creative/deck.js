@@ -57,7 +57,7 @@ function visibleTicketIds(report) {
 }
 
 function publicReport(report) {
-  const snap = clone(report.snapshot) || {};
+  const snap = require('../clockPrivacy').plainSnapshot(clone(report.snapshot)) || {};   // nobody's clock on a share link
   const ov = clone(report.overrides) || {};
   const showLinks = !!ov.share?.show_links;
   const visible = visibleTicketIds(report);

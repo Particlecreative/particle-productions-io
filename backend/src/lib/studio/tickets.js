@@ -458,7 +458,7 @@ function briefText(board, f) {
 }
 
 /** Create the ticket on Monday (after the user approved it in the UI). */
-async function submitTicket({ config, form, board, fields, people, user, conversation, files, brandId = 'particle' }) {
+async function submitTicket({ config, form, board, fields, people, user, conversation, files, brandId = 'particle', notice = null }) {   // notice: the brief's first line (a request nobody verified)
   const def = form.boards[board];
   if (!def) throw Object.assign(new Error('Unknown board'), { status: 400 });
   const clean = sanitize(form, board, fields);
@@ -518,7 +518,7 @@ async function submitTicket({ config, form, board, fields, people, user, convers
   // Its folders (Tomer, 25 Nov 2026): video → Dropbox + Frame.io, design → Dropbox; each link in its column
   const folders = await ticketFolders.makeTicketFolders({ board, itemId: item.id, itemName: name, department: clean.department, brand: clean.brand, product: clean.product,
     platform: clean.platform, websiteTask: clean.website_task, campaigns: clean.campaign || [], config, brandId });
-  const { attached, failed, inColumn } = await attachFiles({ itemId: item.id, column: config.boards[board].columns?.files, fileIds: files, clean, board, user, folders, token: personToken });
+  const { attached, failed, inColumn } = await attachFiles({ itemId: item.id, column: config.boards[board].columns?.files, fileIds: files, clean, board, user, folders, token: personToken, notice });
 
   try {
     await db.query(
@@ -553,7 +553,7 @@ async function fillColumns(boardId, itemId, values, board, createLabels = false)
  * Every file goes in the item's "Relevant Files" column — where the team looks; one that won't go there is attached to
  * the brief update instead. Then the item is read back, and only files Monday really has count as attached.
  */
-async function attachFiles({ itemId, column, fileIds, clean, board, user, folders = null, token = null }) {
+async function attachFiles({ itemId, column, fileIds, clean, board, user, folders = null, token = null, notice = null }) {
   const wanted = [...new Set((fileIds || []).map(String))];
   const failed = [];
   let attach = [];
@@ -572,7 +572,7 @@ async function attachFiles({ itemId, column, fileIds, clean, board, user, folder
   // Same shape as the team's briefs (starts with "Department:"); who wrote it goes at the end
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const names = uploaded.map(u => esc(u.name)).join(', ');
-  const html = esc(briefText(board, clean)).replace(/\n/g, '<br>') + (uploaded.length ? `<br><br>📎 Files in “Relevant Files”: ${names}` : '')
+  const html = (notice ? `<strong>${esc(notice)}</strong><br><br>` : '') + esc(briefText(board, clean)).replace(/\n/g, '<br>') + (uploaded.length ? `<br><br>📎 Files in “Relevant Files”: ${names}` : '')
     + ticketFolders.folderLines(folders).map(l => `<br><br>${l}`).join('');
   let updateId = null;
   try {

@@ -34,6 +34,42 @@ test('saves: the log stays short, and a very old page is refused rather than tru
   assert.deepEqual(out, { id: 1, scenes_rev: 100 });
 });
 
+// A share link with edit rights (31 Dec 2026): what the guest changed is in Versions as it was before them, once per sitting
+test('guest edits: the text before them is kept once per sitting, not on every autosave', async () => {
+  const db = require('../src/db');
+  const real = { query: db.query, connect: db.connect };
+  const st = { title: 'Ad', scenes: [{ hear: 'one' }], log: null, versions: [] };
+  const client = {
+    release() {},
+    query: async (sql, p = []) => {
+      if (/SELECT save_log/.test(sql)) return { rows: [{ save_log: st.log }] };
+      if (/AS changed/.test(sql)) return { rows: [{ changed: JSON.stringify(st.scenes) !== p[1] || (p[2] != null && p[2] !== st.title) }] };
+      if (/INSERT INTO script_versions/.test(sql)) { st.versions.push({ scenes: p[2] ? JSON.parse(p[2]) : st.scenes, by: p[4], why: p[5] }); return { rows: [{ version_number: st.versions.length }] }; }
+      return { rows: [] };
+    },
+  };
+  db.query = async () => ({ rows: [] }); db.connect = async () => client;
+  const put = (text, who, over = {}) => Saves.save({ scriptId: 's', scenes: [{ hear: text }], title: 'Ad', body: { tab: who.tab, ...over }, name: who.name, guest: who.guest,
+    write: async (_c, log) => { st.scenes = [{ hear: text }]; st.log = JSON.parse(log); return { id: 's', save_log: st.log }; } });
+  const team = { tab: A, name: 'Ann' }, guest = { tab: B, name: 'Gil (shared link)', guest: true };
+  try {
+    await put('one more', team);
+    assert.equal(st.versions.length, 0, 'the team’s own autosaves make no versions');
+    await put('one more', guest);
+    assert.equal(st.versions.length, 0, 'a guest’s save that changes nothing makes none');
+    await put('guest 1', guest); await put('guest 2', guest); await put('guest 3', guest);
+    assert.deepEqual(st.versions, [{ scenes: [{ hear: 'one more' }], by: 'Gil (shared link)', why: 'Before Gil (shared link) edited it' }]);
+    await put('team again', team); await put('guest 4', guest);
+    assert.equal(st.versions.length, 2, 'the team wrote in between, so their text is kept too');
+    assert.deepEqual([st.versions[1].scenes, st.versions[1].by], [[{ hear: 'team again' }], 'Ann']);
+    st.log.at(-1).at = new Date(Date.now() - Saves.SITTING - 1000).toISOString();
+    await put('guest 5', guest);
+    assert.equal(st.versions.length, 3, 'back after four hours: a new sitting');
+    await put('guest 6', { name: 'Old page', guest: true }); await put('guest 7', { name: 'Old page', guest: true });
+    assert.equal(st.versions.length, 4, 'a page that sends no tab: once too');
+  } finally { Object.assign(db, real); }
+});
+
 test('super admins: only a super admin changes one or makes one, and one always stays', () => {
   const boss = { id: '1', role: 'Admin', active: true, super_admin: true }, admin = { id: '2', role: 'Admin', active: true, super_admin: false }, ed = { id: '3', role: 'Editor', active: true, super_admin: false };
   assert.match(refuse({ actor: admin, target: admin, patch: { super_admin: true } }), /Only a super admin/);

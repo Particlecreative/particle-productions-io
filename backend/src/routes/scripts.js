@@ -7,6 +7,7 @@ const higgsfield = require('../lib/higgsfield');
 const meter = require('../lib/ai/meter');
 const ScriptText = require('../lib/scriptText');
 const ScriptComments = require('../lib/scriptComments');
+const { closedPart } = require('../lib/archived');
 const Saves = require('../lib/scriptSaves');   // two tabs can't write over each other (30 Dec 2026)
 
 const { execFile } = require('child_process');
@@ -409,7 +410,7 @@ router.put('/share/:token', ShareLimits.saves, async (req, res) => {
     }
     const guest = `${String(req.body.editor_name || '').trim().slice(0, 60) || 'Someone'} (shared link)`;
     const r = await Saves.save({
-      scriptId: access.script_id, scenes, title, body: req.body, name: guest,
+      scriptId: access.script_id, scenes, title, body: req.body, name: guest, guest: true,   // the text before their edits → Versions (31 Dec 2026)
       write: async (client, log) => (await client.query(
         `UPDATE scripts SET scenes = $1, title = COALESCE($2, title), voice_settings = COALESCE($3, voice_settings), save_log = $4::jsonb, updated_at = NOW() WHERE id = $5 RETURNING *`,
         [JSON.stringify(scenes), title || null, voice_settings !== undefined ? JSON.stringify(voice_settings) : null, log, access.script_id])).rows[0],
@@ -726,7 +727,7 @@ router.get('/blocks', async (req, res) => {
 });
 
 // POST /api/scripts/blocks
-router.post('/blocks', async (req, res) => {
+router.post('/blocks', closedPart('script-blocks'), async (req, res) => {
   try {
     const { brand_id, name, category, scenes } = req.body;
     if (!brand_id || !name) return res.status(400).json({ error: 'brand_id and name required' });
@@ -1859,7 +1860,7 @@ const multer = require('multer');
 const videoUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 500 * 1024 * 1024 } });
 
 // POST /api/scripts/:id/video-match — start video matching job
-router.post('/:id/video-match', videoUpload.single('video'), async (req, res) => {
+router.post('/:id/video-match', closedPart('video-match'), videoUpload.single('video'), async (req, res) => {
   try {
     const scriptId = req.params.id;
     const { rows } = await db.query('SELECT scenes, title FROM scripts WHERE id = $1', [scriptId]);

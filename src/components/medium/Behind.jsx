@@ -1,9 +1,11 @@
 import Lab from './Lab';
 import { LANE_LABEL } from './util';
 import Sources from './Sources';
+import { shown } from '../../lib/archived';
 
 const BELIEF = { proven: ['Proven', 'green'], testing: ['Being tested', 'amber'], assumption: ['A hunch', 'gray'], retired: ['Retired', 'gray'] };
-const PARTS = [['thinks', '🧠', 'What it believes'], ['tests', '🧪', 'Tests & transfers'], ['sources', '🔌', 'Sources & settings']];
+const LEARNING = shown('medium-learning');   // beliefs and the weekly mix: put away until the learning step is built (31 Dec 2026)
+const PARTS = [['thinks', '🧠', LEARNING ? 'What it believes' : 'What it knows'], ['tests', '🧪', 'Tests & transfers'], ['sources', '🔌', 'Sources & settings']];
 
 function Status({ ok, warn, label, title }) {
   return <span className="trk-chip gray" title={title}><span className="cc-dot" style={{ background: ok ? 'var(--trk-green)' : warn ? 'var(--trk-amber)' : 'var(--trk-red)' }} /> {label}</span>;
@@ -16,7 +18,7 @@ export default function Behind({ part, setPart, overview, notify, isAdmin, reloa
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <p className="md-sub max-w-[620px]">How Medium makes its calls: what it believes, what it’s testing, and where it learns from. You don’t need any of this to make a brief — it’s here when you’re curious.</p>
+        <p className="md-sub max-w-[620px]">How Medium makes its calls: {LEARNING ? 'what it believes' : 'how customers talk'}, what it’s testing, and where it learns from. You don’t need any of this to make a brief — it’s here when you’re curious.</p>
         {overview && (
           <div className="ml-auto flex flex-wrap gap-2">
             <Status ok={src.upspring_account?.connected} label="Upspring account" title={src.upspring_account?.connected ? `Ranks Particle’s own ads${src.upspring_account?.ranks?.as_of ? ` — updated ${new Date(src.upspring_account.ranks.as_of).toLocaleString()}` : ''}` : 'Not connected — Sources & settings → Connect Upspring'} />
@@ -35,8 +37,8 @@ export default function Behind({ part, setPart, overview, notify, isAdmin, reloa
       </div>
 
       {p === 'thinks' && (
-        <div className="grid xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-5 items-start">
-          <div className="trk-glass rounded-3xl p-6">
+        <div className={`grid gap-5 items-start ${LEARNING ? 'xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''}`}>
+          {LEARNING && <div className="trk-glass rounded-3xl p-6">
             <h3 className="md-h2">What Medium believes right now</h3>
             <p className="md-sub mt-1">Every belief says what would change its mind. Tests move them from hunch to proven — or retire them.</p>
             <div className="mt-4 space-y-4">
@@ -48,8 +50,8 @@ export default function Behind({ part, setPart, overview, notify, isAdmin, reloa
               ); })}
               {!(overview?.beliefs || []).length && <div className="md-sub">No beliefs yet.</div>}
             </div>
-          </div>
-          <div className="space-y-5">
+          </div>}
+          <div className={LEARNING ? 'space-y-5' : 'grid gap-5 items-start xl:grid-cols-2'}>
             <div className="trk-glass rounded-3xl p-6">
               <h3 className="md-h2">How customers talk</h3>
               <p className="md-sub mt-1">Phrases Medium borrows for hooks and supers.</p>
@@ -61,7 +63,7 @@ export default function Behind({ part, setPart, overview, notify, isAdmin, reloa
               ))}
               {overview?.language && <p className="mt-3 text-[12px] trk-dim">From {overview.language.comments_read} comments on {overview.language.ads_read} of Particle’s ads (Upspring) — no names kept. Refreshed every Sunday.</p>}
             </div>
-            {overview?.mix?.current && (
+            {LEARNING && overview?.mix?.current && (
               <div className="trk-glass rounded-3xl p-6">
                 <h3 className="md-h2">Autopilot’s weekly mix</h3>
                 <p className="md-sub mt-1">How many briefs each lane gets every Sunday. It shifts toward what wins in tests — one slot at a time.</p>

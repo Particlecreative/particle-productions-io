@@ -53,7 +53,7 @@ router.post('/t/:token/open', writeLimiter, wrap(async (req, res) => {
   res.json(await S.logOpen(r, { name: req.body?.name, visit: req.body?.visit }));
 }));
 
-router.post('/t/:token/decision', writeLimiter, wrap(async (req, res) => {
+router.post('/t/:token/decision', require('../lib/archived').closedPart('script-approvals', 'Approving on this link is off for now. Please leave a comment and the team will see it.'), writeLimiter, wrap(async (req, res) => {
   const r = await S.resolveShare(req.params.token, { key: S.keyFrom(req) });
   if (!r.ok) return S.sendFail(res, r);
   const out = await S.applyDecision(r, { decision: req.body?.decision, name: req.body?.name, note: req.body?.note });

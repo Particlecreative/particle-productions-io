@@ -4,9 +4,10 @@ import { Loader2, RefreshCw, Trash2, ArrowUp, ArrowDown, Lock, CheckCircle2, XCi
 import { swipeApi } from '../../lib/swipeService';
 import EnginePicker, { loadEngines } from './EnginePicker';
 import { AuthImg } from './References';
+import { shown } from '../../lib/archived';
 
 const SECTIONS = [
-  ['mode', 'Mode'], ['files', 'Files & routing'], ['structure', 'Learned structure'], ['pictures', 'Pictures'], ['templates', 'Templates'],
+  ['mode', shown('swipe-on-air') ? 'Mode' : 'Test file'], ['files', 'Files & routing'], ['structure', 'Learned structure'], ['pictures', 'Pictures'], ['templates', 'Templates'],
   ['output', 'Output rules'], ['connections', 'Connections'], ['access', 'Access & limits'], ['runs', 'Runs log'],
 ];
 // statuses that start a Captain Caption review — the hand-off status must not be one of them
@@ -156,7 +157,7 @@ function ModeSection({ settings, log, onChanged, save, notify }) {
   };
   return (
     <>
-      <Panel title="Rehearsal or On Air" note="One switch for all of Swipe. Rehearsal is the default: builds land in the test file among snapshots of the real pages, and Monday is only read.">
+      {shown('swipe-on-air') && <Panel title="Rehearsal or On Air" note="One switch for all of Swipe. Rehearsal is the default: builds land in the test file among snapshots of the real pages, and Monday is only read.">
         <div className="sw-switch self-start">
           <span className={`lamp ${live ? 'live' : ''}`} aria-hidden />
           <div>
@@ -170,22 +171,22 @@ function ModeSection({ settings, log, onChanged, save, notify }) {
           <li>• Monday: {live ? 'Figma link, hand-off update, status move' : 'read only — the run log shows what would have been written'}</li>
           <li>• Higgsfield: {live ? 'normal caps' : `hard cap ${settings.caps?.rehearsal_higgsfield_per_run ?? 20} images a run`}</li>
         </ul>
-      </Panel>
-      <Panel title="Captain Caption test file" note="Rehearsal writes only here. The real files are opened read-only.">
+      </Panel>}
+      <Panel title="Captain Caption test file" note={`${shown('swipe-on-air') ? 'Rehearsal' : 'Swipe'} writes only here. The real files are opened read-only.`}>
         <div className="flex items-center gap-2 text-[13px] flex-wrap">
           <code className="px-2 py-1 rounded" style={{ background: 'var(--sw-card)' }}>{settings.test_file_key}</code>
           <a className="sw-btn ghost small" href={`https://www.figma.com/design/${settings.test_file_key}/`} target="_blank" rel="noopener noreferrer">Open <ExternalLink size={12} /></a>
         </div>
-        <label className="flex items-center gap-2 text-[13px]">Rehearsal Higgsfield cap
+        <label className="flex items-center gap-2 text-[13px]">{shown('swipe-on-air') ? 'Rehearsal ' : ''}Higgsfield cap
           <input type="number" min={0} max={200} className="sw-input w-24" value={cap} onChange={e => setCap(e.target.value)} />
           images a run <button type="button" className="sw-btn ghost small" onClick={() => save({ caps: { ...settings.caps, rehearsal_higgsfield_per_run: Number(cap) } })}>Save</button>
         </label>
       </Panel>
-      <Panel title="Switch history">
+      {shown('swipe-on-air') && <Panel title="Switch history">
         <table className="sw-table-list"><thead><tr><th>When</th><th>Who</th><th>From → to</th><th>Why</th></tr></thead>
           <tbody>{log.map(l => <tr key={l.id}><td>{fmt(l.at)}</td><td>{l.admin_name || '—'}</td><td>{l.from_mode || '—'} → {l.to_mode}</td><td>{l.reason || ''}</td></tr>)}
             {!log.length && <tr><td colSpan={4} className="sw-note">No switches yet — Swipe has been in Rehearsal since install.</td></tr>}</tbody></table>
-      </Panel>
+      </Panel>}
       {sheet && (
         <div className="sw-sheet-back" onClick={() => !busy && setSheet(false)}>
           <div className="sw-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Switch to On Air">

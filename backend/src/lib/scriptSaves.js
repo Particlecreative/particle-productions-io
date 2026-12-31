@@ -5,11 +5,15 @@
  * save is refused (409 "conflict"), and the refused text is kept in Versions, so nothing is lost either way. "Use mine"
  * sends replace: true with the number of the save they were told about; what it replaces goes to Versions first.
  * A page opened before this existed sends no base_rev: it saves as before.
+ *
+ * Someone editing through a share link (31 Dec 2026): the text as it was before they touched it goes to Versions first —
+ * once per sitting, not on every autosave (guest: true, see `keptFor`).
  */
 const crypto = require('crypto');
 const db = require('../db');
 
 const KEEP = 40;
+const SITTING = 4 * 3600 * 1000;   // a guest who comes back after this long starts a new sitting
 let ready = null;
 const ensure = () => (ready ||= db.query('ALTER TABLE scripts ADD COLUMN IF NOT EXISTS save_log JSONB').catch((e) => { ready = null; throw e; }));
 
@@ -18,8 +22,15 @@ const revOf = (log) => Number(list(log).at(-1)?.r) || 0;
 const cleanTab = (t) => (typeof t === 'string' && /^[A-Za-z0-9-]{6,64}$/.test(t) ? t : null);
 const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Someone';
 
-/** The log with one more write on it. */
-const next = (log, { tab = null, name = '' } = {}) => [...list(log), { r: revOf(log) + 1, t: cleanTab(tab), n: cleanName(name), at: new Date().toISOString() }].slice(-KEEP);
+/** The log with one more write on it. kept = the text from before this guest's sitting is in Versions. */
+const next = (log, { tab = null, name = '', kept = false } = {}) => [...list(log), { r: revOf(log) + 1, t: cleanTab(tab), n: cleanName(name), at: new Date().toISOString(), ...(kept ? { k: 1 } : {}) }].slice(-KEEP);
+
+/** Is the text from before this guest's sitting already in Versions? Only while the last write is their own, and recent. */
+function keptFor(log, tab, name = '', now = Date.now()) {
+  const last = list(log).at(-1); const me = cleanTab(tab);
+  const mine = me ? last?.t === me : !last?.t && last?.n === cleanName(name);   // a page from before 30 Dec sends no tab
+  return !!(last?.k && mine && now - Date.parse(last.at) < SITTING);
+}
 
 /** The last write by someone else after `base`, or null. A write without a tab counts as someone else's. */
 function foreignSince(log, base, tab) {
@@ -47,9 +58,10 @@ const addVersion = (client, scriptId, { scenes = null, title = null, by, why }) 
 
 /**
  * Save scenes, unless someone else changed them since base_rev. `write(client, log)` does the UPDATE and returns the row.
+ * guest: true = through a share link: the text it replaces goes to Versions first (once per sitting).
  * → { row } · { missing: true } · { conflict: { by, at, rev, kept_version } }
  */
-async function save({ scriptId, scenes, title, body = {}, name, write }) {
+async function save({ scriptId, scenes, title, body = {}, name, guest = false, write }) {
   await ensure();
   const base = Number.isInteger(body.base_rev) ? body.base_rev : null;
   const client = await db.connect();
@@ -65,7 +77,12 @@ async function save({ scriptId, scenes, title, body = {}, name, write }) {
     }
     // "Use mine": base_rev is then the save they were told about, and the text it replaces always goes to Versions first
     if (body.replace === true) await addVersion(client, scriptId, { by: list(cur.save_log).at(-1)?.n, why: `Before ${cleanName(name)} saved their own text over it` });
-    const row = await write(client, JSON.stringify(next(cur.save_log, { tab: body.tab, name })));
+    let kept = guest && (body.replace === true || keptFor(cur.save_log, body.tab, name));
+    if (guest && !kept) {
+      const { rows: [d] } = await client.query('SELECT (scenes IS DISTINCT FROM $2::jsonb OR title IS DISTINCT FROM COALESCE($3, title)) AS changed FROM scripts WHERE id = $1', [scriptId, JSON.stringify(scenes ?? null), title || null]);
+      if (d?.changed) { await addVersion(client, scriptId, { by: list(cur.save_log).at(-1)?.n || 'The team', why: `Before ${cleanName(name)} edited it` }); kept = true; }
+    }
+    const row = await write(client, JSON.stringify(next(cur.save_log, { tab: body.tab, name, kept })));
     if (!row) { await client.query('ROLLBACK'); return { missing: true }; }
     await client.query('COMMIT');
     return { row: strip(row) };
@@ -79,4 +96,4 @@ async function save({ scriptId, scenes, title, body = {}, name, write }) {
 
 const conflictBody = (c) => ({ error: `${c.by} changed this script after you opened it, so your last changes were not saved over theirs.`, code: 'conflict', ...c });
 
-module.exports = { ensure, revOf, next, foreignSince, strip, save, conflictBody, cleanTab, KEEP };
+module.exports = { ensure, revOf, next, keptFor, SITTING, foreignSince, strip, save, conflictBody, cleanTab, KEEP };

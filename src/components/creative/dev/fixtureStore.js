@@ -124,7 +124,7 @@ export function buildFixtureSnapshot(weekStart, seed = 7) {
       planned_next: sections.planned_next_week.filter(id => items[id].people.includes(pid)).length,
       fixes: mine.reduce((s, i) => s + (i.fixes_in_week || 0), 0), stuck: 0, overdue: 0,
       median_turnaround_days: Math.round((3 + r() * 9) * 10) / 10, avg_versions: 2, tracked_hours: Math.round(r() * 300) / 10,
-      hours: (() => { const c = 28 + Math.round(r() * 12); const o = Math.round(c * (0.55 + r() * 0.35)); return { on_tasks: o, clocked: c, not_on_task: c - o }; })(),
+      hours: (() => { const c = 28 + Math.round(r() * 12); const o = Math.round(c * (0.55 + r() * 0.35)); return { on_tasks: o }; })(),
       products: count(mine, it => it.product).slice(0, 6),
     };
   }
@@ -161,7 +161,7 @@ export function buildFixtureSnapshot(weekStart, seed = 7) {
       by_department: count(del, it => it.department),
       by_platform: count(del, it => ({ label: it.platform })),
       by_person,
-      hours: { source: 'bamboohr', on_tasks: 0, clocked: 0 },
+      hours: { source: 'bamboohr', on_tasks: 0 },
       studio: {
         hands_on_hours: 212, delivered: del.length, median_life_days: 6.8, avg_fix_rounds: 1.3, waiting_5d: 4,
         life_mix: { queued: 180000, in_progress: 140000, fixes: 60000, review: 210000, paused: 40000 },

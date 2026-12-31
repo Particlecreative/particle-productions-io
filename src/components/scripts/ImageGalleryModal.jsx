@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, Check, Film, Sparkles, Upload, Clock, Image as ImageIcon, ChevronDown, ChevronRight, Package, BookOpen } from 'lucide-react';
+import { shown } from '../../lib/archived';
 
 const API = import.meta.env.VITE_API_URL || '';
 function jwt() { return localStorage.getItem('cp_auth_token'); }
@@ -47,6 +48,7 @@ export default function ImageGalleryModal({ scriptId, scenes, targetSceneId, bra
 
   // Load video match results
   useEffect(() => {
+    if (!shown('video-match')) return;
     (async () => {
       try {
         const res = await fetch(`${API}/api/scripts/${scriptId}/video-match/latest`, {
@@ -64,7 +66,7 @@ export default function ImageGalleryModal({ scriptId, scenes, targetSceneId, bra
 
   // Load images from saved blocks
   useEffect(() => {
-    if (!brandId) return;
+    if (!brandId || !shown('script-blocks')) return;
     (async () => {
       try {
         const res = await fetch(`${API}/api/scripts/blocks?brand_id=${brandId}`, {
@@ -138,7 +140,7 @@ export default function ImageGalleryModal({ scriptId, scenes, targetSceneId, bra
     { key: 'ai', label: 'AI', count: aiImages.length, icon: Sparkles, color: 'text-purple-500' },
     { key: 'video', label: 'Video', count: videoImages.length + videoFrames.length, icon: Film, color: 'text-blue-500' },
     { key: 'uploaded', label: 'Uploaded', count: uploadedImages.length, icon: Upload, color: 'text-green-500' },
-    { key: 'blocks', label: 'Blocks', count: blockImages.length, icon: Package, color: 'text-orange-500' },
+    ...(shown('script-blocks') ? [{ key: 'blocks', label: 'Blocks', count: blockImages.length, icon: Package, color: 'text-orange-500' }] : []),
     { key: 'other-scripts', label: 'Other Scripts', count: otherScriptImages.length, icon: BookOpen, color: 'text-teal-500' },
   ];
 

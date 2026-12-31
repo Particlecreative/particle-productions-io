@@ -5,7 +5,7 @@ export const ROLES = [
   { id: 'view', label: 'View', icon: Eye, desc: 'Read only — no comments' },
   { id: 'comment', label: 'Comment', icon: MessageSquare, desc: 'Comment, approve or request changes' },
   { id: 'suggest', label: 'Suggest', icon: PenLine, desc: 'All of that, plus propose text changes' },
-  { id: 'edit', label: 'Edit', icon: Pencil, desc: 'Change the script directly' },
+  { id: 'edit', label: 'Edit', icon: Pencil, desc: 'Change the script directly. The text before their edits stays in Versions' },
 ];
 export const roleMeta = (id) => ROLES.find((r) => r.id === id) || ROLES[0];
 

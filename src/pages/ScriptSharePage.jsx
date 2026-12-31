@@ -13,6 +13,7 @@ import clsx from 'clsx';
 import { CommentSidebar, NameModal } from '../components/scripts/CommentPanel';
 import { StoryboardGrid, ScenePresenter, ImageLightbox, SceneText, sceneImageItems, itemIndex, useFrameRatio } from '../components/scripts/ScriptViews';
 import { ShootBoard, ShotList, shotFrameItems } from '../components/scripts/share/ShootViews';
+import { shown } from '../lib/archived';
 import { GateScreen, ApprovalBar, DecisionModal, SuggestModal, StatusPill } from '../components/scripts/share/ShareParts';
 import { shareFetch, saveShareKey, unlockShare, logOpen, sendDecision, sendSuggestion, visitId } from '../components/scripts/share/shareApi';
 import { printScriptPack } from '../components/scripts/share/printPack';
@@ -612,7 +613,7 @@ export default function ScriptSharePage() {
 
   const openComments = comments.filter(c => c.status !== 'resolved').length;
   const meta = [script.project_name, script.version?.number ? `v${script.version.number}` : null, script.updated_at ? `Updated ${fmtDate(script.updated_at)}` : null].filter(Boolean);
-  const showDecide = canComment;
+  const showDecide = canComment && shown('script-approvals');   // Approve / Request changes: archived 31 Dec 2026
   const RoleIcon = roleMeta(role).icon;
 
   return (

@@ -5,6 +5,7 @@ const { verifyJWT, requireAdmin } = require('../middleware/auth');
 const guard   = require('../lib/userGuard');   // super admins: only a super admin changes or makes one (30 Dec 2026)
 
 const live = require('../lib/liveUser');
+const { roleRefused } = require('../lib/archived');   // roles nobody has aren't given to anyone new (31 Dec 2026)
 
 router.use(verifyJWT);
 
@@ -53,6 +54,7 @@ router.post('/', requireAdmin, async (req, res) => {
   if (!email || !name || !role || !password) {
     return res.status(400).json({ error: 'email, name, role, password required' });
   }
+  if (roleRefused(role)) return res.status(400).json({ error: roleRefused(role) });
   try {
     const no = await guard.check({ db, actorId: req.user.id, patch: { super_admin: super_admin === true } });
     if (no) return res.status(403).json({ error: no });
@@ -136,6 +138,11 @@ router.patch('/:id', async (req, res) => {
   }
 
   try {
+    if (isAdmin && roleRefused(req.body.role)) {   // someone who already has that role keeps it
+      const { rows: [now] } = await db.query('SELECT role FROM users WHERE id = $1', [req.params.id]);
+      const no = roleRefused(req.body.role, now?.role);
+      if (no) return res.status(400).json({ error: no });
+    }
     if (updates.length) {
       const set    = updates.map(([k], i) => `"${k}" = $${i + 2}`).join(', ');
       const values = updates.map(([, v]) => v);

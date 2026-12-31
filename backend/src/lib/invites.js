@@ -15,6 +15,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 const { seal, unseal } = require('./studio/secrets');
+const { roleRefused } = require('./archived');
 
 const TTL_DAYS = 14;
 const ROLES = new Set(['Creative', 'Growth', 'Brand', 'Viewer', 'Studio', 'Editor']);   // never Admin by link (Brand: brand partners, 2 Dec 2026)
@@ -73,6 +74,7 @@ async function newInvite({ email, role, brandIds, studioBrands = null, hrOff = f
 async function create({ emails, role = 'Creative', brandIds = ['particle'], studioBrands = [], hrOff = false, by, appUrl }) {
   await ensure();
   if (!ROLES.has(role)) throw bad('Pick a role for the people you invite');
+  if (roleRefused(role)) throw bad(roleRefused(role));   // roles nobody has (31 Dec 2026)
   const list = [...new Set((Array.isArray(emails) ? emails : String(emails || '').split(/[\s,;]+/)).map(cleanEmail).filter(Boolean))].slice(0, 50);
   if (!list.length) throw bad('Add at least one e-mail');
   const bids = (Array.isArray(brandIds) && brandIds.length ? brandIds : ['particle']).map(String).slice(0, 10);

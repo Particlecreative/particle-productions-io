@@ -341,7 +341,7 @@ router.post('/surveys/sync', async (req, res) => {
 router.get('/buyer-signal', async (req, res) => {
   try { res.json({ weeks: await require('../lib/medium/buyerSignal').latest(8) }); } catch (err) { errorJson(res, err); }
 });
-router.post('/buyer-signal', async (req, res) => {
+router.post('/buyer-signal', require('../lib/archived').closedPart('medium-learning'), async (req, res) => {
   try { res.json({ ok: true, week: await require('../lib/medium/buyerSignal').add(req.body?.text, { user: req.user }) }); } catch (err) { errorJson(res, err); }
 });
 

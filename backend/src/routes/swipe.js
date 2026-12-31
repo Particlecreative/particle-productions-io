@@ -30,6 +30,8 @@ const structure = require('../lib/swipe/structure');
 const tickets = require('../lib/swipe/tickets');
 const figma = require('../lib/swipe/figma');
 const { enqueue, recent } = require('../lib/swipe/queue');
+const { closedPart, PARTS } = require('../lib/archived');
+const OLD_CARDS = 'Swipe’s card builder was put away on 31 December. Press Make drafts on the ticket instead.';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -193,7 +195,8 @@ const runOut = async (id) => {
       ops: (run.result.ops || []).map(o => ({ id: o.id, v: o.v, done: !!o.done, ok: o.ok, error: o.error || null, queued_at: o.queued_at })) } : null,
   };
 };
-router.post('/tickets/:id/deal', wrap(async (req, res) => {
+// The first card builder and the On Air switch were put away on 31 Dec 2026 (lib/archived.js): its runs open to read
+router.post('/tickets/:id/deal', closedPart('swipe-cards', OLD_CARDS), wrap(async (req, res) => {
   if (!/^\d{5,20}$/.test(req.params.id)) return res.status(400).json({ error: 'Bad ticket id' });
   const cfg = req.swipe;
   const t = await tickets.ticket(req.params.id);
@@ -256,7 +259,7 @@ router.get('/runs/:id', wrap(async (req, res) => {
   if (!r) return res.status(404).json({ error: 'No such run' });
   res.json(r);
 }));
-router.post('/runs/:id/decide', wrap(async (req, res) => {
+router.post('/runs/:id/decide', closedPart('swipe-cards', OLD_CARDS), wrap(async (req, res) => {
   const { concept_id, decision, kill_reason, hook } = req.body || {};
   await require('../lib/swipe/deal').decide(Number(req.params.id), Number(concept_id), { decision, kill_reason, hook }, req.user);
   res.json(await runOut(req.params.id));
@@ -264,6 +267,7 @@ router.post('/runs/:id/decide', wrap(async (req, res) => {
 router.post('/runs/:id/build', wrap(async (req, res) => {
   const r = await runOut(req.params.id);
   if (!r) return res.status(404).json({ error: 'No such run' });
+  if (r.kind !== 'drafts' && PARTS.has('swipe-cards')) return res.status(410).json({ error: OLD_CARDS, code: 'archived' });
   if (!(r.concepts || r.drafts || []).some(c => c.decision === 'ship')) return res.status(400).json({ error: r.kind === 'drafts' ? 'Keep at least one draft first' : 'Ship at least one card first' });
   if (r.kind === 'drafts' && !r.target?.route) {
     const t = await tickets.ticket(r.monday_item_id);
@@ -279,7 +283,7 @@ router.post('/runs/:id/build', wrap(async (req, res) => {
 }));
 // Draw cards as finished ads (Tomer, 1 Dec 2026) on the engine the person picked. Body: { choice: { model, params },
 // concept_ids?: [] (default: every card without a picture), prompt?: a new scene for one card }
-router.post('/runs/:id/render', wrap(async (req, res) => {
+router.post('/runs/:id/render', closedPart('swipe-cards', OLD_CARDS), wrap(async (req, res) => {
   const { cleanChoice } = require('../lib/swipe/config');
   const runId = Number(req.params.id);
   const choice = cleanChoice(req.body?.choice || req.swipe.engine || { model: 'nano_banana_pro' });
@@ -294,7 +298,7 @@ router.post('/runs/:id/render', wrap(async (req, res) => {
   res.status(202).json(await runOut(runId));
 }));
 // Regenerate a variation's image with a prompt — and, when it's built, swap it in Figma
-router.post('/runs/:id/concepts/:cid/image', wrap(async (req, res) => {
+router.post('/runs/:id/concepts/:cid/image', closedPart('swipe-cards', OLD_CARDS), wrap(async (req, res) => {
   const prompt = String(req.body?.prompt || '').trim();
   if (prompt.length < 4) return res.status(400).json({ error: 'Describe the scene you want' });
   const { rows: [c] } = await db.query(`SELECT id FROM swipe_concepts WHERE id = $1 AND run_id = $2 AND decision = 'ship'`, [Number(req.params.cid), Number(req.params.id)]);
@@ -406,6 +410,7 @@ router.get('/settings', admin, wrap(async (req, res) => res.json({ settings: req
 router.put('/settings', admin, wrap(async (req, res) => res.json({ settings: await saveConfig(req.body || {}, req.user) })));
 router.post('/mode', admin, wrap(async (req, res) => {
   const { to, confirm } = req.body || {};
+  if (to === 'on_air' && PARTS.has('swipe-on-air')) return res.status(410).json({ error: 'On Air was put away on 31 December. Swipe’s drafts go to the test file.', code: 'archived' });
   res.json({ settings: await setMode(to, { user: req.user, confirm }), switch_log: await switchLog() });
 }));
 router.post('/kill', admin, wrap(async (req, res) => res.json({ settings: await setMode('rehearsal', { user: req.user, kill: true }), switch_log: await switchLog() })));
