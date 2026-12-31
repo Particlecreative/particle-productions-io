@@ -11,6 +11,7 @@ import { shown } from '../lib/archived';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '📅 Dates in the Workload change only when someone in the studio changes them: the planner that used to move tasks by itself now only suggests.',
     '🔗 The studio’s request link is now for people who connect their Monday: press Connect with Monday once and every ticket is really from you. If you’re signed in to CP in the same browser with your Monday connected, you’re in already. There is no list of names to pick from any more.',
     '🤝 Partners outside Particle can still use the request link: they write their full name and work e-mail, and the ticket says NOT VERIFIED at the top so the studio checks with them first.',
     '🕘 When someone edits a script through a share link, CP first saves the script as it was. Open Versions to see it or bring it back.',
@@ -102,6 +103,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '📅 The planner no longer moves your tasks by itself. When you start a task off its planned dates, or a day gets too full, it only suggests new dates, and someone in the studio decides. If a waiting task of yours moves to make room, you get a notification with the old and the new dates.',
     '🕘 When someone edits a script through a share link, CP first saves the script as it was. Open Versions to see it or bring it back.',
     '🔗 Tickets from the studio’s request link now come from people who connected their Monday, so the name on them is real. A ticket from an outside partner says NOT VERIFIED at the top: check with them before you start.',
     '🔒 Your clock-in and clock-out times stay between you and your manager: the Studio no longer sends them to anyone else’s browser.',
@@ -1195,6 +1197,7 @@ const CATEGORIES = [
             'Completed/Archived groups auto-collapse.',
             'Task panel → Brief & updates: type @ (or the @ button) to tag someone — they get a real Monday mention. Links inside updates (e.g. “Uploaded on Dropbox folder”) are blue and open in a new tab.',
             'Connect your Monday (the chip at the top of the Studio): then what you schedule, reassign, move, archive and comment here shows on Monday as you — your name in its activity, your comments without the “via CP Studio” line. Not connected, CP’s account does it and signs comments with your name.',
+            'Workload → Suggestions: when someone starts a task off its planned dates, or a day gets too full, CP suggests dates. Nothing changes on Monday until you click Move (one task) or Move all. Leave it with ✕ and it isn’t suggested again for 10 working days. Tasks whose dates someone changed in the last 5 working days, critical work and work due within 2 days are left alone, and nothing goes past its deadline. The change shows on Monday as you, the person whose waiting task moved gets a notification, and Undo is under “Moved in the last 7 days”.',
             'Workload → move several tasks at once: ⌘-click (Ctrl-click on Windows) the bars you want — or press Select and just click them. Shift-click picks a task and everything after it on that person’s timeline (to push someone’s whole queue). A bar comes up at the bottom: how many workdays, Earlier or Later (or 1 day / 1 week / 2 weeks, or “start on” a date for the earliest one). Fri and Sat are skipped and each task keeps its length. Dashed outlines show where each lands before anything changes; ← → nudge a workday (Shift: a week), Enter moves, Esc lets go. You can also drag any picked bar and the rest follow. A task that would start or end on someone’s day off stays put, and the bar warns when one would end after its deadline. One Undo puts them all back.',
           ]},
           { type: 'tips', items: ['Available for the Particle brand only.', 'Green chip = connected (“Monday: Omer”). If Monday stops accepting your connection, CP’s account does the change and the message says so — reconnect from the chip.'] },

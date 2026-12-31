@@ -13,6 +13,7 @@ const TYPES = {
   comment: { label: 'New updates and replies on your tasks', on: true },
   status: { label: 'Status changes on your tasks', on: true },
   assigned: { label: 'You’re put on a task', on: true },
+  dates: { label: 'Your task’s dates move to make room', on: true },
   ad_live: { label: 'Your ad is uploaded to Meta / starts running', on: true },
   requests: { label: 'Tickets you asked for: ready for review, done, stuck', on: true },
   invite: { label: 'People you invited: joined CP, connected Monday / BambooHR', on: true },

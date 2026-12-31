@@ -649,15 +649,26 @@ function requireAdminTL(req, res, next) {
   next();
 }
 
-// Auto-plan: the timeline follows the work (lib/studio/autoplan.js) — its switch, lengths, what it did, Undo
+// The planner (lib/studio/autoplan.js): suggests dates, and changes Monday only when someone here clicks (31 Dec 2026)
+const PLAN = require('../lib/studio/autoplan');
+router.use('/autoplan', (req, res, next) => ((RANK[req.user?.role] ?? -1) < RANK.Editor && !req.user?.super_admin ? res.status(403).json({ error: 'The studio sets the dates' }) : next()));
 router.get('/autoplan', async (req, res) => {
-  try { const A = require('../lib/studio/autoplan'); res.json({ settings: await A.getSettings(req.brandId), recent: await A.recent() }); } catch (err) { errorJson(res, err); }
+  try {
+    const [settings, suggestions, recent] = await Promise.all([PLAN.getSettings(req.brandId), PLAN.suggestions(req.brandId), PLAN.recent()]);
+    res.json({ settings, suggestions: settings.mode === 'on' ? suggestions : [], recent });
+  } catch (err) { errorJson(res, err); }
 });
 router.put('/autoplan', requireAdmin, async (req, res) => {
-  try { res.json({ settings: await require('../lib/studio/autoplan').saveSettings(req.body || {}, req.brandId) }); } catch (err) { errorJson(res, err); }
+  try { res.json({ settings: await PLAN.saveSettings(req.body || {}, req.brandId) }); } catch (err) { errorJson(res, err); }
+});
+router.post('/autoplan/apply', async (req, res) => {
+  try { res.json(await PLAN.apply(req.body?.ids, { user: req.user, token: (await mine(req))?.token, brandId: req.brandId })); } catch (err) { errorJson(res, err); }
+});
+router.post('/autoplan/dismiss', async (req, res) => {
+  try { res.json(await PLAN.dismiss(req.body?.ids, { user: req.user })); } catch (err) { errorJson(res, err); }
 });
 router.post('/autoplan/:id/undo', async (req, res) => {
-  try { res.json(await require('../lib/studio/autoplan').undo(Number(req.params.id), { actor: req.user?.name || req.user?.email, brandId: req.brandId })); } catch (err) { errorJson(res, err); }
+  try { res.json(await PLAN.undo(Number(req.params.id), { actor: req.user?.name || req.user?.email, token: (await mine(req))?.token, brandId: req.brandId })); } catch (err) { errorJson(res, err); }
 });
 
 // The Studio assistant (26 Nov 2026): free text → which tasks to move / reassign / restatus. Editors and admins only —

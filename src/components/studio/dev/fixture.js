@@ -300,18 +300,44 @@ export function fixtureFit(items) {
 }
 
 // Sample auto-plan log for the local preview
-export function fixtureAutoplan() {
+let planState = null;
+function planDemo() {
+  if (planState) return planState;
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
-  return {
+  const work = (n) => { let d = today; for (let k = 0; k < n; k++) { d = add(d, 1); while (new Date(`${d}T12:00:00Z`).getUTCDay() > 4) d = add(d, 1); } return d; };
+  const one = (d) => ({ from: d, to: d });
+  planState = {
     settings: { mode: 'on', video_days: 2, design_days: 1, max_moves: 4 },
+    suggestions: [
+      { key: 'g1', at: at(0.3), person_name: 'Shira Golan', trigger_item: '68', trigger_board: 'design', trigger_name: 'Concept 68', warn: null, rows: [
+        { id: 1, kind: 'start', board: 'design', item_id: '68', item_name: 'Concept 68', person_name: 'Shira Golan', before: { from: work(2), to: work(4) }, after: one(today), why: 'started 2 working days early' },
+        { id: 2, kind: 'room', board: 'design', item_id: '71', item_name: 'NeoRoot | Social Proof Statics | Meta | Stat Badges', person_name: 'Shira Golan', before: one(today), after: one(work(3)), day: today, deadline: work(7), why: 'too much today' },
+        { id: 3, kind: 'room', board: 'design', item_id: '72', item_name: 'Face Cream | Before & After | Meta', person_name: 'Shira Golan', before: one(today), after: one(work(4)), day: today, deadline: null, why: 'too much today' },
+      ] },
+      { key: 'g2', at: at(3), person_name: 'Dana Mizrahi', trigger_item: '22', trigger_board: 'video', trigger_name: 'Concept 22', warn: 'Still more than a full day tomorrow: everything else that day has already started.', rows: [
+        { id: 4, kind: 'start', board: 'video', item_id: '22', item_name: 'Concept 22', person_name: 'Dana Mizrahi', before: null, after: { from: today, to: work(1) }, why: 'started without dates' },
+      ] },
+    ],
     recent: [
-      { id: 3, at: at(0.4), kind: 'room', item_name: 'NeoRoot | Social Proof Statics | Meta | Stat Badges', person_name: 'Shira Golan', before: { from: today, to: today }, after: { from: '2026-11-19', to: '2026-11-19' }, why: 'made room on today after “Concept 68” started — moved to Thu 19 Nov (due Tue 24 Nov)' },
-      { id: 2, at: at(0.4), kind: 'start', item_name: 'Concept 68', person_name: 'Shira Golan', before: { from: '2026-11-18', to: '2026-11-20' }, after: { from: today, to: today }, why: 'started 2 working days early — the timeline moves to the day they started' },
-      { id: 1, at: at(26), kind: 'note', item_name: 'Concept 22', person_name: 'Dana Mizrahi', why: 'over capacity on Sun 15 Nov — everything else that day is critical, due soon, or has no room before its deadline — left as it is' },
+      { id: 9, at: at(26), kind: 'room', board: 'video', item_name: 'Gravité | Hook test | Meta', person_name: 'Dana Mizrahi', before: one(add(today, -1)), after: one(work(1)), why: 'too much yesterday, after “Concept 20” started', done_by: 'Admin User' },
+      { id: 8, at: at(50), kind: 'start', board: 'design', item_name: 'Concept 61', person_name: 'Shira Golan', before: { from: add(today, -1), to: today }, after: one(add(today, -2)), why: 'started 1 working day early', done_by: null },
     ],
   };
+  return planState;
 }
+export const fixtureAutoplan = () => JSON.parse(JSON.stringify(planDemo()));
+export function fixturePlanSettings(patch) { const s = planDemo(); s.settings = { ...s.settings, ...patch }; return { settings: s.settings }; }
+export function fixturePlanDecide(ids, how) {
+  const s = planDemo();
+  for (const g of s.suggestions) {
+    if (how === 'applied') for (const r of g.rows.filter(x => ids.includes(x.id))) s.recent.unshift({ ...r, id: 100 + r.id, at: new Date().toISOString(), done_by: 'Admin User' });
+    g.rows = g.rows.filter(r => !ids.includes(r.id));
+  }
+  s.suggestions = s.suggestions.filter(g => g.rows.length);
+  return how === 'applied' ? { done: ids, failed: [] } : { dismissed: ids.length };
+}
+export function fixturePlanUndo(id) { const r = planDemo().recent.find(x => x.id === id); if (r) Object.assign(r, { undone_at: new Date().toISOString(), undone_by: 'Admin User' }); return { ok: true }; }
 
 /**
  * Local demo of the Studio assistant (the real one asks Claude on the server). Understands one shape only:

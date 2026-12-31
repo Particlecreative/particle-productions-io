@@ -39,10 +39,12 @@ const bkfx = () => import('../components/brandkit/devFixture');
 
 export const studioApi = {
   // Who fits each ticket on "To schedule" (the brain: 6 months of finished tickets)
-  // Auto-plan: the timeline follows the work
+  // The planner: suggested dates, done only on a click (31 Dec 2026)
   autoplan: async () => (LIVE ? call('/autoplan') : (await fx()).fixtureAutoplan()),
-  saveAutoplan: async (patch) => (LIVE ? call('/autoplan', { method: 'PUT', body: patch }) : { settings: { ...(await fx()).fixtureAutoplan().settings, ...patch } }),
-  undoAutoplan: async (id) => (LIVE ? call(`/autoplan/${id}/undo`, { method: 'POST' }) : { ok: true }),
+  saveAutoplan: async (patch) => (LIVE ? call('/autoplan', { method: 'PUT', body: patch }) : (await fx()).fixturePlanSettings(patch)),
+  applyPlan: async (ids) => (LIVE ? call('/autoplan/apply', { method: 'POST', body: { ids } }) : (await fx()).fixturePlanDecide(ids, 'applied')),
+  dismissPlan: async (ids) => (LIVE ? call('/autoplan/dismiss', { method: 'POST', body: { ids } }) : (await fx()).fixturePlanDecide(ids, 'dismissed')),
+  undoAutoplan: async (id) => (LIVE ? call(`/autoplan/${id}/undo`, { method: 'POST' }) : (await fx()).fixturePlanUndo(id)),
   fit: async (items) => (LIVE ? call('/fit', { method: 'POST', body: { items } }) : (await fx()).fixtureFit(items)),
   dashboard: async ({ from, to, force = false, lite = false }) => (LIVE ? call(`/dashboard?from=${from}&to=${to}${force ? '&force=1' : ''}${lite ? '&lite=1' : ''}`) : (await fx()).studioFixture({ from, to })),
   /** Every Video + Design ticket that has a Campaign (Campaign Tracker) */
