@@ -425,7 +425,7 @@ function StudioBody() {
   useEffect(() => { loadChecks(); loadFrame(); }, [loadChecks, loadFrame]);
   useLive(loadChecks, { every: 60000 });
   useLive(loadFrame, { every: 5 * 60000 });
-  // who's out on the team (vacation / sick), from BambooHR — the strip on top and the Week view's day headers
+  // who's away on the team (the reason only for admins), from BambooHR — the strip on top and the Week view's day headers
   const [out, setOut] = useState(null);
   const loadOut = useCallback(() => { const t = new Date().toISOString().slice(0, 10); const a = new Date(Date.now() - 35 * 864e5).toISOString().slice(0, 10); return hrApi.out(a, new Date(Date.parse(t) + 27 * 864e5).toISOString().slice(0, 10)).then(setOut).catch(() => setOut(null)); }, []);
   useEffect(() => { loadOut(); }, [loadOut]);

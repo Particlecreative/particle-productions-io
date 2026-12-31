@@ -178,6 +178,7 @@ function slackScriptPayload({ emoji, headline, script, fields = [], footer = '' 
 // Every share endpoint runs the same token check (lib/scriptShare): links made in the Share dialog (role, expiry,
 // password, views) and the original single link on the scripts row (its share_mode is its role, as before).
 const Share = require('../lib/scriptShare');
+const ShareLimits = require('../lib/shareLimits');   // the voice costs money; comments and saves have a ceiling (31 Dec 2026)
 async function shareAccess(req, res) {
   const r = await Share.resolveShare(req.params.token, { key: Share.keyFrom(req) });
   if (!r.ok) { Share.sendFail(res, r); return null; }
@@ -344,7 +345,7 @@ router.get('/share/:token/people', async (req, res) => {
 // ── PUBLIC: post comment via share token (comment/edit mode) ──────────────────
 // 2 Dec 2026: guests can also suggest a wording change ({ suggestion }) and pin on a frame ({ anchor }); { client_key }
 // (a random key kept in their browser) lets them edit / delete their own comment later (/api/script-comments/share/…).
-router.post('/share/:token/comments', async (req, res) => {
+router.post('/share/:token/comments', ShareLimits.comments, async (req, res) => {
   try {
     const access = await shareAccess(req, res);
     if (!access) return;
@@ -373,7 +374,7 @@ router.post('/share/:token/comments', async (req, res) => {
 });
 
 // ── PUBLIC: resolve/unresolve comment via share token ────────────────────────
-router.patch('/share/:token/comments/:cId', async (req, res) => {
+router.patch('/share/:token/comments/:cId', ShareLimits.comments, async (req, res) => {
   try {
     const { status, resolved_by_name } = req.body;
     const access = await shareAccess(req, res);
@@ -392,7 +393,7 @@ router.patch('/share/:token/comments/:cId', async (req, res) => {
 });
 
 // ── PUBLIC: update script via share token (edit mode) ────────────────────────
-router.put('/share/:token', async (req, res) => {
+router.put('/share/:token', ShareLimits.saves, async (req, res) => {
   try {
     const access = await shareAccess(req, res);
     if (!access) return;
@@ -421,7 +422,7 @@ router.put('/share/:token', async (req, res) => {
 });
 
 // ── PUBLIC TTS for shared scripts (no auth, validates share token) ────────────
-router.post('/share/:token/tts', async (req, res) => {
+router.post('/share/:token/tts', ShareLimits.voiceScene, async (req, res) => {
   try {
     const { scene_id, voice_id, speed, stability } = req.body;
     const access = await shareAccess(req, res);
@@ -440,7 +441,7 @@ router.post('/share/:token/tts', async (req, res) => {
   }
 });
 
-router.post('/share/:token/tts-full', async (req, res) => {
+router.post('/share/:token/tts-full', ShareLimits.voiceFull, async (req, res) => {
   try {
     const { voice_id, speed, stability } = req.body || {};
     const access = await shareAccess(req, res);

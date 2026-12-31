@@ -304,7 +304,9 @@ export default function ScriptSharePage() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ scene_id: sceneId, voice_id: vid || undefined, speed: voiceSpeed, stability: voiceStability }),
     });
-    return res.json();
+    const data = await res.json();
+    if (res.status === 429) flash(data.error);   // this link's voice limit (31 Dec 2026)
+    return data;
   }
 
   async function handlePreviewVoice(vid) {
@@ -350,7 +352,7 @@ export default function ScriptSharePage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voice_id: voiceId || undefined, speed: voiceSpeed, stability: voiceStability }),
       });
-      if (!res.ok) { setDownloadingVO(false); return; }
+      if (!res.ok) { if (res.status === 429) flash((await res.json().catch(() => ({}))).error || 'Please try again later'); setDownloadingVO(false); return; }
       const url = URL.createObjectURL(await res.blob());
       setFullVOUrl(url);
       const audio = new Audio(url);

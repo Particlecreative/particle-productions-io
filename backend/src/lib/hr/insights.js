@@ -272,8 +272,11 @@ async function person({ employeeId, from: fIn, to: tIn } = {}) {
 }
 
 // ── who's out, for the whole team (My Studio) ───────────────────────────────────────────────────────────────────────
-/** People off in [from, to] with the kind (vacation / sick / other) and holidays. Anyone signed in may see it. */
-async function teamOut({ from: fIn, to: tIn } = {}) {
+/**
+ * People off in [from, to] and holidays. Anyone signed in sees who is away and when; why (vacation / sick) is for admins only
+ * (reasons: true) — 31 Dec 2026, health details. Everyone's row says the same "Away", so "not vacation" doesn't give it away.
+ */
+async function teamOut({ from: fIn, to: tIn, reasons = false } = {}) {
   let c;
   try { c = await creds(); } catch { return { connected: false, people: [], holidays: [] }; }
   const today = W.localDate(Date.now());
@@ -293,7 +296,7 @@ async function teamOut({ from: fIn, to: tIn } = {}) {
   }
   return {
     connected: true, from, to, today,
-    people: typed.sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name)),
+    people: typed.map(p => (reasons ? p : { ...p, type: 'Away', kind: 'other', email: null })).sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name)),
     holidays: out.filter(r => r.type === 'holiday').map(h => ({ name: h.name, start: h.start, end: h.end })),
   };
 }

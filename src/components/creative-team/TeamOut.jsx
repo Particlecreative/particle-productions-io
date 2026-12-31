@@ -1,12 +1,13 @@
 // Who's out on the team (Tomer, 25 Nov 2026: "in My Studio show the team when they're OOO / on vacation / sick") —
-// from BambooHR (approved time off with its type, and company holidays). Today first, then the next two weeks.
+// from BambooHR (approved time off and company holidays). Today first, then the next two weeks. The reason (vacation / sick)
+// reaches admins only (31 Dec 2026); everyone else sees "Away".
 import { TreePalm, Thermometer, CalendarOff, PartyPopper } from 'lucide-react';
 import { initials, colorFor } from '../../lib/hrService';
 
 export const OUT_KIND = {
   vacation: { label: 'Vacation', cls: 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-400/10 dark:text-teal-200 dark:border-teal-400/30', dot: '#14b8a6', icon: TreePalm },
   sick: { label: 'Sick', cls: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-400/10 dark:text-rose-200 dark:border-rose-400/30', dot: '#f43f5e', icon: Thermometer },
-  other: { label: 'Out', cls: 'bg-gray-50 text-gray-700 border-gray-200 dark:bg-white/5 dark:text-gray-300 dark:border-white/10', dot: '#9ca3af', icon: CalendarOff },
+  other: { label: 'Away', cls: 'bg-gray-50 text-gray-700 border-gray-200 dark:bg-white/5 dark:text-gray-300 dark:border-white/10', dot: '#9ca3af', icon: CalendarOff },
 };
 const fmt = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 

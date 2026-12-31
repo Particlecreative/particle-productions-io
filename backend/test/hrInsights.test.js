@@ -42,3 +42,22 @@ test('who may call: everyone sees who’s out and their own month; My employees 
     assert.equal(may('GET', '/api/hr/team/person/123'), false);
   }
 });
+
+test('who’s away: everyone gets the name and the dates, only an admin gets the reason', async () => {
+  const T = require('../src/lib/hr/team');
+  const keep = { creds: T.companyCreds, dir: T.directory, out: T.whosOut, fetch: global.fetch };
+  T.companyCreds = async () => ({ subdomain: 'away-test', api_key: 'k' });
+  T.directory = async () => [{ id: '1', name: 'Noa Example', email: 'noa@example.com' }, { id: '2', name: 'Gil Placeholder', email: 'gil@example.com' }];
+  T.whosOut = async () => [{ type: 'holiday', name: 'New Year', start: '2027-01-01', end: '2027-01-01' }];
+  const row = (id, employeeId, name) => ({ id, employeeId, status: { status: 'approved' }, start: '2027-01-03', end: '2027-01-04', type: { id: 1, name }, amount: { unit: 'days', amount: 2 } });
+  global.fetch = async () => new Response(JSON.stringify([row(1, 1, 'Vacation'), row(2, 2, 'Sick Day')]), { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    const range = { from: '2027-01-01', to: '2027-01-10' };
+    const everyone = await I.teamOut(range);
+    assert.deepEqual(everyone.people.map(p => [p.name, p.type, p.kind, p.start]), [['Gil Placeholder', 'Away', 'other', '2027-01-03'], ['Noa Example', 'Away', 'other', '2027-01-03']]);
+    assert.doesNotMatch(JSON.stringify(everyone), /sick|vacation|@/i);
+    assert.equal(everyone.holidays.length, 1);
+    const admin = await I.teamOut({ ...range, reasons: true });
+    assert.deepEqual(admin.people.map(p => p.kind), ['sick', 'vacation']);
+  } finally { Object.assign(T, { companyCreds: keep.creds, directory: keep.dir, whosOut: keep.out }); global.fetch = keep.fetch; }
+});

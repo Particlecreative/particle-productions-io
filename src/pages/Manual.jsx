@@ -93,6 +93,9 @@ const GROWTH_WHATS_NEW = [
 // The Creative team's manual (25 Nov 2026) — video editors & designers learn CP here. Every change to their pages updates
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
+  { date: '31 Dec 2026', items: [
+    '🌴 My Studio still shows who’s away and when, but no longer why. Vacation or sick leave is now between you and your manager.',
+  ] },
   { date: '30 Dec 2026', items: [
     '🔐 Signing in now takes two steps: your password, then a 6-digit code from Google Authenticator on your phone. The first time, CP shows a QR code — scan it with the app, type the code, and save your ten recovery codes (one signs you in if you don’t have your phone). Lost the phone and the codes? Ask Tomer to reset it.',
     '💡 Briefs Creator: writing your own idea works again (it failed every time) — you get your idea in house style and Medium’s sharper version, side by side.',
@@ -1081,7 +1084,7 @@ const CATEGORIES = [
           ]},
           { type: 'tips', items: [
             '“Not in Working on any task” on a day means the clock and the board don’t match — reviews, fixes, meetings, or a status nobody moved.',
-            'The team’s days off also show for everyone in My Studio (who’s out today and coming up, and on the Week view).',
+            'Everyone sees who’s away in My Studio (today, coming up, and on the Week view). Only admins see if it’s vacation or sick leave.',
           ]},
         ],
       },

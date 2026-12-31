@@ -51,8 +51,8 @@ router.use(verifyJWT);
 router.get('/me', wrap((req) => P.me(uid(req), { force: req.query.fresh === '1' })));
 router.get('/me/clock', wrap((req) => P.clockState(uid(req), { force: req.query.fresh === '1' })));   // fresh: the watcher after "Clock in at BambooHR"
 router.get('/me/month', wrap((req) => P.monthFor(uid(req), typeof req.query.month === 'string' ? req.query.month : undefined)));
-// The team's days off (vacation / sick / other) — My Studio shows who's out (everyone signed in)
-router.get('/out', wrap((req) => I.teamOut({ from: req.query.from, to: req.query.to })));
+// Who's away — My Studio (everyone signed in); the reason, vacation or sick, only for admins
+router.get('/out', wrap((req) => I.teamOut({ from: req.query.from, to: req.query.to, reasons: req.user?.role === 'Admin' })));
 router.post('/me/connect', async (req, res) => {
   if (!connectAllowed(uid(req))) return res.status(429).json({ error: 'Too many tries — wait 10 minutes, then paste the key again', code: 'busy' });
   try {
