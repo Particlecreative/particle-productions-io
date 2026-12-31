@@ -146,7 +146,8 @@ router.get('/dashboard', async (req, res) => {
     const to = DATE_RE.test(req.query.to || '') ? req.query.to : W.addDays(from, 6);
     if (W.daysBetween(from, to) > 120) return res.status(400).json({ error: 'Pick a period of 4 months or less' });
     const data = await getStudio({ brandId: req.brandId, from, to, force: req.query.force === '1', lite: req.query.lite === '1' });
-    res.json({ ...require('../lib/clockPrivacy').studioFor(req.user, data), today });   // clock-in times: managers only (31 Dec 2026)
+    const P = require('../lib/clockPrivacy');   // clock-in times: managers only; task hours: managers, and each person their own (31 Dec 2026)
+    res.json({ ...P.studioFor(req.user, data, data.lite ? null : await P.meFor(req.user)), today });
   } catch (err) { errorJson(res, err); }
 });
 

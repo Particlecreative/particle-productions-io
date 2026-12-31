@@ -308,7 +308,8 @@ router.param('id', async (req, res, next, id) => {
     if (!report) return res.status(404).json({ error: 'Not found' });
     if (!canAccessBrand(req.user, report.brand_id)) return res.status(403).json({ error: 'No access to this brand' });
     if (req.user?.role === 'Creative' && report.deck !== 'team') return res.status(404).json({ error: 'Not found' });   // the team deck only
-    req.report = require('../lib/clockPrivacy').deckFor(req.user, report);   // clocked hours: managers only (31 Dec 2026)
+    const P = require('../lib/clockPrivacy');   // clocked hours: managers only; task hours: managers, and each person their own (31 Dec 2026)
+    req.report = P.deckFor(req.user, report, await P.meFor(req.user));
     next();
   } catch (err) { errorJson(res, err); }
 });

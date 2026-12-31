@@ -106,10 +106,10 @@ export default function TaskTime({ board, itemId, className = '' }) {
   const cur = m.current;
   const parts = [];
   parts.push(<span key="r">Requested <b className="font-semibold text-[#030b2e] dark:text-white">{fmtAgo(m.requested_at, now)}</b></span>);
-  if (m.worked_ms > 0) {
+  if (m.worked_ms > 0) {   // everyone but managers gets only their own hours (31 Dec 2026)
     parts.push(
       <span key="w" title={m.estimated ? 'Estimated: someone on it isn’t on BambooHR, so working hours (Sun–Thu 09:00–19:00) are used' : 'Time in Working while the editor / designer was clocked in'}>
-        Worked <b className="font-semibold text-[#030b2e] dark:text-white">{m.estimated ? '≈ ' : ''}{fmtHM(m.worked_ms)}</b> {m.estimated ? '(estimated)' : '(clocked)'}
+        {m.own_hours ? 'You worked' : 'Worked'} <b className="font-semibold text-[#030b2e] dark:text-white">{m.estimated ? '≈ ' : ''}{fmtHM(m.worked_ms)}</b> {m.estimated ? '(estimated)' : '(clocked)'}
       </span>,
     );
   } else if (m.still_waiting) {

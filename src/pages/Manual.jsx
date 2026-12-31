@@ -11,6 +11,7 @@ import { shown } from '../lib/archived';
 // RULE (Tomer): every change to the growth team's panel updates this section AND adds a dated line to "What's new".
 const GROWTH_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '⏱️ How many hours a designer or an editor worked on a task is now for them and for the managers. You still see when it was requested, every status, the review rounds and when it was delivered.',
     '🔮 Medium writes fewer briefs by itself: 8 a week at most (it was about 45), with the story films included. The products that spend the most come first. Briefs you ask for don’t count.',
     '🔮 Medium’s briefs are built on what a winning ad really shows and says: it reads the ad scene by scene, its text and its headline, and the brief says what to keep from it and what is new. Before, it only knew the ad’s name and its numbers.',
     '📅 Dates in the Workload change only when someone in the studio changes them: the planner that used to move tasks by itself now only suggests.',
@@ -105,6 +106,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '⏱️ Your hours on tasks are yours: “Time on this task” and the weekly deck show how long you worked, to you and to the managers. You don’t see your colleagues’ hours and they don’t see yours.',
     '🔮 Medium writes fewer briefs by itself: 8 a week at most (it was about 45), with the story films included. The products that spend the most come first. Briefs you ask for don’t count.',
     '🔮 Medium’s briefs are built on what a winning ad really shows and says: it reads the ad scene by scene, its text and its headline, and the brief says what to keep from it and what is new. Before, it only knew the ad’s name and its numbers.',
     '📅 The planner no longer moves your tasks by itself. When you start a task off its planned dates, or a day gets too full, it only suggests new dates, and someone in the studio decides. If a waiting task of yours moves to make room, you get a notification with the old and the new dates.',

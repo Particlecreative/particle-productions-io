@@ -276,7 +276,7 @@ export const TEAM_SPECS = {
         total: median(list.map(it => (Date.parse(it.life.completed) - Date.parse(it.life.submitted)) / DAY - (it.life.phases?.delivered || 0) / 86400)),
         fixes: median(list.map(it => (it.life.phases?.fixes || 0) / 3600)),
         working: median(list.map(it => (it.life.phases?.in_progress || 0) / 3600)),
-        hours: median(list.map(it => (it.effort_total_s || 0) / 3600)),
+        hours: list.some(it => it.effort_total_s != null) ? median(list.map(it => (it.effort_total_s || 0) / 3600)) : null,   // not sent to everyone (31 Dec 2026)
         fixRounds: median(list.map(it => it.life.fix_rounds || 0)),
       });
       const groups = new Map();

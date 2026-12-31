@@ -109,7 +109,8 @@ router.get('/task/:board/:itemId', async (req, res) => {
         return res.status(403).json({ error: 'Time tracking is for Editors and Admins' });
       }
     }
-    res.json(await TT.loadTask({ brandId: req.brandId, board, itemId, force: req.query.force === '1' }));
+    const P = require('../lib/clockPrivacy');   // the hours on it: managers see everyone's, the others only their own (31 Dec 2026)
+    res.json(P.taskFor(u, await TT.loadTask({ brandId: req.brandId, board, itemId, force: req.query.force === '1' }), await P.meFor(u)));
   } catch (err) { errorJson(res, err); }
 });
 
