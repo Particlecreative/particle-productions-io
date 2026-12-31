@@ -1,17 +1,12 @@
-// Captain Caption — notes only, and corrections stick (Tomer's team, 1 Dec 2026: "he should only give notes without
-// moving it out of review" · "he gives wrong notes and doesn't take it in when corrected"; then Tomer: "only for Aviad,
-// Anton and Tom's requests — the rest should be autopilot").
+// Captain Caption — he only leaves notes (Tomer, 31 Dec 2026: "should only comment and not move any assignments between
+// statuses"), and corrections stick (1 Dec 2026: "he gives wrong notes and doesn't take it in when corrected").
 //   cd backend && node --test test/captainNotesOnly.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-process.env.CAPTAIN_MONDAY_TOKEN ||= 'test-token';   // the status move checks the Captain's token is set (nothing is sent)
+process.env.CAPTAIN_MONDAY_TOKEN ||= 'test-token';   // nothing is sent
 
 const { readReply, matcher } = require('../src/lib/captain/corrections');
-
-// Requested By on the two test tickets: Anton (on the notes-only list) and someone who isn't
-const ANTON = '41215707';
-const REQUESTER = { '13600000001': { requester: 'Anton Shpakovskiy', requester_ids: [ANTON] }, '13600000002': { requester: 'Someone Else', requester_ids: ['99999999'] } };
 
 test('a reply that only says it’s fixed is not a correction — anything else is (English and Hebrew)', () => {
   for (const t of ['Fixed', 'done 👍', 'תוקן', 'תוקן, תודה', 'סודר!', 'updated', 'ok']) assert.equal(readReply(t), 'fixed', t);
@@ -27,7 +22,7 @@ test('a finding the team corrected is recognised when it comes back (same words,
   assert.equal(corrected({ type: 'grammar', found: 'Gravité', fix: 'x' }), false);   // another kind of note isn't the same note
 });
 
-// ── review(): with notes only (the default) he never touches the status ──
+// ── review(): he never touches the status ──
 const db = require('../src/db');
 const mondayPath = require.resolve('../src/lib/monday');
 const mondayCalls = [];
@@ -37,7 +32,7 @@ require.cache[mondayPath] = { id: mondayPath, filename: mondayPath, loaded: true
 } };
 const capMondayPath = path.join(__dirname, '../src/lib/captain/monday.js');
 require.cache[require.resolve(capMondayPath)] = { id: capMondayPath, filename: capMondayPath, loaded: true, exports: {
-  readItem: async (id) => ({ id, board_id: '8036329818', name: 'Face Cream | Social Proof Statics | Meta | Search Bar', status: 'For Approval', brand: 'Particle', ...REQUESTER[id] }),
+  readItem: async (id) => ({ id, board_id: '8036329818', name: 'Face Cream | Social Proof Statics | Meta | Search Bar', status: 'For Approval', brand: 'Particle' }),
   status: async () => ({ user_id: '1' }), PREFIX: '🧑‍✈️ Captain Caption:',
 } };
 const designPath = path.join(__dirname, '../src/lib/captain/design.js');
@@ -47,65 +42,50 @@ const realConfig = require(configPath);
 let saved = { autopilot: { mode: 'live' } };
 require.cache[require.resolve(configPath)].exports = { ...realConfig, getConfig: async () => ({ ...realConfig.DEFAULTS, autopilot: { ...realConfig.DEFAULTS.autopilot, ...saved.autopilot } }) };
 const events = [];
+let mustFix = 1;
 db.query = async (sql) => {
   const s = String(sql);
   if (/INSERT INTO captain_events/.test(s)) { events.push(s); return { rows: [] }; }
   if (/SELECT rounds, last FROM captain_autopilot/.test(s)) return { rows: [{ rounds: 1, last: { to: 'Fixes Round' } }] };
   if (/SELECT id, status, asset->>'previous_check'/.test(s)) return { rows: [{ id: '00000000-0000-0000-0000-000000000001', status: 'issues', prev: null }] };
-  if (/COUNT\(\*\) FILTER \(WHERE i.severity = 'must_fix'\)/.test(s)) return { rows: [{ must_fix: 1, notes: 0, unposted: 0 }] };
+  if (/COUNT\(\*\) FILTER \(WHERE i.severity = 'must_fix'\)/.test(s)) return { rows: [{ must_fix: mustFix, notes: 0, unposted: 0 }] };
   return { rows: [], rowCount: 0 };
 };
 const autopilot = require('../src/lib/captain/autopilot');
 
-const moves = () => mondayCalls.filter(q => /change_column_value/.test(q)).length;
-const reviewOf = (item_id) => autopilot.review({ discipline: 'design', board_id: '8036329818', item_id, status: 'For Approval', event_at: Date.now() });
+const reviewOf = (status = 'For Approval') => autopilot.review({ discipline: 'design', board_id: '8036329818', item_id: '13600000001', status, event_at: Date.now() });
+const writes = () => mondayCalls.filter(q => /mutation/.test(q)).length;
 
-test('who gets notes only: Aviad, Anton and Tom by default, matched by Monday id (or by name)', () => {
-  assert.equal(realConfig.DEFAULTS.autopilot.notes_only, false);
-  assert.deepEqual(realConfig.DEFAULTS.autopilot.notes_only_for.map(p => p.name), ['Aviad Eilam', 'Anton Shpakovskiy', 'Tom Tabaritzi']);
-  const list = realConfig.DEFAULTS.autopilot.notes_only_for;
-  assert.equal(autopilot.notesOnlyFor({ requester_ids: [ANTON] }, list), 'Anton Shpakovskiy');
-  assert.equal(autopilot.notesOnlyFor({ requester: 'Lilian Krumholz, Tom Tabaritzi', requester_ids: [] }, list), 'Tom Tabaritzi');
-  assert.equal(autopilot.notesOnlyFor({ requester: 'Tomer Wilf Lezmy', requester_ids: ['60980766'] }, list), null);   // Tom ≠ Tomer
-  assert.equal(autopilot.notesOnlyFor({ requester: null, requester_ids: [] }, list), null);
+test('must-fixes left, or all clean: he leaves his notes and the status stays, whatever is saved in Settings', async () => {
+  for (const setting of [{}, { notes_only: false }, { notes_only: false, notes_only_for: [], first_clean_to: 'Approved', max_rounds: 9 }]) {
+    saved = { autopilot: { mode: 'live', ...setting } };
+    for (const [n, opinion] of [[1, 'Fixes Round'], [0, 'Approved']]) {
+      mustFix = n;
+      const r = await reviewOf();
+      assert.equal(r.to, null); assert.equal(r.would_move_to, opinion); assert.equal(r.notes_only, true);
+    }
+  }
+  assert.equal(writes(), 0);
 });
 
-test('a ticket Anton requested: a must-fix is left as a note — it stays in For Approval', async () => {
-  const before = moves();
-  const r = await reviewOf('13600000001');
-  assert.equal(r.to, null);
-  assert.equal(r.notes_only, true);
-  assert.equal(r.requested_by, 'Anton Shpakovskiy');
-  assert.equal(r.would_move_to, 'Fixes Round');
-  assert.equal(moves(), before);
+test('nothing in the Captain’s code can change a column on Monday — comments and updates only', () => {
+  const dir = path.join(__dirname, '../src/lib/captain');
+  for (const f of require('fs').readdirSync(dir).filter(x => x.endsWith('.js'))) {
+    const text = require('fs').readFileSync(path.join(dir, f), 'utf8');
+    assert.ok(!/change_(simple_|multiple_)?column_values?|move_item_to|archive_item|delete_item/.test(text), f);
+    for (const m of text.match(/mutation[^{]*\{\s*\w+/g) || []) assert.match(m, /\{\s*create_update$/, `${f}: ${m}`);
+  }
 });
 
-test('anyone else’s ticket: autopilot as before — moved to Fixes Round', async () => {
-  const before = moves();
-  const r = await reviewOf('13600000002');
-  assert.equal(r.to, 'Fixes Round');
-  assert.equal(moves(), before + 1);
-});
-
-test('“notes only on every ticket” switched on: nobody’s ticket moves', async () => {
-  saved = { autopilot: { mode: 'live', notes_only: true } };
-  const before = moves();
-  const r = await reviewOf('13600000002');
-  assert.equal(r.to, null);
-  assert.equal(r.notes_only, true);
-  assert.equal(moves(), before);
-});
-
-test('the list saved from Settings is cleaned (ids only, no repeats)', async () => {
+test('saving the settings can’t turn moving back on, not even for an older version of CP', async () => {
   let stored = null;
   const realQuery = db.query;
   db.query = async (sql, params) => {
     if (/UPDATE settings SET captain_config/.test(sql)) { stored = JSON.parse(params[0]); return { rows: [] }; }
-    if (/SELECT captain_config FROM settings/.test(sql)) return { rows: [{ captain_config: stored || {} }] };
+    if (/SELECT captain_config FROM settings/.test(sql)) return { rows: [{ captain_config: stored || { autopilot: { mode: 'live', notes_only: true } } }] };
     return realQuery(sql, params);
   };
-  await realConfig.saveConfig({ autopilot: { mode: 'live', first_clean_to: 'Approved', notes_only: 'yes', notes_only_for: [{ id: ANTON, name: 'Anton Shpakovskiy' }, { id: ANTON, name: 'again' }, { id: 'drop table', name: 'x' }, null] } });
+  await realConfig.saveConfig({ autopilot: { mode: 'live', notes_only: false, notes_only_for: [{ id: '1', name: 'x' }] } });
   db.query = realQuery;
-  assert.equal(stored.autopilot.notes_only, false);
-  assert.deepEqual(stored.autopilot.notes_only_for, [{ id: ANTON, name: 'Anton Shpakovskiy' }]);
+  assert.equal(stored.autopilot.notes_only, true); assert.equal(stored.autopilot.mode, 'live'); assert.equal('notes_only_for' in stored.autopilot, false);
 });

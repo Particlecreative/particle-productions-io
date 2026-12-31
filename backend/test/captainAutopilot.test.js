@@ -1,4 +1,4 @@
-// Captain on autopilot — the rules for moving a ticket on.   cd backend && node --test test/captainAutopilot.test.js
+// Captain on autopilot — his opinion after a review (would_move_to). He never moves a ticket himself.   cd backend && node --test test/captainAutopilot.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { decide, DEFAULT } = require('../src/lib/captain/autopilot');
@@ -6,7 +6,7 @@ const { decide, DEFAULT } = require('../src/lib/captain/autopilot');
 test('a must-fix is a must: any left → back to Fixes Round', () => {
   assert.equal(decide({ review: 1, mustFix: 2 }).to, 'Fixes Round');
   assert.equal(decide({ review: 2, mustFix: 1, notes: 3 }).to, 'Fixes Round');
-  assert.match(decide({ review: 2, mustFix: 1 }).why, /Review 2: 1 must-fix — back to the editor/);
+  assert.match(decide({ review: 2, mustFix: 1 }).why, /Review 2: 1 must-fix$/);
 });
 
 test('nothing that must change → Approved; "please check" notes never block', () => {

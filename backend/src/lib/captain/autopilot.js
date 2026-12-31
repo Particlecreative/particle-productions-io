@@ -10,13 +10,8 @@
  * What the Captain does, every time a ticket enters one of his review statuses (Settings → triggers):
  *   1. waits a few minutes (editors often upload right after moving the status), then checks the newest files —
  *      his comments go on the video / design itself (the posting switch), never on Monday: no updates, no @mentions;
- *   2. decides — only must-fixes count ("please check" notes never block, and a finding marked "not a typo" is gone):
- *        must-fixes left            → Fixes Round
- *        no must-fix, 1st review    → Approved (Settings: or For Approval, for a person to approve)
- *        no must-fix, later review  → Approved
- *      after max_rounds reviews that still have must-fixes he stops moving it and leaves it for a person;
- *   3. moves the status as "Captain Caption" (Monday's own board automations stay as they are — none notify) —
- *      unless he's on "Notes only" (the default since 1 Dec 2026): then his notes are all he leaves; people move the status.
+ *   2. sums it up for HQ — only must-fixes count ("please check" notes don't, and a finding marked "not a typo" is gone).
+ * He never moves the status (Tomer, 28 and 31 Dec 2026): people do. would_move_to is only kept as his opinion.
  * A ticket that moved on before he got to it, is out of scope, has no file, or couldn't be checked is left alone.
  *
  * Off / Test (only the listed test tickets) / Live — HQ → Settings → Autopilot.
@@ -29,25 +24,10 @@ const { enqueue } = require('./queue');
 const { logEvent } = require('./log');
 const captainMonday = require('./monday');
 
-// comment_only_brands (Tomer, 17 Nov 2026): these brands get the review and the comments, never a status move.
-// notes_only_for (Tomer's team, 1 Dec 2026: "he should only give notes, without moving it out of review" — he was sending
-// tickets back to Fixes after a person had corrected him, and approving before the requester did — then Tomer: "only for
-// Aviad, Anton and Tom's requests, the rest should be autopilot"): on tickets those people requested he leaves his notes
-// and a person moves the status. notes_only = the same for every ticket. HQ → Settings → Autopilot.
-const DEFAULT = { mode: 'off', notes_only: false, notes_only_for: CONFIG_DEFAULTS.autopilot.notes_only_for, first_clean_to: 'Approved', fixes_status: 'Fixes Round', approved_status: 'Approved', max_rounds: 3, start_delay_min: 3, wait_new_version_min: 60, test_items: [], comment_only_brands: ['Ashford', 'Clearstep'] };
+// He only leaves notes (Tomer, 31 Dec 2026: "Captain Caption should only comment and not move any assignments between
+// statuses"). There is no code here that writes a status, and no setting that brings it back: people move the tickets.
+const DEFAULT = { ...CONFIG_DEFAULTS.autopilot };
 const settingsOf = (cfg) => ({ ...DEFAULT, ...(cfg.autopilot || {}) });
-
-const plain = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-/** Did someone on the notes-only list request this ticket? → their name, or null. (pure) */
-function notesOnlyFor(item, list = []) {
-  const ids = new Set((item?.requester_ids || []).map(String));
-  const names = String(item?.requester || '').split(',').map(plain).filter(Boolean);
-  for (const p of list || []) {
-    if (p?.id && ids.has(String(p.id))) return p.name || String(p.id);
-    if (p?.name && names.includes(plain(p.name))) return p.name;
-  }
-  return null;
-}
 
 let ready = null;
 function ensureTables() {
@@ -75,7 +55,7 @@ function decide({ review, mustFix, notes = 0, unposted = 0, settings = DEFAULT }
   if (mustFix > 0 && unposted > 0) return { to: null, needs_person: true, why: `Review ${review}: ${unposted} must-fix${unposted === 1 ? '' : 'es'} not posted on the file — left for a person` };
   if (mustFix > 0) {
     if (review >= s.max_rounds) return { to: null, needs_person: true, why: `Review ${review}: still ${mustFix} must-fix${mustFix === 1 ? '' : 'es'} after ${review} rounds — left for a person` };
-    return { to: s.fixes_status, why: `Review ${review}: ${mustFix} must-fix${mustFix === 1 ? '' : 'es'} — back to the editor${notesText}` };
+    return { to: s.fixes_status, why: `Review ${review}: ${mustFix} must-fix${mustFix === 1 ? '' : 'es'}${notesText}` };
   }
   if (review <= 1) return { to: s.first_clean_to, why: `Review 1: nothing that must change${notesText}` };
   return { to: s.approved_status, why: `Review ${review}: every must-fix is fixed${notesText}` };
@@ -149,16 +129,6 @@ async function countsFor(results) {
   return { mustFix: n[0]?.must_fix || 0, notes: n[0]?.notes || 0, unposted: n[0]?.unposted || 0, counted };
 }
 
-async function setStatus(boardId, itemId, label) {
-  const token = process.env.CAPTAIN_MONDAY_TOKEN;
-  if (!token) throw new Error("The Captain's Monday token isn't set (CAPTAIN_MONDAY_TOKEN)");
-  const meta = await mondayApi.boardMeta(boardId);
-  const value = mondayApi.statusValue(meta.statusMaps?.status, label);
-  if (value.index == null) throw new Error(`The board has no “${label}” status`);
-  await mondayApi.mondayQuery('mutation ($b: ID!, $i: ID!, $v: JSON!) { change_column_value(board_id: $b, item_id: $i, column_id: "status", value: $v) { id } }',
-    { b: String(boardId), i: String(itemId), v: JSON.stringify(value) }, { token });
-}
-
 async function remember(item, discipline, patch) {
   await db.query(`INSERT INTO captain_autopilot (board_id, item_id, item_name, discipline, rounds, needs_person, last, updated_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
@@ -230,40 +200,11 @@ async function review(payload) {
   const { mustFix, notes, unposted, counted } = await countsFor(results);
   const d = decide({ review: n, mustFix, notes, unposted, settings: s });
   const why = nothingNew && wasFixes && n > 1 ? `${d.why} — no new version was uploaded` : d.why;
-  // a comment-only brand: the comments are posted (by the check above); the status stays for a person to move
-  const brand = require('./brand').brandOf({ brand: item.brand, itemName: item.name, product: item.product }, cfg);
-  const requestedBy = s.notes_only ? null : notesOnlyFor(item, s.notes_only_for);
-  if (s.notes_only || requestedBy) {
-    // notes only: the comments are on the file; what happens next is a person's call
-    const last = { at: new Date().toISOString(), from: item.status, to: null, would_move_to: d.to, must_fix: mustFix, notes, checks: counted, why, notes_only: true, ...(requestedBy ? { requested_by: requestedBy } : {}) };
-    await remember(item, discipline, { rounds: n, needs_person: false, last });
-    await logEvent({ ...base, kind: 'skip', message: `${item.name}: ${why} — notes posted; the status stays where it is (${requestedBy ? `requested by ${requestedBy}: notes only` : 'notes only'})`, data: last, actor: 'Captain (autopilot)' });
-    return { review: n, to: null, would_move_to: d.to, notes_only: true, requested_by: requestedBy, must_fix: mustFix, notes };
-  }
-  if ((s.comment_only_brands || []).some(b => String(b).toLowerCase() === String(brand?.name || '').toLowerCase())) {
-    const last = { at: new Date().toISOString(), from: item.status, to: null, would_move_to: d.to, must_fix: mustFix, notes, checks: counted, why, comment_only: brand.name };
-    await remember(item, discipline, { rounds: n, needs_person: true, last });
-    await logEvent({ ...base, kind: 'skip', message: `${item.name}: ${why} — comments posted; status left for a person (${brand.name} is comment-only)`, data: last, actor: 'Captain (autopilot)' });
-    return { review: n, to: null, would_move_to: d.to, comment_only: brand.name, must_fix: mustFix, notes };
-  }
-  const last = { at: new Date().toISOString(), from: item.status, to: d.to, must_fix: mustFix, notes, checks: counted, why };
-  if (d.to && !inList([d.to], item.status)) {
-    try {
-      // the status may have changed while he was checking — only move what's still waiting for him
-      const fresh = await captainMonday.readItem(item.id);
-      if (!inList([payload.status], fresh?.status)) {
-        await logEvent({ ...base, kind: 'skip', message: `Autopilot: “${item.name}” was moved to ${fresh?.status} while being reviewed — left alone`, data: last });
-        return { skipped: 'moved during review' };
-      }
-      await setStatus(item.board_id, item.id, d.to);
-    } catch (e) {
-      await logEvent({ ...base, kind: 'error', message: `Autopilot: couldn’t move “${item.name}” to ${d.to} — ${e.message}`, data: last });
-      return { left: e.message };
-    }
-  }
-  await remember(item, discipline, { rounds: n, needs_person: !!d.needs_person, last });
-  await logEvent({ ...base, kind: 'move', message: `${item.name}: ${why}${d.to ? ` → ${d.to}` : ''}`, data: last, actor: 'Captain (autopilot)' });
-  return { review: n, to: d.to, must_fix: mustFix, notes };
+  // the comments are on the file (posted by the check above); what happens next is a person's call
+  const last = { at: new Date().toISOString(), from: item.status, to: null, would_move_to: d.to, must_fix: mustFix, notes, checks: counted, why, notes_only: true };
+  await remember(item, discipline, { rounds: n, needs_person: false, last });
+  await logEvent({ ...base, kind: 'skip', message: `${item.name}: ${why}. The status stays where it is`, data: last, actor: 'Captain (autopilot)' });
+  return { review: n, to: null, would_move_to: d.to, notes_only: true, must_fix: mustFix, notes };
 }
 
 // ── catching up: what's already waiting when he's switched on ─────────────────
@@ -332,4 +273,4 @@ async function overview(limit = 15) {
     waiting_by: w.reduce((a, x) => { a[x.status] = (a[x.status] || 0) + 1; return a; }, {}) };
 }
 
-module.exports = { decide, watch, review, overview, countsFor, waiting, backfill, notesOnlyFor, DEFAULT };
+module.exports = { decide, watch, review, overview, countsFor, waiting, backfill, DEFAULT };

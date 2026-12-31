@@ -95,6 +95,7 @@ const GROWTH_WHATS_NEW = [
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
     '🌴 My Studio still shows who’s away and when, but no longer why. Vacation or sick leave is now between you and your manager.',
+    '🧑‍✈️ Captain Caption only comments: he never moves a ticket to another status, on any ticket. The editor, the designer and the requester move it.',
     '🧢 Captain Caption takes a second look at every video, at still frames: words that run together (“myforehead,” — usually the highlighted word growing over the space), captions that cover the product’s label, and product names with a missing capital (“Particle Skin vitamin” → “Particle Skin Vitamin Gummies”).',
   ] },
   { date: '30 Dec 2026', items: [
