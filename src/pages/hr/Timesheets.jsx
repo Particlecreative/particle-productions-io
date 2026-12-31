@@ -3,7 +3,7 @@
 // "It's fine" / ask the person, and the approval itself, recorded in BambooHR as his.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronDown, Loader2, AlertTriangle, Check, CheckCircle2, Clock, ExternalLink, Send, X, Ticket, TreePalm, Thermometer, RefreshCw, Undo2, Info } from 'lucide-react';
-import { hrApi, fmtHours, fmtTime, fmtDay, initials, colorFor, firstName, ilToday } from '../../lib/hrService';
+import { hrApi, hoursOn, FULL_DAY_TEXT, fmtHours, fmtTime, fmtDay, initials, colorFor, firstName, ilToday } from '../../lib/hrService';
 
 const TITLE = 'text-[#030b2e] dark:text-gray-100';
 const META = 'text-gray-600 dark:text-gray-300';
@@ -44,6 +44,28 @@ function Gap({ p, ended }) {
   if (p.unread) return <span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-rose-700 dark:text-rose-300"><AlertTriangle size={14} />Days didn’t load</span>;
   if (p.sum.full_time === 'ok') return <span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={14} />{ended ? 'Full-time hours done' : 'On track'}{g >= 2 ? ` · +${fmtHours(g)}` : ''}</span>;
   return <span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-amber-700 dark:text-amber-300"><Clock size={14} />{fmtHours(-g)} short{ended ? '' : ' so far'}</span>;
+}
+
+/** The sum behind "short": worked + time off against what the finished days asked for — and why BambooHR's total can differ. */
+function Count({ p, ended }) {
+  const s = p.sum;
+  if (p.unread || s.target_so_far == null) return null;
+  const off = p.days.reduce((a, d) => a + (d.off_share || 0), 0);
+  const perDay = off && p.sheet ? Math.round(((p.sheet.total_hours - s.worked_so_far) / off) * 10) / 10 : null;   // what BambooHR gave each day off
+  const differs = perDay >= 4 && perDay <= 10 && p.days.some(d => d.off_share > 0 && Math.abs(hoursOn(d.date, p.day_hours) - perDay) > 0.05);
+  const rows = [['Worked', s.worked_so_far], ...(s.off_so_far > 0 ? [['Time off', s.off_so_far]] : []), ['Expected', s.target_so_far]];
+  const g = s.gap_so_far;
+  return (
+    <div className="mt-5">
+      <h3 className={`text-[13.5px] font-bold ${TITLE}`}>How it’s counted{ended ? '' : ' (up to yesterday)'}</h3>
+      <dl className={`mt-2 flex flex-col gap-1.5 ${META}`}>
+        {rows.map(([k, h]) => <div key={k} className="flex items-center justify-between gap-3"><dt>{k}</dt><dd className="tabular-nums">{fmtHours(h)}</dd></div>)}
+        <div className={`flex items-center justify-between gap-3 pt-1.5 border-t border-gray-100 dark:border-white/10 font-bold ${TITLE}`}><dt>{g < 0 ? 'Short' : 'Over'}</dt><dd className="tabular-nums">{fmtHours(Math.abs(g))}</dd></div>
+        {p.sheet && <div className="flex items-center justify-between gap-3 mt-1.5"><dt>BambooHR’s total</dt><dd className="tabular-nums">{fmtHours(p.sheet.total_hours)}</dd></div>}
+      </dl>
+      {differs && <p className={`mt-1.5 text-[12px] leading-relaxed ${MUTED}`}>BambooHR counts each day off as {fmtHours(perDay)}. CP counts the hours of that day.</p>}
+    </div>
+  );
 }
 
 function Status({ p, ended }) {
@@ -179,13 +201,14 @@ function Person({ p, data, open, onToggle, onApprove, onCheck, onAsk, onDayHours
                     ))}
                   </ul>
                 ) : <div className={`mt-2 ${MUTED}`}>No tickets in Working on Monday this month.</div>}
-            <dl className={`mt-5 flex flex-col gap-2 ${META}`}>
+            <Count p={p} ended={data.ended} />
+            <dl className={`mt-4 flex flex-col gap-2 ${META}`}>
               <div className="flex items-center justify-between gap-3"><dt>Normal day</dt><dd>
-                <select value={String(p.day_hours)} disabled={busy} onChange={(e) => run(() => onDayHours(p, Number(e.target.value) === data.default_day_hours ? null : Number(e.target.value)))} aria-label={`${p.name}’s normal day`}
+                <select value={p.day_hours ? String(p.day_hours) : ''} disabled={busy} onChange={(e) => run(() => onDayHours(p, Number(e.target.value) || null))} aria-label={`${p.name}’s normal day`}
                   className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#1c2230] px-2 py-1 text-[13px]">
-                  {[...new Set([4, 4.5, 5, 6, 7, 7.5, 8, 8.5, 9, 9.5, 10, p.day_hours])].sort((a, b) => a - b).map(h => <option key={h} value={String(h)}>{fmtHours(h)}</option>)}
+                  <option value="">{FULL_DAY_TEXT}</option>
+                  {[...new Set([4, 4.5, 5, 6, 7, 7.5, 8, 8.5, 9, 9.5, 10, p.day_hours])].filter(Boolean).sort((a, b) => a - b).map(h => <option key={h} value={String(h)}>{fmtHours(h)} every day</option>)}
                 </select></dd></div>
-              {p.sheet && <div className="flex items-center justify-between gap-3"><dt>BambooHR’s total</dt><dd className="font-semibold tabular-nums">{fmtHours(p.sheet.total_hours)}</dd></div>}
             </dl>
             <a href={p.bamboo_url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 font-semibold text-[#0808f8] dark:text-[#8b8bff] hover:underline">Open in BambooHR<ExternalLink size={13} /></a>
           </aside>
@@ -301,7 +324,7 @@ export default function Timesheets({ month: first = null }) {
           )}
           {people.map(p => <Person key={p.id} p={p} data={data} busy={busy} open={!!open[p.id]} onToggle={() => setOpen(o => ({ ...o, [p.id]: !o[p.id] }))} onApprove={(l) => { setResults(null); setAsk(l); }} onCheck={check} onAsk={askThem} onDayHours={dayHours} />)}
           {!people.length && <div className={`${CARD} py-12 text-center text-[13.5px] ${MUTED}`}>No timesheets for {monthName(cur)}.</div>}
-          <p className={`text-[12px] ${MUTED}`}>Full time = workdays that aren’t a holiday × the person’s normal day. Vacation and sick days count as worked. A weird day is {data.rules.long_over}h more or less than normal. BambooHR counts a day off as fewer hours, so its total can be a little lower.</p>
+          <p className={`text-[12px] ${MUTED}`}>A full month is 9h Sunday to Wednesday and 8h on Thursday, without company holidays. Vacation and sick days count as worked. A weird day is {data.rules.long_over}h more or less than normal.</p>
         </>
       )}
       {ask && <Confirm people={ask} month={cur} busy={busy} results={results} onYes={approve} onClose={() => { setAsk(null); setResults(null); }} />}

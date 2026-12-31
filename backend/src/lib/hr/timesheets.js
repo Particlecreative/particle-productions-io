@@ -50,7 +50,7 @@ function offShare(request, date, dayHours) {
  * What's weird about a day. day = { date, workday, hours, no_out, open, holiday, tasks, moves }, share = part of it off.
  * level 'fix' = the sheet is wrong or incomplete · 'look' = unusual · 'note' = worth knowing, doesn't hold the approval.
  */
-function flagsFor(day, { today, dayHours = 9, share = 0, hasBoard = false } = {}) {
+function flagsFor(day, { today, dayHours = P.hoursOn(day.date) || P.EXPECTED_DAY_HOURS, share = 0, hasBoard = false } = {}) {
   const out = [];
   if (day.date >= today || day.open) return out;                 // today isn't over yet
   const expected = day.workday && !day.holiday ? dayHours * (1 - share) : 0;
@@ -72,20 +72,21 @@ function flagsFor(day, { today, dayHours = 9, share = 0, hasBoard = false } = {}
 function fmtH(h) { const m = Math.round(Math.abs(h || 0) * 60); return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; }
 
 /**
- * The month against full time: target = workdays that aren't a company holiday × the day's hours; time off counts as hours.
+ * The month against full time: target = workdays that aren't a company holiday × that day's hours (9h, Thu 8h — or the
+ * person's own normal day); a day off counts as the hours that day asks for, so it never makes anyone short or over.
  * so_far looks at finished days only, so a running month isn't "short" just because it isn't over.
  */
-function monthSum(days, { today, dayHours = 9 }) {
+function monthSum(days, { today, own = null }) {
   let target = 0, targetSoFar = 0, worked = 0, off = 0, offSoFar = 0, workedSoFar = 0;
   for (const d of days) {
-    const full = d.workday && !d.holiday ? dayHours : 0;
+    const full = d.workday && !d.holiday ? P.hoursOn(d.date, own) : 0;
     const o = full * (d.off_share || 0);
     target += full; worked += d.hours; off += o;
     if (d.date < today) { targetSoFar += full; offSoFar += o; workedSoFar += d.hours; }
   }
   const gapSoFar = round2(workedSoFar + offSoFar - targetSoFar);
   return {
-    target: round2(target), worked: round2(worked), off: round2(off), counted: round2(worked + off),
+    target: round2(target), target_so_far: round2(targetSoFar), worked: round2(worked), worked_so_far: round2(workedSoFar), off_so_far: round2(offSoFar), off: round2(off), counted: round2(worked + off),
     left: round2(Math.max(0, target - worked - off)), gap_so_far: gapSoFar,
     full_time: gapSoFar >= -RULES.month_slack ? 'ok' : 'under',
   };
@@ -181,12 +182,13 @@ async function list(user, { month, tickets = true, force = false } = {}) {
     const sheet = all.find(t => t.employee_id === id && t.start <= end && t.end >= from) || null;
     const mine = entries.filter(e => e.employee_id === id);
     if (!sheet && !mine.length) continue;                         // reports to me but isn't on time tracking
-    const dayHours = Number(settings.find(s => s.employee_id === id)?.day_hours) || P.EXPECTED_DAY_HOURS;
+    const own = Number(settings.find(s => s.employee_id === id)?.day_hours) || null;
     const myOff = offs.filter(r => r.employee_id === id);
     const mondayId = data ? I.mondayIdFor(emp, data) : null;
     const myTasks = I.tasksOf(data, mondayId);
     const hasBoard = myTasks.length >= RULES.board_min_tickets;
     const days = I.daysFor({ from, to: end, entries: mine, holidays, myOff, tasks: myTasks, mondayId, today, nowMs }).map((d) => {
+      const dayHours = P.hoursOn(d.date, own) || own || P.EXPECTED_DAY_HOURS;
       const share = d.workday && !d.holiday ? Math.min(1, myOff.filter(r => r.start <= d.date && r.end >= d.date).reduce((a, r) => a + offShare(r, d.date, dayHours), 0)) : 0;
       const flags = flagsFor(d, { today, dayHours, share, hasBoard });
       const check = checks.find(x => x.employee_id === id && x.date === d.date);
@@ -197,13 +199,13 @@ async function list(user, { month, tickets = true, force = false } = {}) {
     });
     const byTicket = new Map();
     for (const d of days) for (const t of d.tasks) { const x = byTicket.get(t.id) || { ...t, hours: 0, days: 0 }; x.hours = round2(x.hours + t.hours); x.days++; byTicket.set(t.id, x); }
-    const sum = monthSum(days, { today, dayHours });
+    const sum = monthSum(days, { today, own });
     const open = days.filter(d => d.needs_look).length;
     const unread = !mine.length && (sheet?.total_hours || 0) > sum.off + 1;   // BambooHR has hours for them but wouldn't show the days
     const ask = asks.find(a => a.employee_id === id);
     const u = conns.find(x => x.hr?.connected && String(x.hr.employee_id) === id);
     people.push({
-      id, name: emp.name, job_title: emp.job_title || null, photo_url: emp.photo_url || null, cp_user: !!u, day_hours: dayHours, day_hours_own: settings.some(s => s.employee_id === id),
+      id, name: emp.name, job_title: emp.job_title || null, photo_url: emp.photo_url || null, cp_user: !!u, day_hours: own,
       sheet: sheet && { id: sheet.id, status: sheet.status, total_hours: round2(sheet.total_hours), approved_at: sheet.approved_at, last_changed_at: sheet.last_changed_at,
         changed_after: !!(sheet.approved_at && sheet.last_changed_at && Date.parse(sheet.last_changed_at) > Date.parse(sheet.approved_at)) },
       sum, days, days_to_look: open, unread, clear: !unread && !open && sum.full_time === 'ok', tickets: [...byTicket.values()].sort((a, b) => b.hours - a.hours).slice(0, 12), has_board: hasBoard,
@@ -212,7 +214,7 @@ async function list(user, { month, tickets = true, force = false } = {}) {
     });
   }
   people.sort((a, b) => (a.sheet?.status === 'APPROVED') - (b.sheet?.status === 'APPROVED') || a.clear - b.clear || b.days_to_look - a.days_to_look || a.name.localeCompare(b.name));
-  return { month: m, from, to: end, today, ended: end < today, waiting, default_day_hours: P.EXPECTED_DAY_HOURS, rules: RULES,
+  return { month: m, from, to: end, today, ended: end < today, waiting, default_day_hours: P.EXPECTED_DAY_HOURS, thu_hours: P.EXPECTED_THU_HOURS, rules: RULES,
     tickets: tickets ? (ticketsError ? 'error' : 'ready') : 'later', tickets_error: ticketsError,
     holidays: holidays.map(h => ({ name: h.name, start: h.start, end: h.end })), people };
 }
@@ -276,10 +278,10 @@ async function check(user, { employee_id, date, ok = true, note, hours }) {
   return { ok: true, checked: true };
 }
 
-/** Hours of this person's normal day (part time, a different contract). null = back to everyone's. */
+/** Hours of this person's normal day, the same every day (part time, a different contract). null = back to everyone's 9h / Thu 8h. */
 async function setDayHours(user, { employee_id, day_hours }) {
   const { id } = await mine(user, employee_id);
-  if (day_hours == null || day_hours === '') { await db.query('DELETE FROM hr_timesheet_people WHERE employee_id = $1', [id]); return { ok: true, day_hours: P.EXPECTED_DAY_HOURS }; }
+  if (day_hours == null || day_hours === '') { await db.query('DELETE FROM hr_timesheet_people WHERE employee_id = $1', [id]); return { ok: true, day_hours: null }; }
   const h = Number(day_hours);
   if (!(h >= 1 && h <= 12)) throw bad('A day is between 1 and 12 hours');
   await db.query(`INSERT INTO hr_timesheet_people (employee_id, day_hours, updated_by) VALUES ($1,$2,$3)

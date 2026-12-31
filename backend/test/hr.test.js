@@ -223,7 +223,8 @@ test('time off: hours — half a day halves that day’s hours; BambooHR’s def
   assert.equal(p.dates.find(d => d.ymd === sunday).amount, 8);                  // Sunday from BambooHR
   assert.equal(p.dates.find(d => d.ymd === '2026-11-30').amount, P.EXPECTED_DAY_HOURS); // Monday: not set → ours
   assert.equal(p.dates.find(d => d.ymd === '2026-12-04').amount, 0);            // Friday is never a work day here
-  assert.equal(p.amount, 8 + 4 * P.EXPECTED_DAY_HOURS);
+  assert.equal(p.dates.find(d => d.ymd === '2026-12-03').amount, 8);            // Thursday is shorter
+  assert.equal(p.amount, 8 + 3 * P.EXPECTED_DAY_HOURS + 8);
 });
 
 test('cancel: only my own pending request', async () => {

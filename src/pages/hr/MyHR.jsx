@@ -13,7 +13,7 @@ import {
   MousePointer2, UserRound, Send, Timer, ChevronDown, Sparkles, ArrowRight, ArrowLeft, X,
 } from 'lucide-react';
 import {
-  hrApi, EXPECTED_DAY_HOURS, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTimer, fmtTime, fmtDay, fmtRange, initials, colorFor,
+  hrApi, EXPECTED_DAY_HOURS, hoursOn, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTimer, fmtTime, fmtDay, fmtRange, initials, colorFor,
   firstName, isWorkday, HR_CLOCK_EVENT, announceClock,
 } from '../../lib/hrService';
 import { openBamboo, useBambooWatch } from '../../lib/bambooWatch';
@@ -90,7 +90,7 @@ function WeekBars({ days, expected, today }) {
           <div key={d.date} className="flex-1 min-w-0 flex flex-col items-center gap-1" title={`${fmtDay(d.date)} · ${d.off ? d.off.name : fmtHours(h)}${d.no_out ? ' · no clock-out recorded' : ''}`}>
             <span className={`h-3 text-[10.5px] tabular-nums leading-3 ${h ? 'text-white/80' : 'text-white/30'}`}>{d.off && !h ? (d.off.type === 'holiday' ? '🎉' : 'Off') : h >= 0.05 ? (Math.round(h * 10) / 10) : d.open ? 'now' : d.future ? '' : '–'}</span>
             <div className="w-full max-w-[34px] h-[64px] rounded-lg bg-white/[0.07] flex items-end overflow-hidden">
-              <div className={`w-full rounded-lg transition-[height] duration-700 ${d.off && !h ? 'bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.18)_0_4px,transparent_4px_8px)] h-full' : isToday ? (d.open ? 'bg-emerald-400' : 'bg-[#fff]') : h >= expected - 0.25 ? 'bg-white/70' : 'bg-amber-300/80'}`}
+              <div className={`w-full rounded-lg transition-[height] duration-700 ${d.off && !h ? 'bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.18)_0_4px,transparent_4px_8px)] h-full' : isToday ? (d.open ? 'bg-emerald-400' : 'bg-[#fff]') : h >= (d.expected ?? hoursOn(d.date)) - 0.25 ? 'bg-white/70' : 'bg-amber-300/80'}`}
                 style={d.off && !h ? undefined : { height: `${Math.max(h ? 6 : 0, pct * 100)}%` }} />
             </div>
             <span className={`h-3 text-[10.5px] font-semibold leading-3 ${isToday ? 'text-white' : 'text-white/45'}`}>{LETTER[d.dow]}</span>
@@ -113,6 +113,7 @@ function ClockCard({ clock, today, onChanged, links = null }) {
   useEffect(() => { setLocal(null); }, [clock]);
   const c = { ...clock, ...(local || {}) };
   const expectedDay = c.expected_day_hours || EXPECTED_DAY_HOURS;
+  const expectedToday = c.expected_today ?? hoursOn(today);          // Thursday is shorter, the weekend asks for nothing
 
   if (!clock?.enabled) {
     return (
@@ -242,7 +243,7 @@ function ClockCard({ clock, today, onChanged, links = null }) {
             <div>
               <div className="text-[11px] uppercase tracking-wider text-white/45 font-semibold">Today</div>
               <div className="text-[22px] font-black tabular-nums mt-0.5">{fmtHours(todayH)}</div>
-              <div className="text-[11.5px] text-white/50">of {fmtHours(expectedDay)}{(c.entries_today || []).length > 1 ? ` · ${c.entries_today.length} clock-ins` : ''}</div>
+              <div className="text-[11.5px] text-white/50">{expectedToday ? `of ${fmtHours(expectedToday)}` : 'Weekend'}{(c.entries_today || []).length > 1 ? ` · ${c.entries_today.length} clock-ins` : ''}</div>
             </div>
             <div>
               <div className="text-[11px] uppercase tracking-wider text-white/45 font-semibold">This week</div>
@@ -277,8 +278,9 @@ function RequestForm({ types, onDone, onCancel }) {
     const n = daysBetween(from, to);
     let work = 0;
     let weekend = 0;
-    for (let i = 0; i <= n; i++) { if (isWorkday(addDays(from, i))) work += 1; else weekend += 1; }
-    const amount = units === 'hours' ? work * EXPECTED_DAY_HOURS * (half ? 0.5 : 1) : work;
+    let hours = 0;
+    for (let i = 0; i <= n; i++) { const d = addDays(from, i); if (isWorkday(d)) { work += 1; hours += hoursOn(d); } else weekend += 1; }
+    const amount = units === 'hours' ? hours * (half ? 0.5 : 1) : work;
     return { work, weekend, amount };
   }, [from, to, units, half]);
 

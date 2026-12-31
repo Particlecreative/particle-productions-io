@@ -7,8 +7,12 @@ import { api, apiGet, apiPost } from './apiClient';
 
 const LIVE = !import.meta.env.DEV || import.meta.env.VITE_HR_LIVE === '1';
 
-/** A normal working day, Sun–Thu (the server sends its own number too — that one wins). */
+/** A normal working day: 9h Sun–Wed, 8h Thu (Tomer, 31 Dec 2026) — the same rule as the server's hoursOn in lib/hr/personal.js. */
 export const EXPECTED_DAY_HOURS = 9;
+export const EXPECTED_THU_HOURS = 8;
+export const FULL_DAY_TEXT = `${EXPECTED_DAY_HOURS}h Sun–Wed, ${EXPECTED_THU_HOURS}h Thu`;
+/** What that date asks for; Fri / Sat ask for nothing. own = this person's own normal day (part time), the same every day. */
+export const hoursOn = (ymd, own = null) => { const d = dowOf(ymd); return d > 4 ? 0 : Number(own) || (d === 4 ? EXPECTED_THU_HOURS : EXPECTED_DAY_HOURS); };
 export const TZ = 'Asia/Jerusalem';
 
 // ── small helpers the HR pages share ─────────────────────────────────────────────────────────────────────────────────
@@ -121,7 +125,6 @@ function devMe() {
     };
   });
   const weekClosed = days.reduce((n, d) => n + d.closed_hours, 0);
-  const pastWork = days.filter(d => d.workday).length;
   const who = devPerson();
   return {
     ...DEV_COMPANY, employee_id: '901',
@@ -135,7 +138,7 @@ function devMe() {
     clock: {
       enabled: true, open: s.open, since: s.since, open_from_earlier: false, open_date: s.open ? today : null,
       today_hours: s.todayClosed + running, today_closed_hours: s.todayClosed, week_hours: weekClosed + running, week_closed_hours: weekClosed,
-      expected_day_hours: EXPECTED_DAY_HOURS, expected_week_hours: pastWork * EXPECTED_DAY_HOURS, days, entries_today: [],
+      expected_day_hours: EXPECTED_DAY_HOURS, expected_today: hoursOn(today), expected_week_hours: days.reduce((a, d) => a + hoursOn(d.date), 0), days, entries_today: [],
     },
     time_off: {
       types: DEV_TYPES, default_hours: [],
@@ -182,7 +185,7 @@ function devTeam(week) {
     days.forEach((d, j) => {
       const work = j <= 4;
       const off = i === 4 && d >= today && d <= addDays(today, 2) && work;
-      if (work && !off) { expected += EXPECTED_DAY_HOURS; if (d < today) toDate += EXPECTED_DAY_HOURS; }
+      if (work && !off) { expected += hoursOn(d); if (d < today) toDate += hoursOn(d); }
       const hours = d < today && work && !off ? [8.9, 9.4, 7.1, 9.0, 8.2, 9.6, 6.8][(i + j) % 7] : d === today && board[i].state === 'in' ? 3.2 : 0;
       const missing = d < today && work && !off && i === 6 && j === 1;
       total += missing ? 0 : hours;
@@ -190,7 +193,7 @@ function devTeam(week) {
       cells[d] = {
         hours: missing ? 0 : hours, in: hours ? `${d}T06:${String(10 + i * 3).padStart(2, '0')}:00Z` : null, out: hours && d < today ? `${d}T${String(6 + Math.floor(hours)).padStart(2, '0')}:20:00Z` : null,
         open: d === today && board[i].state === 'in', no_out: i === 3 && j === 2 && d < today, off: off ? 'Time off' : null, missing,
-        short: !missing && work && hours > 0 && hours < EXPECTED_DAY_HOURS - 0.25 && d < today,
+        short: !missing && work && hours > 0 && hours < hoursOn(d) - 0.25 && d < today,
       };
     });
     return { id: p.id, name: p.name, job_title: p.title, photo_url: null, cp_user_id: p.cp, hr_connected: i % 3 !== 2, tracked: true, cells, total: Math.round(total * 100) / 100, total_to_date: Math.round(totalToDate * 100) / 100, expected, expected_to_date: toDate };
@@ -377,15 +380,15 @@ const devSheets = (() => {
     const m = month || last;
     const end = addDays(addDays(`${m}-28`, 7).slice(0, 8) + '01', -1);
     const people = P.map(([id, name, job], i) => {
-      const dayH = st.hours[id] || 9, days = [];
+      const own = st.hours[id] || null, days = [];
       let wd = 0;
       for (let d = `${m}-01`; d <= end; d = addDays(d, 1)) {
-        const work = isWorkday(d), past = d < today; if (work) wd++;
+        const work = isWorkday(d), past = d < today, dayH = hoursOn(d, own); if (work) wd++;
         let h = work && past ? dayH + ((Number(d.slice(8)) * 7) % 5) / 10 - 0.1 : 0, off = null, share = 0; const flags = [];
         if (i === 1 && work && wd >= 6 && wd <= 8) { h = 0; off = 'Vacation'; share = 1; }
         if (i === 2 && wd === 4 && work) { h = 0; off = 'Sick Day'; share = 1; }
-        if (past && work && i === 3 && wd === 5) { h = 13.4; flags.push({ kind: 'long', level: 'look', text: '4h 24m more than a normal day' }); }
-        if (past && work && i === 3 && wd === 9) { h = 4.2; flags.push({ kind: 'short', level: 'look', text: '4h 48m less than a normal day' }); }
+        if (past && work && i === 3 && wd === 5) { h = dayH + 4.4; flags.push({ kind: 'long', level: 'look', text: '4h 24m more than a normal day' }); }
+        if (past && work && i === 3 && wd === 9) { h = dayH - 4.8; flags.push({ kind: 'short', level: 'look', text: '4h 48m less than a normal day' }); }
         if (past && work && i === 4 && (wd === 3 || wd === 11)) { h = 0; flags.push({ kind: 'missing', level: 'fix', text: 'No hours and no time off' }); }
         if (past && work && i === 4 && wd === 7) { h = 8; flags.push({ kind: 'no_out', level: 'fix', text: 'No clock-out' }); }
         h = Math.round(h * 100) / 100;
@@ -395,16 +398,17 @@ const devSheets = (() => {
           checked: c || null, needs_look: flags.length > 0 && !c, moves: [], tasks: tickets && h ? [{ id: `t${n % 4}`, name: T[n % 4], url: null, hours: Math.round(h * 5.5) / 10 }, { id: `t${(n + 1) % 4}`, name: T[(n + 1) % 4], url: null, hours: Math.round(h * 2.5) / 10 }] : [] });
       }
       const past = days.filter(d => d.date < today), sumOf = (l, f) => Math.round(l.reduce((a, d) => a + f(d), 0) * 100) / 100;
-      const worked = sumOf(days, d => d.hours), off = sumOf(days, d => d.off_share * dayH), target = days.filter(d => d.workday).length * dayH;
-      const gap = Math.round((sumOf(past, d => d.hours + d.off_share * dayH) - past.filter(d => d.workday).length * dayH) * 100) / 100;
+      const asks = (d) => hoursOn(d.date, own), offH = (d) => d.off_share * asks(d);
+      const worked = sumOf(days, d => d.hours), off = sumOf(days, offH), target = sumOf(days, asks), soFar = { worked_so_far: sumOf(past, d => d.hours), off_so_far: sumOf(past, offH), target_so_far: sumOf(past, asks) };
+      const gap = Math.round((soFar.worked_so_far + soFar.off_so_far - soFar.target_so_far) * 100) / 100;
       const todo = days.filter(d => d.needs_look).length, full = gap >= -2 ? 'ok' : 'under', ap = st.approved[`${m}:${id}`] || (m < last ? `${addDays(end, 2)}T08:00:00Z` : null);
       const by = {}; for (const d of days) for (const t of d.tasks) { by[t.id] = by[t.id] || { ...t, hours: 0, days: 0 }; by[t.id].hours += t.hours; by[t.id].days++; }
-      return { id, name, job_title: job, photo_url: null, cp_user: i !== 4, day_hours: dayH, sheet: { id: `${m}-${id}`, status: ap ? 'APPROVED' : m === last ? 'PENDING_APPROVAL' : 'OPEN', total_hours: worked + off * 8 / 9, approved_at: ap, last_changed_at: `${end}T16:00:00Z`, changed_after: false },
-        sum: { target, worked, off, counted: worked + off, left: Math.max(0, target - worked - off), gap_so_far: gap, full_time: full }, days, days_to_look: todo, unread: false, clear: !todo && full === 'ok', tickets: Object.values(by).sort((a, b) => b.hours - a.hours), has_board: true,
+      return { id, name, job_title: job, photo_url: null, cp_user: i !== 4, day_hours: own, sheet: { id: `${m}-${id}`, status: ap ? 'APPROVED' : m === last ? 'PENDING_APPROVAL' : 'OPEN', total_hours: worked + sumOf(days, d => d.off_share) * 8, approved_at: ap, last_changed_at: `${end}T16:00:00Z`, changed_after: false },
+        sum: { target, worked, off, ...soFar, counted: worked + off, left: Math.max(0, target - worked - off), gap_so_far: gap, full_time: full }, days, days_to_look: todo, unread: false, clear: !todo && full === 'ok', tickets: Object.values(by).sort((a, b) => b.hours - a.hours), has_board: true,
         asked: st.asks[`${m}:${id}`] || null, bamboo_url: 'https://example.com' };
     });
     people.sort((a, b) => (a.sheet.status === 'APPROVED') - (b.sheet.status === 'APPROVED') || a.clear - b.clear || b.days_to_look - a.days_to_look || a.name.localeCompare(b.name));
-    return { month: m, from: `${m}-01`, to: end, today, ended: end < today, waiting: { [last]: P.filter(p => !st.approved[`${last}:${p[0]}`]).length }, default_day_hours: 9, rules: { long_over: 2 }, tickets: tickets ? 'ready' : 'later', holidays: [], people };
+    return { month: m, from: `${m}-01`, to: end, today, ended: end < today, waiting: { [last]: P.filter(p => !st.approved[`${last}:${p[0]}`]).length }, default_day_hours: 9, thu_hours: 8, rules: { long_over: 2 }, tickets: tickets ? 'ready' : 'later', holidays: [], people };
   };
   return {
     access, list,

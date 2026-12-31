@@ -47,7 +47,7 @@ function workdaysIn(start, end, from, to) {
 
 // ── the month dashboard ─────────────────────────────────────────────────────────────────────────────────────────────
 /**
- * Everyone's month so far: hours on finished days against what's expected (workdays not off × 9h), %, the whole month's
+ * Everyone's month so far: hours on finished days against what's expected (workdays not off × 9h, Thu 8h), %, the whole month's
  * target, days missing / short / no clock-out, time off taken, vacation left, average start. Sorted by %.
  */
 async function month({ month: mIn } = {}) {
@@ -88,14 +88,14 @@ async function month({ month: mIn } = {}) {
       const off = myOff.find(r => r.start <= d && r.end >= d);
       const workday = W.dow(d) <= 4 && !hol && !off;
       const t = totals[d];
-      if (workday) expectedMonth += P.EXPECTED_DAY_HOURS;
+      if (workday) expectedMonth += P.hoursOn(d);
       if (d < today) {
-        if (workday) expected += P.EXPECTED_DAY_HOURS;
+        if (workday) expected += P.hoursOn(d);
         if (t) {
           hours += t.hours; worked++;
           if (t.no_out) noOut++;
-          if (workday && t.hours < P.EXPECTED_DAY_HOURS - 0.25) short++;
-          if (t.hours > P.EXPECTED_DAY_HOURS + 0.5) over++;
+          if (workday && t.hours < P.hoursOn(d) - 0.25) short++;
+          if (t.hours > (P.hoursOn(d) || P.EXPECTED_DAY_HOURS) + 0.5) over++;
           if (t.in) starts.push(Number(hm(t.in).replace(':', '.')));
         } else if (workday && own.length) missing++;
       }
@@ -117,7 +117,7 @@ async function month({ month: mIn } = {}) {
   people.sort((a, b) => (b.tracked - a.tracked) || ((b.pct ?? -1) - (a.pct ?? -1)) || a.name.localeCompare(b.name));
   const withPct = people.filter(p => p.pct != null);
   return {
-    month: m, from, to: last, today, expected_day_hours: P.EXPECTED_DAY_HOURS,
+    month: m, from, to: last, today, expected_day_hours: P.EXPECTED_DAY_HOURS, expected_thu_hours: P.EXPECTED_THU_HOURS,
     team: {
       hours_to_date: round2(people.reduce((a, p) => a + p.hours_to_date, 0)), expected_to_date: people.reduce((a, p) => a + p.expected_to_date, 0),
       pct: withPct.length ? Math.round(withPct.reduce((a, p) => a + p.pct, 0) / withPct.length) : null,
@@ -222,7 +222,7 @@ function daysFor({ from, to, entries, holidays = [], myOff = [], tasks: myTasks 
       off: off ? (off.type?.name || 'Time off') : null, off_kind: off ? kindOf(off.type?.name) : null, holiday: hol ? (hol.name || 'Holiday') : null,
       tasks: tasks.sort((a, b) => b.ms - a.ms), moves: moves.sort((a, b) => a.at - b.at),
     };
-    day.summary = readDay(day, P.EXPECTED_DAY_HOURS);
+    day.summary = readDay(day, P.hoursOn(d) || P.EXPECTED_DAY_HOURS);
     days.push(day);
   }
   return days;
@@ -255,13 +255,13 @@ async function person({ employeeId, from: fIn, to: tIn } = {}) {
   } catch (e) { ttError = e.message; }
   const days = daysFor({ from, to, entries, holidays, myOff, tasks: tasksOf(data, mondayId), mondayId, today, nowMs });
   const worked = days.reduce((a, d) => a + d.hours, 0);
-  const expected = days.filter(d => d.workday && !d.off && !d.holiday && d.date < today).length * P.EXPECTED_DAY_HOURS;
+  const expected = days.filter(d => d.workday && !d.off && !d.holiday && d.date < today).reduce((a, d) => a + P.hoursOn(d.date), 0);
   // the tickets over the range
   const byTask = new Map();
   for (const d of days) for (const t of d.tasks) { const x = byTask.get(t.id) || { ...t, ms: 0, days: 0 }; x.ms += t.ms; x.days++; byTask.set(t.id, x); }
   return {
     employee: { id: emp.id, name: emp.name, job_title: emp.job_title, photo_url: emp.photo_url, email: emp.email },
-    from, to, today, expected_day_hours: P.EXPECTED_DAY_HOURS, monday_id: mondayId, tickets_error: ttError,
+    from, to, today, expected_day_hours: P.EXPECTED_DAY_HOURS, expected_thu_hours: P.EXPECTED_THU_HOURS, monday_id: mondayId, tickets_error: ttError,
     totals: { hours: round2(worked), expected, pct: expected ? Math.round((worked / expected) * 100) : null, days_worked: days.filter(d => d.hours > 0).length,
       on_tasks_hours: round1([...byTask.values()].reduce((a, t) => a + t.ms, 0) / 3600000) },
     tickets: [...byTask.values()].sort((a, b) => b.ms - a.ms).slice(0, 30).map(t => ({ id: t.id, board: t.board, name: t.name, url: t.url, hours: round1(t.ms / 3600000), days: t.days })),

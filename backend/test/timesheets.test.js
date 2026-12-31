@@ -51,9 +51,24 @@ test('full time: time off counts, holidays don’t ask for hours, a running mont
   const days = [day({ date: '2026-11-08', hours: 9 }), day({ date: '2026-11-09', hours: 0, off_share: 1 }), day({ date: '2026-11-10', hours: 8.5 }),
     day({ date: '2026-11-11', hours: 0, holiday: 'X' }), day({ date: '2026-11-13', workday: false, hours: 0 }), day({ date: '2026-11-12', hours: 0 })];
   const running = S.monthSum(days, { today: '2026-11-12' });
-  assert.equal(running.target, 36); assert.equal(running.counted, 26.5); assert.equal(running.gap_so_far, -0.5); assert.equal(running.full_time, 'ok'); assert.equal(running.left, 9.5);
+  assert.equal(running.target, 35); assert.equal(running.counted, 26.5); assert.equal(running.gap_so_far, -0.5); assert.equal(running.full_time, 'ok'); assert.equal(running.left, 8.5);
   const over = S.monthSum(days, { today: '2026-12-01' });
-  assert.equal(over.gap_so_far, -9.5); assert.equal(over.full_time, 'under');
+  assert.equal(over.gap_so_far, -8.5); assert.equal(over.full_time, 'under');
+});
+
+test('a full day is 9h Sunday to Wednesday and 8h on Thursday (Tomer, 31 Dec 2026)', () => {
+  const P = require('../src/lib/hr/personal');
+  assert.deepEqual(['2026-11-08', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14'].map(d => P.hoursOn(d)), [9, 9, 8, 0, 0]);   // Sun, Wed, Thu, Fri, Sat
+  assert.equal(P.hoursOn('2026-11-12', 6), 6); assert.equal(P.hoursOn('2026-11-13', 6), 0);                                      // part time: the same every day
+  const week = ['08', '09', '10', '11', '12'].map(n => day({ date: `2026-11-${n}`, hours: 9 }));
+  const s = S.monthSum(week, { today: '2026-12-01' });
+  assert.equal(s.target, 44); assert.equal(s.target_so_far, 44); assert.equal(s.gap_so_far, 1);
+  // a whole week off is a whole week: never short, never over
+  const off = S.monthSum(week.map(d => ({ ...d, hours: 0, off_share: 1 })), { today: '2026-12-01' });
+  assert.equal(off.off_so_far, 44); assert.equal(off.gap_so_far, 0);
+  assert.equal(S.monthSum(week, { today: '2026-12-01', own: 6 }).target, 30);
+  assert.deepEqual(kinds(day({ date: '2026-11-12', hours: 6.2 })), []);        // 1h 48m less on a Thursday: fine
+  assert.deepEqual(kinds(day({ date: '2026-11-11', hours: 6.2 })), ['short']);
 });
 
 test('“It’s fine” stops counting when the hours change afterwards', () => {
@@ -138,8 +153,8 @@ test('the month: my people only, the waiting month first, weird days, time off a
     assert.deepEqual(f('2026-11-04').flags, []);
     assert.equal(f('2026-11-05').flags[0].kind, 'missing');                         // half off, nothing for the other half
     assert.deepEqual(f('2026-11-08').flags, []);
-    assert.equal(p.sum.target, 21 * 9);                                             // 22 workdays − the holiday
-    assert.equal(p.sum.off, 13.5); assert.equal(p.sum.worked, 22); assert.equal(p.sum.full_time, 'under'); assert.equal(p.clear, false);
+    assert.equal(p.sum.target, 17 * 9 + 4 * 8);                                    // 22 workdays − the holiday, four of them Thursdays
+    assert.equal(p.sum.off, 13); assert.equal(p.sum.worked, 22); assert.equal(p.sum.full_time, 'under'); assert.equal(p.clear, false);
     const q = d.people.find(x => x.id === '202');
     assert.equal(q.sheet.changed_after, true);
     assert.equal(q.unread, true);                                                   // 180h in BambooHR but no days came back: say so

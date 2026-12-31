@@ -8,7 +8,7 @@ import {
   XCircle, Clock, Sun, Coffee, TreePalm, PartyPopper, Timer, MessageSquare, Sparkles,
 } from 'lucide-react';
 import {
-  hrApi, EXPECTED_DAY_HOURS, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTime, fmtDay, fmtRange, initials, colorFor, isWorkday,
+  hrApi, FULL_DAY_TEXT, ilToday, addDays, dowOf, daysBetween, fmtHours, fmtTime, fmtDay, fmtRange, initials, colorFor, isWorkday,
 } from '../../lib/hrService';
 import Timesheets from './Timesheets';
 
@@ -129,7 +129,6 @@ function GridCell({ c, date, today }) {
 
 function WeekGrid({ data, onWeek }) {
   const { days = [], grid = [], today, this_week: thisWeek, week_start: ws } = data;
-  const expectedDay = data.expected_day_hours || EXPECTED_DAY_HOURS;
   const cols = days.filter(d => isWorkday(d) || grid.some(r => r.cells?.[d]?.hours > 0));
   const holidays = data.holidays_week || [];
   const isThis = ws === thisWeek;
@@ -145,7 +144,7 @@ function WeekGrid({ data, onWeek }) {
     </div>
   );
   return (
-    <Card title="Timesheet" icon={CalendarRange} sub={`hours per day · ${fmtHours(expectedDay)} expected Sun–Thu`} action={nav} flush>
+    <Card title="Timesheet" icon={CalendarRange} sub={`hours per day · a full day is ${FULL_DAY_TEXT}`} action={nav} flush>
       {data.errors?.timesheets && <div className="px-5 mb-3"><Notice>{data.errors.timesheets}</Notice></div>}
       {grid.length ? (
         <div className="overflow-x-auto">
@@ -194,7 +193,7 @@ function WeekGrid({ data, onWeek }) {
         </div>
       ) : <div className={`px-5 py-8 text-center text-[13px] ${MUTED}`}>No clock-ins this week yet.</div>}
       <div className={`px-5 mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] ${META}`}>
-        {[['bg-amber-100 dark:bg-amber-400/30', `Under ${fmtHours(expectedDay)}`], ['bg-rose-100 dark:bg-rose-400/30', 'No clock-in on a work day'], ['bg-violet-100 dark:bg-violet-400/30', 'Time off / holiday'], ['bg-emerald-100 dark:bg-emerald-400/30', 'Clocked in now']].map(([c, t]) => (
+        {[['bg-amber-100 dark:bg-amber-400/30', 'Under a full day'], ['bg-rose-100 dark:bg-rose-400/30', 'No clock-in on a work day'], ['bg-violet-100 dark:bg-violet-400/30', 'Time off / holiday'], ['bg-emerald-100 dark:bg-emerald-400/30', 'Clocked in now']].map(([c, t]) => (
           <span key={t} className="inline-flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded ${c}`} />{t}</span>
         ))}
         <span>“no out” = forgot to clock out (counted until 19:00, at most 10h)</span>
@@ -520,7 +519,7 @@ export default function HRPanel() {
             </>
           )}
           <Connections data={data} />
-          <p className={`text-[11px] text-center ${MUTED}`}><Timer size={11} className="inline -mt-0.5 mr-1" />Hours come from BambooHR time tracking · {fmtHours(data.expected_day_hours || EXPECTED_DAY_HOURS)} is a full day, Sun–Thu · updated {fmtTime(data.generated_at)}</p>
+          <p className={`text-[11px] text-center ${MUTED}`}><Timer size={11} className="inline -mt-0.5 mr-1" />Hours come from BambooHR time tracking · a full day is {FULL_DAY_TEXT} · updated {fmtTime(data.generated_at)}</p>
         </div>
       )}
     </div>

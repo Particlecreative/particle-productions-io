@@ -94,6 +94,7 @@ const GROWTH_WHATS_NEW = [
 // this section and adds a dated line to CREATIVE_WHATS_NEW (same rule as the Growth team's).
 const CREATIVE_WHATS_NEW = [
   { date: '31 Dec 2026', items: [
+    '⏱️ A full day is 9h Sunday to Wednesday and 8h on Thursday. My HR and your clock card on Home now count Thursdays that way, so your week is 44h instead of 45h.',
     '🌴 My Studio still shows who’s away and when, but no longer why. Vacation or sick leave is now between you and your manager.',
     '🧑‍✈️ Captain Caption only comments: he never moves a ticket to another status, on any ticket. The editor, the designer and the requester move it.',
     '🧢 Captain Caption takes a second look at every video, at still frames: words that run together (“myforehead,” — usually the highlighted word growing over the space), captions that cover the product’s label, and product names with a missing capital (“Particle Skin vitamin” → “Particle Skin Vitamin Gummies”).',
@@ -355,7 +356,7 @@ const CREATIVE_CATEGORY = {
         ]},
         { type: 'guide', title: 'Every day', steps: [
           'Clock in / Clock out — the button on My HR, Home, or the pill next to the 🔔 opens BambooHR. Click Clock In / Clock Out there and come back: CP shows “Waiting for BambooHR…” and flips to your running timer within seconds.',
-          'Today and this week: your hours against 9h a day (Sun–Thu), live.',
+          'Today and this week: your hours against a full day (9h Sun–Wed, 8h Thu), live.',
           'Time off: your balances and requests. “Ask for time off” — or click a balance — opens BambooHR’s request form (that kind already picked). Change or cancel a request in BambooHR.',
           'Who’s out this week / next week, and your details from BambooHR.',
           'Home → My clock: the timer, plus your month so far (hours vs. expected, %, what’s left to the month’s target).',
@@ -1085,7 +1086,7 @@ const CATEGORIES = [
         content: [
           { type: 'guide', title: 'My HR → My employees (admins)', steps: [
             'Pick a month (◀ ▶). Top: the team’s %, hours clocked vs. expected, days off, missing days, forgotten clock-outs.',
-            '“Who did more, who did less”: each person’s hours on finished days against what’s expected (workdays that aren’t off × 9h) — the bar, the %, the line for “expected so far”, a small calendar of the month (darker = more hours; teal = vacation, red = sick), hours left to the month’s target, vacation left, and badges for missing days / no clock-out. Sort by %, hours, days off or vacation left.',
+            '“Who did more, who did less”: each person’s hours on finished days against what’s expected (9h Sun–Wed, 8h Thu, without days off) — the bar, the %, the line for “expected so far”, a small calendar of the month (darker = more hours; teal = vacation, red = sick), hours left to the month’s target, vacation left, and badges for missing days / no clock-out. Sort by %, hours, days off or vacation left.',
             'Click someone → their days read for you: “Full day: 8h 30m (09:10–17:40). Worked on Face Cream | Hook test (5h)… Moved X → Review at 15:20.” with the tickets behind each day and the tickets of the whole period ranked by hours (Working while clocked in). Last 2 weeks / this month / last month.',
             'Waiting for you: approve or deny time off — each request shows how much vacation they have left and who else is out then.',
             'CSV for the month — hours, %, days, vacation left for everyone (payroll-ready).',
@@ -1111,6 +1112,7 @@ const CATEGORIES = [
           { type: 'tips', items: [
             'Only the manager whose BambooHR is connected sees this tab, with the people who report to them. The approval is saved in BambooHR under their name and can only be undone there.',
             'BambooHR opens a month for approval once it’s over. On the first five days of a month CP reminds you at 10:00 while timesheets wait.',
+            'A full day is 9h Sun–Wed and 8h Thu. Open someone to see how their hours are counted. BambooHR counts a day off as 8h, so its total can be a little lower than CP’s.',
             'Someone part time? Change “Normal day” in their details.',
           ]},
         ],
@@ -1123,7 +1125,7 @@ const CATEGORIES = [
           { type: 'guide', title: 'Admin menu → Team HR', steps: [
             'Waiting for you — time-off requests: Approve / Deny (with an optional note). The person gets a CP notification.',
             'Today — In now · Not in yet · Done for today · Off today, with times.',
-            'Timesheet — hours per person per day (Sun–Thu), totals against 9h a day; ◀ ▶ for other weeks. Amber = under, missing days stand out.',
+            'Timesheet — hours per person per day (Sun–Thu), totals against a full day (9h Sun–Wed, 8h Thu); ◀ ▶ for other weeks. Amber = under, missing days stand out.',
             'Who’s out — the next 30 days, holidays included. Connected to CP — who connected My HR and Monday, with a message you can send them.',
           ]},
           { type: 'tips', items: [

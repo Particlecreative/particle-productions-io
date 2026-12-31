@@ -191,7 +191,7 @@ async function team({ week } = {}) {
   const days = Array.from({ length: 7 }, (_, i) => W.addDays(ws, i));
   const we = days[6];
   const conns = await connections();
-  const base = { today, this_week: thisWeek, week_start: ws, days, expected_day_hours: P.EXPECTED_DAY_HOURS, connections: conns, generated_at: new Date(nowMs).toISOString() };
+  const base = { today, this_week: thisWeek, week_start: ws, days, expected_day_hours: P.EXPECTED_DAY_HOURS, expected_thu_hours: P.EXPECTED_THU_HOURS, connections: conns, generated_at: new Date(nowMs).toISOString() };
 
   const c = await companyCreds();
   if (!c) return { ...base, connected: false, reason: 'The company BambooHR isn’t connected yet. An admin connects it in Studio → Connections.' };
@@ -267,13 +267,13 @@ async function team({ week } = {}) {
       const hol = holidays.find(h => h.start <= d && h.end >= d);
       const off = offs.find(r => r.start <= d && r.end >= d);
       const workday = dow <= 4;
-      if (workday && !hol && !off) { expected += P.EXPECTED_DAY_HOURS; if (d < today) expectedToDate += P.EXPECTED_DAY_HOURS; }   // finished days only
+      if (workday && !hol && !off) { expected += P.hoursOn(d); if (d < today) expectedToDate += P.hoursOn(d); }   // finished days only
       if (t) { total += t.hours; if (d < today) totalToDate += t.hours; }
       cells[d] = {
         hours: t ? t.hours : 0, in: t?.in || null, out: t?.out || null, open: !!t?.open, no_out: !!t?.no_out,
         off: off ? 'Time off' : hol ? (hol.name || 'Holiday') : null,
         missing: workday && !t && !off && !hol && d < today && isTracked,
-        short: workday && !!t && !t.open && !off && !hol && t.hours < P.EXPECTED_DAY_HOURS - 0.25 && d <= today,
+        short: workday && !!t && !t.open && !off && !hol && t.hours < P.hoursOn(d) - 0.25 && d <= today,
       };
     }
     grid.push({ ...person(e), cells, total: round2(total), total_to_date: round2(totalToDate), expected, expected_to_date: expectedToDate });

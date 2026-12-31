@@ -2,7 +2,7 @@
 // days off (vacation / sick), approvals; and each person's days read for you, with the tickets they worked on.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, AlertTriangle, X, Ticket, Clock, TreePalm, Thermometer, Download, Search } from 'lucide-react';
-import { hrApi, fmtHours, initials, colorFor, addDays, ilToday } from '../../lib/hrService';
+import { hrApi, hoursOn, FULL_DAY_TEXT, fmtHours, initials, colorFor, addDays, ilToday } from '../../lib/hrService';
 import { Requests } from './HRPanel';
 
 const TITLE = 'text-[#030b2e] dark:text-gray-100';
@@ -113,7 +113,7 @@ function PersonDrawer({ id, onClose }) {
                         <span className={`text-[13px] font-bold ${TITLE}`}>{new Date(`${x.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>
                         {x.off && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full text-white ${KIND[x.off_kind]?.[1] || 'bg-gray-400'}`}>{x.off}</span>}
                         {x.holiday && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700">{x.holiday}</span>}
-                        <span className={`ml-auto tabular-nums text-[13px] font-black ${x.hours >= d.expected_day_hours - 0.25 ? 'text-emerald-600' : x.hours ? 'text-amber-600' : MUTED}`}>{x.hours ? fmtHours(x.hours) : '—'}</span>
+                        <span className={`ml-auto tabular-nums text-[13px] font-black ${x.hours >= hoursOn(x.date) - 0.25 ? 'text-emerald-600' : x.hours ? 'text-amber-600' : MUTED}`}>{x.hours ? fmtHours(x.hours) : '—'}</span>
                       </div>
                       <p className="text-[12.5px] text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">{x.summary}</p>
                       {x.tasks?.length > 0 && <div className="flex flex-wrap gap-1 mt-1.5">{x.tasks.slice(0, 5).map(t => <span key={t.id} className="text-[11px] px-2 py-0.5 rounded-md bg-[#0808f8]/8 text-[#0808f8] dark:text-[#a9b1ff] max-w-[260px] truncate">{t.name} · {fmtHours(t.ms / 3600000)}</span>)}</div>}
@@ -189,7 +189,7 @@ export default function MyEmployees() {
             ))}
           </div>
 
-          <Card title="Who did more, who did less" sub={`Hours on finished days against what’s expected (workdays that aren’t off × ${d.expected_day_hours}h). Click someone for their days and tickets.`}>
+          <Card title="Who did more, who did less" sub={`Hours on finished days against what’s expected (${FULL_DAY_TEXT}, without days off). Click someone for their days and tickets.`}>
             <div className="flex flex-col divide-y divide-gray-100 dark:divide-white/5">
               {people.map(p => (
                 <button key={p.id} type="button" onClick={() => setOpen(p.id)} className="flex flex-col lg:flex-row lg:items-center gap-2 lg:gap-4 py-3 text-left hover:bg-gray-50/70 dark:hover:bg-white/[0.02] -mx-2 px-2 rounded-xl">
